@@ -1,18 +1,37 @@
 //! Query-Log: RAM-Ringpuffer (für die UI) + Tagesdatei NDJSON+gzip (Retention) + Zähler.
 //! Dateien: `<dir>/log-YYYY-MM-DD.ndjson.gz`. Jeder Flush hängt ein gzip-Member an (gültig laut RFC 1952).
 use flate2::{write::GzEncoder, Compression};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogMode {
     Aus,
     Geblockt,
     Alles,
+}
+
+impl LogMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Aus => "aus",
+            Self::Geblockt => "geblockt",
+            Self::Alles => "alles",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "aus" => Some(Self::Aus),
+            "geblockt" => Some(Self::Geblockt),
+            "alles" => Some(Self::Alles),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,54 +44,34 @@ pub struct Event {
     pub reason: &'static str,
 }
 
-#[derive(Debug, Default, Clone)]
-pub struct Counters {
-    pub total: u64,
-    pub blocked: u64,
-}
-
 struct Inner {
     ring: VecDeque<Event>,
     pending: Vec<Event>,
-    counters: Counters,
-    top: HashMap<String, u64>,
 }
 
 pub struct QueryLog {
-    mode: LogMode,
+    mode: AtomicU8,
     ring_cap: usize,
     dir: PathBuf,
     inner: Mutex<Inner>,
 }
 
-const TOP_CAP: usize = 20_000;
-
 impl QueryLog {
     pub fn new(mode: LogMode, ring_cap: usize, dir: PathBuf) -> Self {
         Self {
-            mode,
+            mode: AtomicU8::new(mode as u8),
             ring_cap,
             dir,
             inner: Mutex::new(Inner {
                 ring: VecDeque::with_capacity(ring_cap.min(4096)),
                 pending: vec![],
-                counters: Counters::default(),
-                top: HashMap::new(),
             }),
         }
     }
 
     pub fn record(&self, ev: Event) {
         let mut g = self.inner.lock().unwrap();
-        // Zähler laufen immer, auch wenn das Log aus ist.
-        g.counters.total += 1;
-        if ev.blocked {
-            g.counters.blocked += 1;
-        }
-        if g.top.len() < TOP_CAP || g.top.contains_key(&ev.qname) {
-            *g.top.entry(ev.qname.clone()).or_insert(0) += 1;
-        }
-        let keep = match self.mode {
+        let keep = match self.mode() {
             LogMode::Aus => false,
             LogMode::Geblockt => ev.blocked,
             LogMode::Alles => true,
@@ -100,24 +99,16 @@ impl QueryLog {
             .collect()
     }
 
-    pub fn counters(&self) -> Counters {
-        self.inner.lock().unwrap().counters.clone()
+    pub fn mode(&self) -> LogMode {
+        match self.mode.load(Ordering::Relaxed) {
+            1 => LogMode::Geblockt,
+            2 => LogMode::Alles,
+            _ => LogMode::Aus,
+        }
     }
 
-    pub fn top_domains(&self, n: usize, blocked_only: bool) -> Vec<(String, u64)> {
-        let g = self.inner.lock().unwrap();
-        let mut v: Vec<(String, u64)> = if blocked_only {
-            let mut m: HashMap<&str, u64> = HashMap::new();
-            for e in g.ring.iter().filter(|e| e.blocked) {
-                *m.entry(&e.qname).or_insert(0) += 1;
-            }
-            m.into_iter().map(|(k, c)| (k.to_string(), c)).collect()
-        } else {
-            g.top.iter().map(|(k, c)| (k.clone(), *c)).collect()
-        };
-        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        v.truncate(n);
-        v
+    pub fn set_mode(&self, m: LogMode) {
+        self.mode.store(m as u8, Ordering::Relaxed);
     }
 
     /// Schreibt ausstehende Events als ein gzip-Member in die Datei des jeweiligen Tages.
@@ -255,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn ring_modes_counters() {
+    fn ring_and_modes() {
         let l = QueryLog::new(LogMode::Geblockt, 2, "/nonexistent".into());
         l.record(ev(1, "a.com", false));
         l.record(ev(2, "b.com", true));
@@ -266,12 +257,12 @@ mod tests {
             r.iter().map(|e| e.qname.as_str()).collect::<Vec<_>>(),
             ["d.com", "c.com"]
         );
-        let c = l.counters();
-        assert_eq!((c.total, c.blocked), (4, 3));
         let off = QueryLog::new(LogMode::Aus, 2, "/nonexistent".into());
         off.record(ev(1, "a.com", true));
         assert!(off.recent(5).is_empty());
-        assert_eq!(off.counters().total, 1);
+        off.set_mode(LogMode::Alles);
+        off.record(ev(2, "b.com", false));
+        assert_eq!(off.recent(5).len(), 1);
     }
 
     #[test]

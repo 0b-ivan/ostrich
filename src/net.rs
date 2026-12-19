@@ -1,5 +1,5 @@
 //! DoH-Listener (RFC 8484, GET + POST). Liefert Wire-Bytes an den Resolver, sonst nichts.
-use crate::ident::device_from_path;
+use crate::ident::parse_doh_path;
 use crate::resolver::Resolver;
 use crate::tls::TlsSet;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -31,9 +31,13 @@ pub async fn handle(
     if path == "/healthz" {
         return Ok(reply(StatusCode::OK, "text/plain", "ok\n"));
     }
-    let Some(device) = device_from_path(&path) else {
+    // Ungültiger Pfad und falscher Schlüssel sehen gleich aus (404), damit nichts verrät, ob es einen Schlüssel gibt.
+    let Some((slug, device)) = parse_doh_path(&path) else {
         return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n"));
     };
+    if !res.live.slug_ok(slug, crate::querylog::now_secs()) {
+        return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n"));
+    }
     let wire: Vec<u8> = match *req.method() {
         Method::GET => {
             let q = req.uri().query().unwrap_or("");
@@ -197,7 +201,15 @@ pub async fn serve_dot(
             else {
                 return;
             };
-            let device = crate::ident::device_from_sni(stream.get_ref().1.server_name(), &domain);
+            // Ohne gültigen Schlüssel im Hostnamen wird die Verbindung ohne Antwort geschlossen.
+            let Some((slug, device)) =
+                crate::ident::parse_sni(stream.get_ref().1.server_name(), &domain)
+            else {
+                return;
+            };
+            if !res.live.slug_ok(&slug, crate::querylog::now_secs()) {
+                return;
+            }
             framed_conn(stream, res, device).await;
         });
     }

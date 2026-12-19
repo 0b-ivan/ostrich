@@ -1,4 +1,6 @@
 //! Veränderlicher Zustand (Regeln, Listen, Admin-Passwort). Ein Schreiber (Mutex), Persistenz als TOML.
+use crate::live::BlockResponse;
+use crate::querylog::LogMode;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -30,6 +32,15 @@ pub struct State {
     pub admin_hash: Option<String>,
     pub rules: Vec<Rule>,
     pub lists: Vec<ListSrc>,
+    /// Einstellungen, die die Konfigurationsdatei übersteuern (leer = Wert aus der Config).
+    pub block_response: Option<BlockResponse>,
+    pub log_mode: Option<LogMode>,
+    pub log_retention_days: Option<u64>,
+    pub map_enabled: Option<bool>,
+    /// Pfad-Schlüssel der DoH-Adresse; der vorige gilt bis `old_slug_until` weiter.
+    pub slug: Option<String>,
+    pub old_slug: Option<String>,
+    pub old_slug_until: u64,
 }
 
 pub struct Store {

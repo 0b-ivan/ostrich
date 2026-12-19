@@ -12,7 +12,7 @@ tls_key  = "/data/privkey.pem"
 # Klassisches DNS nur für LAN/Loopback (nie offen ins Internet)
 # dns_listen = "192.168.1.2:53"
 # dns_allow = ["192.168.0.0/16"]       # Standard: Loopback und private Netze
-# DoT (Android "Privater DNS"): Gerät = erstes Label vor dot_domain, Wildcard-Zertifikat nötig
+# DoT (Android "Privater DNS"): Hostname <gerät>--<schlüssel>.<dot_domain>, Wildcard-Zertifikat nötig
 # dot_listen = "0.0.0.0:853"
 # dot_domain = "dns.example.com"
 upstream = "https://dns.quad9.net/dns-query"
@@ -31,6 +31,10 @@ admin_user = "admin"
 # access_listen = "0.0.0.0:8081"
 # access_team = "meinteam.cloudflareaccess.com"
 # access_aud = "<Application Audience Tag>"
+
+# Weltkarte (Standort der Zielserver, braucht ein Build mit Feature "map"); auch in den Einstellungen schaltbar
+# map_enabled = true
+# public_host = "dns.example.com"   # für die angezeigte DoH-Adresse
 
 # Query-Log
 log_mode = "alles"          # aus | geblockt | alles

@@ -75,14 +75,61 @@ async fn run() -> Result<(), String> {
         }
     }
 
+    // Einstellungen: Wert aus der Oberfläche (state.toml) vor Wert aus der Config.
+    let st = store.snapshot();
+    let log_mode = st.log_mode.unwrap_or(cfg.log_mode);
+    let retention = st.log_retention_days.unwrap_or(cfg.log_retention_days);
+    let slug = match st.slug.clone() {
+        Some(s) => s,
+        None => {
+            let s = ostrich::live::new_slug();
+            let s2 = s.clone();
+            store.update(|st| st.slug = Some(s2))?;
+            s
+        }
+    };
+    let now = now_secs();
+    let old = st
+        .old_slug
+        .clone()
+        .filter(|_| st.old_slug_until > now)
+        .map(|o| (o, st.old_slug_until));
+    let live = ostrich::live::Live::new(
+        st.block_response.unwrap_or_default(),
+        retention,
+        ostrich::live::Slugs {
+            current: slug.clone(),
+            old,
+        },
+    );
+    let geo = Arc::new(ostrich::geo::GeoHandle::new(
+        st.map_enabled.unwrap_or(cfg.map_enabled),
+    ));
+    let stats = Arc::new(ostrich::stats::Stats::open(Some(
+        cfg.data_dir.join("stats.json"),
+    )));
+    stats.prune(now, 30);
+    {
+        let stats = stats.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(300)).await;
+                if let Err(e) = stats.save() {
+                    eprintln!("statistik: {e}");
+                }
+                stats.prune(now_secs(), 30);
+            }
+        });
+    }
+
     let log = Arc::new(QueryLog::new(
-        cfg.log_mode,
+        log_mode,
         cfg.log_ring,
         cfg.data_dir.join("log"),
     ));
-    log.prune(now_secs(), cfg.log_retention_days);
+    log.prune(now, retention);
     {
-        let (log, days) = (log.clone(), cfg.log_retention_days);
+        let (log, live) = (log.clone(), live.clone());
         tokio::spawn(async move {
             let mut n = 0u32;
             loop {
@@ -92,7 +139,7 @@ async fn run() -> Result<(), String> {
                 }
                 n += 1;
                 if n.is_multiple_of(8640) {
-                    log.prune(now_secs(), days); // täglich
+                    log.prune(now_secs(), live.retention_days()); // täglich
                 }
             }
         });
@@ -107,12 +154,22 @@ async fn run() -> Result<(), String> {
         store,
         filter: filter.clone(),
         log: log.clone(),
+        live: live.clone(),
+        stats: stats.clone(),
+        geo: geo.clone(),
         client: client.clone(),
         sessions: Sessions::default(),
         list_status: Mutex::new(vec![]),
         jwks: Mutex::new((0, String::new())),
     });
     app.reload_lists().await;
+    if geo.enabled() {
+        tokio::spawn(ostrich::geo::load_in_background(
+            geo.clone(),
+            cfg.clone(),
+            client.clone(),
+        ));
+    }
 
     // Listen-Updates: neue Menge bauen, dann atomar tauschen.
     if cfg.list_update_hours > 0 {
@@ -127,6 +184,9 @@ async fn run() -> Result<(), String> {
 
     let resolver = Arc::new(Resolver {
         log: log.clone(),
+        live: live.clone(),
+        stats: stats.clone(),
+        geo: geo.clone(),
         cache: Arc::new(ostrich::cache::Cache::new(cfg.cache_size)),
         filter,
         upstream: upstream::Upstream::new(client.clone(), cfg.upstream.clone()),
@@ -156,6 +216,7 @@ async fn run() -> Result<(), String> {
         cfg.listen,
         if tls.is_some() { "https" } else { "http" }
     );
+    eprintln!("DoH-Pfad: /dns-query/{slug}/<gerät> (in den Einstellungen sichtbar und rotierbar)");
     let mut tasks = vec![tokio::spawn(net::serve(doh, tls.clone(), resolver.clone()))];
     if let Some(t) = &tls {
         tasks.push(tokio::spawn(ostrich::acme::renew_loop(
@@ -235,8 +296,15 @@ async fn run() -> Result<(), String> {
         tasks.push(tokio::spawn(admin::serve(l, app.clone(), Mode::Access)));
     }
 
-    let _ = tokio::signal::ctrl_c().await;
+    // Container-Stopp sendet SIGTERM: Log und Statistik vorher sichern.
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|e| e.to_string())?;
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
     let _ = log.flush();
+    let _ = stats.save();
     for t in tasks {
         t.abort();
     }

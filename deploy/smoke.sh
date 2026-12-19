@@ -19,10 +19,18 @@ EOF
 # shellcheck disable=SC2086
 $RUN "$BIN" "$T/ostrich.toml" 2> "$T/log" &
 PID=$!
+# DoH-Pfad enthält einen zufälligen Schlüssel; Ostrich schreibt ihn beim Start ins Log.
+SLUG=""
+j=0
+while [ -z "$SLUG" ]; do
+  SLUG=$(sed -n 's|^DoH-Pfad: /dns-query/\([a-z0-9]*\)/.*|\1|p' "$T/log" | head -n1)
+  j=$((j+1)); [ $j -gt 60 ] && { echo "kein DoH-Pfad im Log"; cat "$T/log"; exit 1; }
+  [ -z "$SLUG" ] && sleep 1
+done
 # Frage: ads.example.com A, ID 0
 printf '\000\000\001\000\000\001\000\000\000\000\000\000\003ads\007example\003com\000\000\001\000\001' > "$T/q.bin"
 i=0
-until curl -sk --http2 -o "$T/r.bin" -w '%{http_code}' -H 'content-type: application/dns-message' --data-binary @"$T/q.bin" https://localhost:18443/dns-query/smoke 2>/dev/null | grep -q 200; do
+until curl -sk --http2 -o "$T/r.bin" -w '%{http_code}' -H 'content-type: application/dns-message' --data-binary @"$T/q.bin" https://localhost:18443/dns-query/$SLUG/smoke 2>/dev/null | grep -q 200; do
   i=$((i+1)); [ $i -gt 60 ] && { echo "Server antwortet nicht"; cat "$T/log"; exit 1; }
   sleep 1
 done

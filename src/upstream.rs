@@ -110,3 +110,24 @@ pub async fn request(
         String::from_utf8_lossy(&body.to_bytes()).into_owned(),
     ))
 }
+
+/// Binärdatei laden (z. B. Standort-Datenbank), mit Größenlimit.
+pub async fn fetch_bytes(client: &HttpsClient, url: &str, max: usize) -> Result<Vec<u8>, String> {
+    let req = Request::builder()
+        .uri(url)
+        .header("user-agent", "ostrich/0.0.1")
+        .body(Full::new(Bytes::new()))
+        .map_err(|e| e.to_string())?;
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(300), client.request(req))
+        .await
+        .map_err(|_| "timeout".to_string())?
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("status {}", resp.status()));
+    }
+    let body = http_body_util::Limited::new(resp.into_body(), max)
+        .collect()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(body.to_bytes().to_vec())
+}

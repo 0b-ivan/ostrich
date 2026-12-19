@@ -47,6 +47,12 @@ pub struct Config {
     pub access_aud: String,
     /// Antwort-Cache: maximale Einträge (0 = aus).
     pub cache_size: usize,
+    /// Weltkarte (Land der Zielserver). Nur in Builds mit dem Feature `map`.
+    pub map_enabled: bool,
+    /// Eigene Quelle für die Standort-Datenbank (gzip-CSV). Leer = DB-IP Lite Country, aktueller Monat.
+    pub map_db_url: String,
+    /// Öffentlicher Hostname für die angezeigte DoH-Adresse, z. B. `dns.example.com`.
+    pub public_host: String,
     /// Query-Log: aus / geblockt / alles.
     pub log_mode: LogMode,
     /// Aufbewahrung der Tagesdateien in Tagen.
@@ -79,6 +85,9 @@ impl Default for Config {
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),
+            map_enabled: false,
+            map_db_url: String::new(),
+            public_host: String::new(),
             cache_size: 4096,
             log_mode: LogMode::Alles,
             log_retention_days: 7,

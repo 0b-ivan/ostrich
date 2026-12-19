@@ -53,6 +53,16 @@ async fn start(filter: Filter) -> (String, reqwest_free::Client, Arc<QueryLog>) 
     let res = Arc::new(Resolver {
         log: log.clone(),
         cache: Arc::new(ostrich::cache::Cache::new(100)),
+        live: ostrich::live::Live::new(
+            ostrich::live::BlockResponse::NxDomain,
+            7,
+            ostrich::live::Slugs {
+                current: "k3y".into(),
+                old: None,
+            },
+        ),
+        stats: Arc::new(ostrich::stats::Stats::open(None)),
+        geo: Arc::new(ostrich::geo::GeoHandle::new(false)),
         filter: Arc::new(ArcSwap::from_pointee(filter)),
         upstream: upstream::Upstream::new(client.clone(), up),
     });
@@ -106,7 +116,7 @@ async fn blocks_and_passes() {
     // geblockt -> NXDOMAIN (RCODE 3), ID bleibt
     let (s, b) = c
         .post(
-            &format!("{base}/dns-query/pixel-8"),
+            &format!("{base}/dns-query/k3y/pixel-8"),
             query("x.ads.example.com"),
         )
         .await;
@@ -116,7 +126,7 @@ async fn blocks_and_passes() {
 
     // erlaubt -> Upstream-Antwort (Echo mit QR-Bit)
     let (s, b) = c
-        .post(&format!("{base}/dns-query"), query("example.org"))
+        .post(&format!("{base}/dns-query/k3y"), query("example.org"))
         .await;
     assert_eq!(s, 200);
     assert_eq!(b[2] & 0x80, 0x80);
@@ -125,19 +135,19 @@ async fn blocks_and_passes() {
     // GET mit ?dns=
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     let d = URL_SAFE_NO_PAD.encode(query("ads.example.com"));
-    let (s, b) = c.get(&format!("{base}/dns-query/tv?dns={d}")).await;
+    let (s, b) = c.get(&format!("{base}/dns-query/k3y/tv?dns={d}")).await;
     assert_eq!(s, 200);
     assert_eq!(b[3] & 0x0f, 3);
 
     // Fehlerfälle
     assert_eq!(c.get(&format!("{base}/nope")).await.0, 404);
-    assert_eq!(c.get(&format!("{base}/dns-query")).await.0, 400);
+    assert_eq!(c.get(&format!("{base}/dns-query/k3y")).await.0, 400);
     assert_eq!(c.get(&format!("{base}/healthz")).await.0, 200);
 
     // Log: 3 Anfragen, davon 2 geblockt
     let r = log.recent(10);
     assert_eq!(r.len(), 3);
-    assert_eq!(log.counters().blocked, 2);
+    assert_eq!(r.iter().filter(|e| e.blocked).count(), 2);
     assert!(r
         .iter()
         .any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked));
