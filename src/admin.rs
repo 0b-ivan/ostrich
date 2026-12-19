@@ -26,6 +26,7 @@ const CSS: &[u8] = include_bytes!("../assets/ostrich.css");
 const F400: &[u8] = include_bytes!("../assets/plex-mono-400.woff2");
 const F600: &[u8] = include_bytes!("../assets/plex-mono-600.woff2");
 const MAPJS: &[u8] = include_bytes!("../assets/map.js");
+const LOGJS: &[u8] = include_bytes!("../assets/log.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -180,7 +181,7 @@ pub(crate) fn page_head(
         String::new()
     };
     let html = format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\"></a>{nav}</div></header><main>{body}</main></body></html>",
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div></header><main>{body}</main></body></html>",
         t = esc(title)
     );
     resp(StatusCode::OK, "text/html; charset=utf-8", html)
@@ -276,6 +277,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             "plex-mono-400.woff2" => ("font/woff2", F400),
             "plex-mono-600.woff2" => ("font/woff2", F600),
             "map.js" => ("application/javascript", MAPJS),
+            "log.js" => ("application/javascript", LOGJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
@@ -602,18 +604,21 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         })
         .collect();
     let mut body = format!(
-        "<div class=\"row\"><h1>Log</h1><span class=\"meta\">Zeiten in {tz}</span></div><p class=\"mute\">{} Anfragen heute, davon {} geblockt ({:.1} %)</p>\
+        "<div class=\"row\"><h1>Log</h1><span class=\"meta\"><button type=\"button\" class=\"btn small\" id=\"livebtn\" hidden>[ Live: aus ]</button> Zeiten in {tz}</span></div>\
 <form method=\"get\" action=\"/log\" class=\"fields\"><label>Aktion<select name=\"aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select></label>\
 <label>Gerät<select name=\"geraet\"><option value=\"\">Alle Geräte</option>{dev_opts}</select></label>\
 <label>Suche<input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\"></label><button class=\"btn\">[ Filtern ]</button></form>",
-        c.total, c.blocked, pct,
         tz = esc(&crate::tz::name()),
         a1 = sel("alle", aktion), a2 = sel("geblockt", aktion), a3 = sel("erlaubt", aktion), qv = esc(&suche)
     );
+    let mut inner = format!(
+        "<p class=\"mute\">{} Anfragen heute, davon {} geblockt ({:.1} %)</p>",
+        c.total, c.blocked, pct
+    );
     if rows.is_empty() {
-        body.push_str("<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>/dns-query/&lt;gerätename&gt;</code> um oder lockere den Filter.</p>");
+        inner.push_str("<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>/dns-query/&lt;gerätename&gt;</code> um oder lockere den Filter.</p>");
     } else {
-        body.push_str("<table><tr><th>Zeit</th><th>Domain</th><th class=\"hide-s\">Gerät</th><th>Aktion</th><th class=\"hide-s\">Grund</th><th></th></tr>");
+        inner.push_str("<table><tr><th>Zeit</th><th>Domain</th><th class=\"hide-s\">Gerät</th><th>Aktion</th><th class=\"hide-s\">Grund</th><th></th></tr>");
         for e in rows {
             let d = esc(&e.qname);
             let (label, kind) = if e.blocked {
@@ -621,13 +626,18 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             } else {
                 ("Blocken", "deny")
             };
-            body.push_str(&format!(
+            inner.push_str(&format!(
                 "<tr><td>{}</td><td>{d}<br><span class=\"mute\">{}</span></td><td class=\"hide-s\">{}</td><td>{}</td><td class=\"hide-s\">{}</td><td><form method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn small\">{label}</button></form></td></tr>",
                 time_string(e.ts), esc(&e.qtype), esc(e.device.as_deref().unwrap_or("–")), tag(e.blocked), reason_text(e)
             ));
         }
-        body.push_str("</table>");
+        inner.push_str("</table>");
     }
+    if q.get("frag").map(String::as_str) == Some("1") {
+        return resp(StatusCode::OK, "text/html; charset=utf-8", inner);
+    }
+    body.push_str(&format!("<div id=\"logbox\">{inner}</div>"));
+    body.push_str("<script src=\"/static/log.js\" defer></script>");
     page("log", "Log", &body, true, mode)
 }
 
