@@ -304,6 +304,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     }
     let query = parse_form(req.uri().query().unwrap_or(""));
     let token = cookie_token(&req);
+    let login_ctx = LoginCtx::from_request(&req);
 
     let form = if method == Method::POST {
         match Limited::new(req.into_body(), 16 * 1024).collect().await {
@@ -315,7 +316,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     };
 
     if mode == Mode::Local && path == "/login" {
-        return login(&app, &method, &form).await;
+        return login(&app, &method, &form, &login_ctx).await;
     }
     if !authed {
         return redirect("/login", None);
@@ -516,9 +517,83 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     }
 }
 
-async fn login(app: &App, method: &Method, form: &HashMap<String, String>) -> Resp {
+/// Was die Anmeldung vom Request braucht: Gegenstelle (hinter einem Proxy aus X-Forwarded-For,
+/// letzter Eintrag = vom eigenen Proxy gesetzt) und ob die Verbindung außen HTTPS ist.
+struct LoginCtx {
+    client: String,
+    secure: bool,
+}
+
+impl LoginCtx {
+    fn from_request(req: &Request<Incoming>) -> Self {
+        let h = |n: &str| req.headers().get(n).and_then(|v| v.to_str().ok());
+        let client = h("x-forwarded-for")
+            .and_then(|v| v.rsplit(',').next())
+            .map(|v| v.trim().to_string())
+            .unwrap_or_default();
+        LoginCtx {
+            client,
+            secure: h("x-forwarded-proto") == Some("https"),
+        }
+    }
+}
+
+const MAX_FAILS: u32 = 5;
+const LOCK_SECS: u64 = 900;
+const GLOBAL_MAX_FAILS: u32 = 30;
+
+static FAILS: std::sync::Mutex<Option<HashMap<String, (u32, u64)>>> = std::sync::Mutex::new(None);
+
+/// Fehlversuche je Gegenstelle (und insgesamt unter "*"): nach MAX_FAILS gesperrt, bis LOCK_SECS
+/// nach dem letzten Fehlversuch vergangen sind. Wert: (Anzahl, Zeit des letzten Versuchs).
+fn locked(client: &str, now: u64) -> bool {
+    let mut g = FAILS.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    m.retain(|_, (_, last)| *last + LOCK_SECS > now);
+    let over = |k: &str, max: u32| m.get(k).is_some_and(|(n, _)| *n >= max);
+    over(client, MAX_FAILS) || over("*", GLOBAL_MAX_FAILS)
+}
+
+fn note_fail(client: &str, now: u64) {
+    let mut g = FAILS.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    for k in [client, "*"] {
+        let e = m.entry(k.to_string()).or_insert((0, now));
+        if e.1 + LOCK_SECS <= now {
+            e.0 = 0;
+        }
+        e.0 += 1;
+        e.1 = now;
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn sperre_nach_fehlversuchen_und_ablauf() {
+        let c = "test-client-lock";
+        assert!(!locked(c, 1000));
+        for _ in 0..MAX_FAILS {
+            note_fail(c, 1000);
+        }
+        assert!(locked(c, 1001));
+        assert!(!locked("anderer-client", 1001));
+        assert!(!locked(c, 1000 + LOCK_SECS + 1));
+    }
+}
+
+async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
     let mut msg = String::new();
     if *method == Method::POST {
+        if locked(&ctx.client, now_secs()) {
+            return resp(
+                StatusCode::TOO_MANY_REQUESTS,
+                "text/plain",
+                "zu viele Fehlversuche, später erneut versuchen\n",
+            );
+        }
         let user_ok = form.get("user").map(String::as_str) == Some(app.cfg.admin_user.as_str());
         let hash = app.store.snapshot().admin_hash.unwrap_or_default();
         let pw_ok = verify_password(
@@ -530,10 +605,12 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>) -> Re
             return redirect(
                 "/log",
                 Some(format!(
-                    "ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict"
+                    "ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{}",
+                    if ctx.secure { "; Secure" } else { "" }
                 )),
             );
         }
+        note_fail(&ctx.client, now_secs());
         tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
         msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
     }

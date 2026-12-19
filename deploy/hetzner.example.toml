@@ -1,0 +1,16 @@
+# Nach deploy/data/ostrich.toml kopieren, DOMAIN ersetzen.
+listen = "0.0.0.0:8443"             # DoH. Port 443 nur, wenn er auf dem Server frei ist
+acme_domain = "dns.DOMAIN"          # Zertifikat für dns.DOMAIN und *.dns.DOMAIN
+acme_email = "DEINE@MAIL"
+acme_directory = "staging"          # erst testen; zum Scharfschalten Zeile löschen
+dot_listen = "0.0.0.0:853"          # DoT für Android "Privater DNS"
+dot_domain = "dns.DOMAIN"
+public_host = "dns.DOMAIN"
+upstream = "https://dns.quad9.net/dns-query"
+data_dir = "/data"
+lists = ["https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"]
+timezone = "Europe/Berlin"
+log_mode = "alles"
+log_retention_days = 7
+admin_listen = "127.0.0.1:8080"
+admin_user = "admin"

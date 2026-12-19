@@ -129,6 +129,9 @@ pub async fn issue(cfg: &Config, client: &HttpsClient) -> Result<(), String> {
     let txt_name = format!("_acme-challenge.{domain}");
     let mut created: Vec<String> = vec![];
     let result: Result<(), String> = async {
+        // Erst alle TXT-Werte anlegen (Domain und Wildcard teilen sich den Namen), dann warten,
+        // dann erst die Challenges melden. Sonst sieht Let's Encrypt nur einen Teil der Werte.
+        let mut values: Vec<String> = vec![];
         {
             let mut authzs = order.authorizations();
             while let Some(next) = authzs.next().await {
@@ -138,17 +141,41 @@ pub async fn issue(cfg: &Config, client: &HttpsClient) -> Result<(), String> {
                     AuthorizationStatus::Valid => continue,
                     s => return Err(format!("acme: Autorisierung im Zustand {s:?}")),
                 }
-                let mut ch = authz
+                let ch = authz
                     .challenge(ChallengeType::Dns01)
                     .ok_or("acme: kein DNS-01-Challenge angeboten")?;
                 let value = ch.key_authorization().dns_value();
                 created.push(cf.add_txt(&zone, &txt_name, &value).await?);
-                wait_visible(client, &txt_name, &value).await;
+                values.push(value);
+            }
+        }
+        for value in &values {
+            wait_visible(client, &txt_name, value).await;
+        }
+        {
+            let mut authzs = order.authorizations();
+            while let Some(next) = authzs.next().await {
+                let mut authz = next.map_err(e)?;
+                if authz.status != AuthorizationStatus::Pending {
+                    continue;
+                }
+                let mut ch = authz
+                    .challenge(ChallengeType::Dns01)
+                    .ok_or("acme: kein DNS-01-Challenge angeboten")?;
                 ch.set_ready().await.map_err(e)?;
             }
         }
         let status = order.poll_ready(&RetryPolicy::default()).await.map_err(e)?;
         if status != OrderStatus::Ready {
+            // Grund der Ablehnung ins Log, sonst bleibt nur "Invalid".
+            let mut authzs = order.authorizations();
+            while let Some(Ok(authz)) = authzs.next().await {
+                for c in &authz.challenges {
+                    if let Some(p) = &c.error {
+                        eprintln!("acme: {:?} {:?}: {p}", authz.identifier(), c.r#type);
+                    }
+                }
+            }
             return Err(format!("acme: Bestellung im Zustand {status:?}"));
         }
         let key_pem = order.finalize().await.map_err(e)?;

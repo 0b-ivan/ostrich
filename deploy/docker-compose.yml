@@ -5,5 +5,12 @@ services:
     network_mode: host        # DoH direkt auf dem Host-Port, keine NAT-Schicht
     volumes:
       - ./data:/data          # ostrich.toml, Zertifikate, Listen-Cache
+    env_file:
+      - path: ./.env           # CLOUDFLARE_API_TOKEN=..., optional OSTRICH_ADMIN_PASSWORD=...
+        required: false
     read_only: true
+    user: "0:0"              # nötig für Port 853 mit host network (nicht-root darf keine Ports <1024 binden)
     cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # das ist die einzige Fähigkeit
+    security_opt:
+      - no-new-privileges:true
