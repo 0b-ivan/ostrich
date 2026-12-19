@@ -1,0 +1,40 @@
+services:
+  ostrich:
+    image: ostrich:ci
+    pull_policy: never
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /data:uid=65534,gid=65534,mode=0700
+    volumes:
+      - ${FIXTURES:?}/server:/test:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["cp /test/state.toml /data/ && exec ostrich /test/ostrich.toml"]
+    logging:
+      driver: none
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://ostrich:8080/healthz"]
+      interval: 1s
+      timeout: 2s
+      retries: 20
+
+  check:
+    image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+    depends_on:
+      ostrich:
+        condition: service_healthy
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ${FIXTURES:?}/client:/test:ro
+    working_dir: /test
+    environment:
+      SSL_CERT_FILE: /test/cert.pem
+    command: ["python3", "-B", "system.py"]
+
+networks:
+  default:
+    internal: true
