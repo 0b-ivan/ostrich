@@ -26,10 +26,6 @@ jobs:
             arch: arm64
             target: aarch64-unknown-linux-musl
             runner: "qemu-aarch64"
-          - dir: linux-arm-v6
-            arch: armv6
-            target: arm-unknown-linux-musleabihf
-            runner: "qemu-arm -cpu arm1176"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -89,7 +85,7 @@ jobs:
         with:
           context: .
           file: Dockerfile.release
-          platforms: linux/amd64,linux/arm64,linux/arm/v6
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

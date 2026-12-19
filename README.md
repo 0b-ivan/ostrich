@@ -13,7 +13,7 @@ Dein eigener DNS-Filter: DoH und DoT, ein Binary, null Fremdanbieter dazwischen.
 [![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue)](#lizenz)
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org)
 [![Container](https://img.shields.io/badge/ghcr.io-0b--ivan%2Fostrich-2496ed?logo=docker&logoColor=white)](https://github.com/0b-ivan/ostrich/pkgs/container/ostrich)
-[![Plattformen](https://img.shields.io/badge/amd64%20%C2%B7%20arm64%20%C2%B7%20armv6-lightgrey)](docs/entwicklung.md)
+[![Plattformen](https://img.shields.io/badge/amd64%20%C2%B7%20arm64-lightgrey)](docs/entwicklung.md)
 
 </div>
 
@@ -24,7 +24,7 @@ Dein eigener DNS-Filter: DoH und DoT, ein Binary, null Fremdanbieter dazwischen.
 Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede Domain, die du aufrufst, und das Gratis-Kontingent endet irgendwann. Ostrich dreht das um. Du betreibst den Filter selbst, du besitzt Log und Statistik, und du entscheidest, wer deine Anfragen am Ende noch sieht (nur der Upstream, den du wählst, Standard ist Quad9).
 
 - **Schnell.** Antwort-Cache mit Serve-Stale, Prefetch und Vorwärmen. Cache-Treffer brauchen rund 1,4 ms, in der Messung schneller als NextDNS und Cloudflare ([Messwerte](docs/messwerte.md)).
-- **Klein.** Ein statisches Rust-Binary, serverseitiges HTML, keine Datenbank. Läuft auf einem großen Server und, ohne Karte gebaut, auf einem Raspberry Pi Zero.
+- **Klein.** Ein statisches Rust-Binary, serverseitiges HTML, keine Datenbank. Als Image für amd64 und arm64.
 - **Pro Gerät erkennbar.** Jedes Gerät hat seinen eigenen Schlüssel in der Adresse. Log, Statistik und Tabelle trennen nach Gerät, einen Zugang entziehst du mit einem Klick.
 - **Ehrlich.** Gedacht für einen Betreiber mit eigenen Geräten, nicht als Dienst für Fremde. Es gibt keinen Fallback auf einen anderen DNS-Server auf dem Gerät: Fällt Ostrich aus, merkst du es. Dafür gibt es `/healthz`, einen zweiten Upstream und Metriken.
 
@@ -91,7 +91,7 @@ docker compose logs ostrich | grep ADMIN-LOGIN   # Passwort, nur beim ersten Sta
 
 Admin-Oberfläche auf `http://127.0.0.1:8080` (SSH-Tunnel) öffnen, unter „Geräte“ ein Gerät anlegen und der Anleitung für das Betriebssystem folgen. Auf dem iPhone reicht ein QR-Code.
 
-Hinter einem bestehenden Reverse-Proxy, ohne Docker oder auf dem Pi Zero: [Betrieb](docs/betrieb.md) und [Entwicklung](docs/entwicklung.md).
+Hinter einem bestehenden Reverse-Proxy oder ohne Docker: [Betrieb](docs/betrieb.md) und [Entwicklung](docs/entwicklung.md).
 
 ## Messwerte in Kürze
 
@@ -101,7 +101,7 @@ Cache-Treffer über DoH, Median, vom Server aus gemessen:
 |---|---|---|---|
 | 1,4 ms | 3,2 ms | 7,0 ms | 21,8 ms |
 
-Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseiten, ist aber der langsamste). Methode, Grenzen und Ressourcenverbrauch: [Messwerte](docs/messwerte.md). Der Lauf auf echter Pi-Zero-Hardware ist noch nicht gemessen.
+Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseiten, ist aber der langsamste). Methode, Grenzen und Ressourcenverbrauch: [Messwerte](docs/messwerte.md).
 
 ## Dokumentation
 
@@ -110,7 +110,7 @@ Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseite
 - [REST-API, CLI, Monitoring](docs/api.md)
 - [Architektur](docs/architektur.md): Ablauf einer Anfrage, Filter, Cache, Log, Karte
 - [Messwerte](docs/messwerte.md)
-- [Entwicklung](docs/entwicklung.md): Bauen, ARMv6, CI und Release
+- [Entwicklung](docs/entwicklung.md): Bauen, CI und Release
 
 ## Lizenz
 

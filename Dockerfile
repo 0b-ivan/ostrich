@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Native Build (amd64/arm64). Statische Binaries für alle Ziele (auch ARMv6): deploy/build.sh
+# Native Build (amd64/arm64). Statische Binaries für andere Ziele: deploy/build.sh
 # Schnell bei Code-Änderungen: Cache-Mounts für Registry und target, dazu thin-LTO.
 # Für das kleinste Binary: --build-arg LTO=true --build-arg CGU=1
 FROM rust:alpine AS build

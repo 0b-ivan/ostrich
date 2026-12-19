@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rauchtest: startet das Binary (optional unter QEMU) mit TLS und fragt per DoH + HTTP/2 einen geblockten Namen.
+# Rauchtest: startet das Binary (optional unter einem Emulator) mit TLS und fragt per DoH + HTTP/2 einen geblockten Namen.
 # Aufruf: deploy/smoke.sh <binary> [runner-präfix, z. B. "qemu-arm -cpu arm1176"]
 set -eu
 BIN="$1"; shift

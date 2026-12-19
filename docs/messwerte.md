@@ -47,6 +47,5 @@ Der Client (ein Python-Prozess) war ab 64 Verbindungen der Engpass, nicht der Se
 
 ## Nicht gemessen
 
-- Lauf auf dem Raspberry Pi Zero (nur unter Emulation geprüft). RAM ohne Karten-Modul ist nicht bekannt.
 - Messung von einem Endgerät aus.
 - Die Antwortzeiten der Statistik-Seite sind Schätzwerte aus Zeit-Eimern, nicht aus Einzelmessungen.
