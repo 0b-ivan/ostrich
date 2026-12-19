@@ -15,13 +15,25 @@ fn accepts_valid_token() {
 
 #[test]
 fn rejects_bad_tokens() {
-    assert_eq!(verify(TOKEN_WRONG_AUD, JWKS, "AUD123", ISS, 1_800_000_000), Err("aud".into()));
-    assert_eq!(verify(TOKEN_OK, JWKS, "AUD123", "https://evil", 1_800_000_000), Err("iss".into()));
-    assert_eq!(verify(TOKEN_OK, JWKS, "AUD123", ISS, 4_200_000_000), Err("abgelaufen".into()));
+    assert_eq!(
+        verify(TOKEN_WRONG_AUD, JWKS, "AUD123", ISS, 1_800_000_000),
+        Err("aud".into())
+    );
+    assert_eq!(
+        verify(TOKEN_OK, JWKS, "AUD123", "https://evil", 1_800_000_000),
+        Err("iss".into())
+    );
+    assert_eq!(
+        verify(TOKEN_OK, JWKS, "AUD123", ISS, 4_200_000_000),
+        Err("abgelaufen".into())
+    );
     // manipuliertes Payload -> Signatur ungültig
     let mut p: Vec<&str> = TOKEN_OK.split('.').collect();
     let forged = format!("{}A", p[1]);
     p[1] = &forged;
-    assert_eq!(verify(&p.join("."), JWKS, "AUD123", ISS, 1_800_000_000), Err("signatur".into()));
+    assert_eq!(
+        verify(&p.join("."), JWKS, "AUD123", ISS, 1_800_000_000),
+        Err("signatur".into())
+    );
     assert!(verify("a.b", JWKS, "AUD123", ISS, 0).is_err());
 }

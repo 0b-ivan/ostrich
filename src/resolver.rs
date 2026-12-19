@@ -1,4 +1,5 @@
 //! Pipeline: parsen -> filtern -> Upstream. Kennt kein HTTP.
+use crate::cache::{Cache, Key};
 use crate::filter::{Filter, Verdict};
 use crate::querylog::{now_secs, Event, QueryLog};
 use crate::upstream::Upstream;
@@ -11,6 +12,7 @@ pub struct Resolver {
     pub filter: Arc<ArcSwap<Filter>>,
     pub upstream: Upstream,
     pub log: Arc<QueryLog>,
+    pub cache: Arc<Cache>,
 }
 
 impl Resolver {
@@ -46,6 +48,17 @@ impl Resolver {
             resp.add_query(q.clone());
             return resp.to_bytes().map_err(|e| e.to_string());
         }
-        self.upstream.query(wire.to_vec()).await
+        let key = Key {
+            name: name.trim_end_matches('.').to_ascii_lowercase(),
+            qtype: u16::from(q.query_type()),
+            qclass: u16::from(q.query_class()),
+        };
+        if let Some(hit) = self.cache.get(&key, msg.id(), std::time::Instant::now()) {
+            return Ok(hit);
+        }
+        let out = self.upstream.query(wire.to_vec()).await?;
+        self.cache.put(key, &out, std::time::Instant::now());
+        // Upstream sieht ID und Flags des Clients; die Antwort trägt dieselbe ID.
+        Ok(out)
     }
 }

@@ -11,7 +11,9 @@ pub fn device_from_path(path: &str) -> Option<Option<String>> {
     let name = rest.strip_prefix('/')?;
     let valid = !name.is_empty()
         && name.len() <= 32
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     valid.then(|| Some(name.to_string()))
 }
 
@@ -23,7 +25,9 @@ pub fn device_from_sni(sni: Option<&str>, domain: &str) -> Option<String> {
     let label = sni.strip_suffix(&domain)?.strip_suffix('.')?;
     let valid = !label.is_empty()
         && label.len() <= 32
-        && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     valid.then(|| label.to_string())
 }
 
@@ -33,7 +37,10 @@ mod tests {
     #[test]
     fn paths() {
         assert_eq!(device_from_path("/dns-query"), Some(None));
-        assert_eq!(device_from_path("/dns-query/pixel-8"), Some(Some("pixel-8".into())));
+        assert_eq!(
+            device_from_path("/dns-query/pixel-8"),
+            Some(Some("pixel-8".into()))
+        );
         assert_eq!(device_from_path("/dns-query/a/b"), None);
         assert_eq!(device_from_path("/other"), None);
         assert_eq!(device_from_path("/dns-queryx"), None);
@@ -41,7 +48,10 @@ mod tests {
     #[test]
     fn sni() {
         let d = "dns.example.com";
-        assert_eq!(device_from_sni(Some("Pixel-8.dns.example.com"), d), Some("pixel-8".into()));
+        assert_eq!(
+            device_from_sni(Some("Pixel-8.dns.example.com"), d),
+            Some("pixel-8".into())
+        );
         assert_eq!(device_from_sni(Some("dns.example.com"), d), None);
         assert_eq!(device_from_sni(Some("a.b.dns.example.com"), d), None);
         assert_eq!(device_from_sni(Some("x.evil.com"), d), None);

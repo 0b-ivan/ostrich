@@ -4,7 +4,13 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
-use ostrich::{filter::Filter, net, querylog::{LogMode, QueryLog}, resolver::Resolver, upstream};
+use ostrich::{
+    filter::Filter,
+    net,
+    querylog::{LogMode, QueryLog},
+    resolver::Resolver,
+    upstream,
+};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -31,7 +37,9 @@ async fn spawn_fake_upstream() -> String {
                     out[2] |= 0x80; // QR=1, Antwort = Echo der Frage
                     Ok::<_, std::convert::Infallible>(Response::new(Full::new(Bytes::from(out))))
                 });
-                let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(s), svc).await;
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(s), svc)
+                    .await;
             });
         }
     });
@@ -44,6 +52,7 @@ async fn start(filter: Filter) -> (String, reqwest_free::Client, Arc<QueryLog>) 
     let log = Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into()));
     let res = Arc::new(Resolver {
         log: log.clone(),
+        cache: Arc::new(ostrich::cache::Cache::new(100)),
         filter: Arc::new(ArcSwap::from_pointee(filter)),
         upstream: upstream::Upstream::new(client.clone(), up),
     });
@@ -66,13 +75,22 @@ mod reqwest_free {
                 .unwrap();
             let r = self.0.request(req).await.unwrap();
             let s = r.status().as_u16();
-            (s, r.into_body().collect().await.unwrap().to_bytes().to_vec())
+            (
+                s,
+                r.into_body().collect().await.unwrap().to_bytes().to_vec(),
+            )
         }
         pub async fn get(&self, url: &str) -> (u16, Vec<u8>) {
-            let req = Request::builder().uri(url).body(Full::new(Bytes::new())).unwrap();
+            let req = Request::builder()
+                .uri(url)
+                .body(Full::new(Bytes::new()))
+                .unwrap();
             let r = self.0.request(req).await.unwrap();
             let s = r.status().as_u16();
-            (s, r.into_body().collect().await.unwrap().to_bytes().to_vec())
+            (
+                s,
+                r.into_body().collect().await.unwrap().to_bytes().to_vec(),
+            )
         }
     }
 }
@@ -86,13 +104,20 @@ async fn blocks_and_passes() {
     let (base, c, log) = start(f).await;
 
     // geblockt -> NXDOMAIN (RCODE 3), ID bleibt
-    let (s, b) = c.post(&format!("{base}/dns-query/pixel-8"), query("x.ads.example.com")).await;
+    let (s, b) = c
+        .post(
+            &format!("{base}/dns-query/pixel-8"),
+            query("x.ads.example.com"),
+        )
+        .await;
     assert_eq!(s, 200);
     assert_eq!(&b[..2], &[0x12, 0x34]);
     assert_eq!(b[3] & 0x0f, 3);
 
     // erlaubt -> Upstream-Antwort (Echo mit QR-Bit)
-    let (s, b) = c.post(&format!("{base}/dns-query"), query("example.org")).await;
+    let (s, b) = c
+        .post(&format!("{base}/dns-query"), query("example.org"))
+        .await;
     assert_eq!(s, 200);
     assert_eq!(b[2] & 0x80, 0x80);
     assert_eq!(b[3] & 0x0f, 0);
@@ -113,5 +138,7 @@ async fn blocks_and_passes() {
     let r = log.recent(10);
     assert_eq!(r.len(), 3);
     assert_eq!(log.counters().blocked, 2);
-    assert!(r.iter().any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked));
+    assert!(r
+        .iter()
+        .any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked));
 }

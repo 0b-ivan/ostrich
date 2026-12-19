@@ -46,7 +46,11 @@ impl Upstream {
         if !resp.status().is_success() {
             return Err(format!("upstream status {}", resp.status()));
         }
-        let body = resp.into_body().collect().await.map_err(|e| e.to_string())?;
+        let body = resp
+            .into_body()
+            .collect()
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(body.to_bytes().to_vec())
     }
 }
@@ -65,6 +69,44 @@ pub async fn fetch_text(client: &HttpsClient, url: &str) -> Result<String, Strin
     if !resp.status().is_success() {
         return Err(format!("status {}", resp.status()));
     }
-    let body = resp.into_body().collect().await.map_err(|e| e.to_string())?;
+    let body = resp
+        .into_body()
+        .collect()
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(String::from_utf8_lossy(&body.to_bytes()).into_owned())
+}
+
+/// Allgemeiner Aufruf (Cloudflare-API, DoH-JSON). Gibt (Status, Body) zurück, auch bei 4xx/5xx.
+pub async fn request(
+    client: &HttpsClient,
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<String>,
+) -> Result<(u16, String), String> {
+    let mut b = Request::builder()
+        .method(method)
+        .uri(url)
+        .header("user-agent", "ostrich/0.0.1");
+    for (k, v) in headers {
+        b = b.header(*k, *v);
+    }
+    let req = b
+        .body(Full::new(Bytes::from(body.unwrap_or_default())))
+        .map_err(|e| e.to_string())?;
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(30), client.request(req))
+        .await
+        .map_err(|_| "timeout".to_string())?
+        .map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .into_body()
+        .collect()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok((
+        status,
+        String::from_utf8_lossy(&body.to_bytes()).into_owned(),
+    ))
 }

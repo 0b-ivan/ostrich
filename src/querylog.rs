@@ -89,7 +89,15 @@ impl QueryLog {
 
     /// Neueste zuerst.
     pub fn recent(&self, n: usize) -> Vec<Event> {
-        self.inner.lock().unwrap().ring.iter().rev().take(n).cloned().collect()
+        self.inner
+            .lock()
+            .unwrap()
+            .ring
+            .iter()
+            .rev()
+            .take(n)
+            .cloned()
+            .collect()
     }
 
     pub fn counters(&self) -> Counters {
@@ -151,7 +159,10 @@ pub fn prune_dir(dir: &Path, now: u64, days: u64) -> usize {
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if let Some(day) = name.strip_prefix("log-").and_then(|r| r.strip_suffix(".ndjson.gz")) {
+            if let Some(day) = name
+                .strip_prefix("log-")
+                .and_then(|r| r.strip_suffix(".ndjson.gz"))
+            {
                 if day < cutoff.as_str() && std::fs::remove_file(e.path()).is_ok() {
                     n += 1;
                 }
@@ -162,7 +173,10 @@ pub fn prune_dir(dir: &Path, now: u64, days: u64) -> usize {
 }
 
 pub fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// (Jahr, Monat, Tag) aus Unix-Sekunden, UTC (Algorithmus von H. Hinnant).
@@ -223,7 +237,14 @@ mod tests {
     use std::io::Read;
 
     fn ev(ts: u64, name: &str, blocked: bool) -> Event {
-        Event { ts, device: Some("pixel".into()), qname: name.into(), qtype: "A".into(), blocked, reason: if blocked { "liste" } else { "" } }
+        Event {
+            ts,
+            device: Some("pixel".into()),
+            qname: name.into(),
+            qtype: "A".into(),
+            blocked,
+            reason: if blocked { "liste" } else { "" },
+        }
     }
 
     #[test]
@@ -241,7 +262,10 @@ mod tests {
         l.record(ev(3, "c.com", true));
         l.record(ev(4, "d.com", true));
         let r = l.recent(10);
-        assert_eq!(r.iter().map(|e| e.qname.as_str()).collect::<Vec<_>>(), ["d.com", "c.com"]);
+        assert_eq!(
+            r.iter().map(|e| e.qname.as_str()).collect::<Vec<_>>(),
+            ["d.com", "c.com"]
+        );
         let c = l.counters();
         assert_eq!((c.total, c.blocked), (4, 3));
         let off = QueryLog::new(LogMode::Aus, 2, "/nonexistent".into());
@@ -252,7 +276,10 @@ mod tests {
 
     #[test]
     fn flush_gzip_members_and_prune() {
-        let dir = std::env::temp_dir().join(format!("ostrich-ql-{}", now_secs() ^ std::process::id() as u64));
+        let dir = std::env::temp_dir().join(format!(
+            "ostrich-ql-{}",
+            now_secs() ^ std::process::id() as u64
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         let l = QueryLog::new(LogMode::Alles, 10, dir.clone());
         let t = 1_766_131_200;
@@ -262,7 +289,9 @@ mod tests {
         assert_eq!(l.flush().unwrap(), 1);
         let f = dir.join("log-2025-12-19.ndjson.gz");
         let mut s = String::new();
-        flate2::read::MultiGzDecoder::new(std::fs::File::open(&f).unwrap()).read_to_string(&mut s).unwrap();
+        flate2::read::MultiGzDecoder::new(std::fs::File::open(&f).unwrap())
+            .read_to_string(&mut s)
+            .unwrap();
         assert_eq!(s.lines().count(), 2);
         assert!(s.contains("b\\\"x.com") && s.contains("\"action\":\"block\""));
         // Retention: 7 Tage später bleibt die Datei, 9 Tage später nicht
