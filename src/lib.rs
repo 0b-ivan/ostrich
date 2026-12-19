@@ -1,4 +1,3 @@
-// Ostrich: selbst gehosteter DNS-Filter.
 //! Ostrich – Phase 0 Spike: DoH-Server, eine Blockliste, Gerät aus dem URL-Pfad.
 
 pub mod access;
