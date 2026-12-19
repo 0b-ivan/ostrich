@@ -1,4 +1,4 @@
-//! Ostrich – Phase 0 Spike: DoH-Server, eine Blockliste, Gerät aus dem URL-Pfad.
+//! Ostrich: selbst gehosteter DNS-Filter (DoH, DoT, Blocklisten, Cache, Verwaltungsoberfläche).
 
 pub mod access;
 pub mod acl;
