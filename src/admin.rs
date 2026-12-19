@@ -758,7 +758,10 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         c.total, c.blocked, pct
     );
     if rows.is_empty() {
-        inner.push_str("<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>/dns-query/&lt;gerätename&gt;</code> um oder lockere den Filter.</p>");
+        inner.push_str(&format!(
+            "<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>{}</code> um oder lockere den Filter.</p>",
+            esc(&crate::views::doh_address(app, &app.live.slugs().current, "gerätename"))
+        ));
     } else {
         inner.push_str("<table><tr><th>Zeit</th><th>Domain</th><th class=\"hide-s\">Gerät</th><th>Aktion</th><th class=\"hide-s\">Grund</th><th></th></tr>");
         for e in rows {
@@ -869,7 +872,15 @@ fn devices_page(app: &App, mode: Mode) -> Resp {
     }
     let mut v: Vec<_> = m.into_iter().collect();
     v.sort_by_key(|(_, d)| std::cmp::Reverse(d.last));
-    let mut body = String::from("<div class=\"row\"><h1>Geräte</h1></div><p class=\"mute\">Ein Gerät ist der letzte Teil der DoH-Adresse: <code>https://dein.host/dns-query/handy</code>. Hier stehen die Geräte aus dem aktuellen Log.</p>");
+    let slug = app.live.slugs().current.clone();
+    let mut body = format!(
+        "<div class=\"row\"><h1>Geräte</h1></div><p class=\"mute\">Ein Gerät ist der letzte Teil der Adresse. DoH: <code>{}</code>{}. Hier stehen die Geräte aus dem aktuellen Log.</p>",
+        esc(&crate::views::doh_address(app, &slug, "handy")),
+        match crate::views::dot_hostname(app, &slug, "handy") {
+            Some(h) => format!(", DoT: <code>{}</code>", esc(&h)),
+            None => String::new(),
+        }
+    );
     if v.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Anfragen im Log.</p>");
     } else {
