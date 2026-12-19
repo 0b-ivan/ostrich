@@ -168,7 +168,17 @@ impl Resolver {
     /// Antwort prüfen (CNAME-Kette, HTTPS/SVCB-Ziele, Rebinding). `Some(Grund)` = verwerfen.
     fn inspect(&self, wire: &[u8], name: &str) -> Option<&'static str> {
         let m = Message::from_bytes(wire).ok()?;
-        check_answer(&m, name, &self.filter.load(), &self.policy)
+        let want = self.live.rebinding();
+        if want == self.policy.rebinding {
+            check_answer(&m, name, &self.filter.load(), &self.policy)
+        } else {
+            // Schalter in der Oberfläche weicht von der Config ab (selten): Richtlinie mit gleichen Zonen.
+            let p = Policy {
+                rebinding: want,
+                zones: self.policy.zones.clone(),
+            };
+            check_answer(&m, name, &self.filter.load(), &p)
+        }
     }
 
     /// Wire-Bytes rein, Wire-Bytes raus. `Err` = Anfrage unbrauchbar (-> HTTP 400/502).

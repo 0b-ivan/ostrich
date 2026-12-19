@@ -36,6 +36,8 @@ pub struct App {
     pub list_status: Mutex<Vec<ListStatus>>,
     /// Mengen der Kategorien mit Zeitplan (eigene Menge je Kategorie, damit der Zeitplan ohne Download wechseln kann).
     pub cat_sets: Mutex<CatSets>,
+    /// Ausnahmen der eingeschalteten Kategorien (siehe `Filter::allow_lists`).
+    pub cat_allow: Mutex<Arc<DomainSet>>,
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)
     pub jwks: Mutex<(u64, String)>,
 }
@@ -61,9 +63,15 @@ pub fn window_for(st: &State, id: &str) -> (Option<Window>, bool) {
 }
 
 /// Aus Regeln + vorhandener Listenmenge einen Filter bauen (billig, ohne Download).
-pub fn build_filter(st: &State, list: Arc<DomainSet>, cats: &CatSets) -> Filter {
+pub fn build_filter(
+    st: &State,
+    list: Arc<DomainSet>,
+    cats: &CatSets,
+    allow_lists: Arc<DomainSet>,
+) -> Filter {
     let mut f = Filter {
         list,
+        allow_lists,
         ..Default::default()
     };
     for r in &st.rules {
@@ -103,8 +111,13 @@ impl App {
     pub fn apply_rules(&self) {
         let list = self.filter.load().list.clone();
         let cats = self.cat_sets.lock().unwrap().clone();
-        self.filter
-            .store(Arc::new(build_filter(&self.store.snapshot(), list, &cats)));
+        let allow = self.cat_allow.lock().unwrap().clone();
+        self.filter.store(Arc::new(build_filter(
+            &self.store.snapshot(),
+            list,
+            &cats,
+            allow,
+        )));
     }
 
     /// Listen neu laden (Download), dann Filter atomar tauschen.
@@ -133,6 +146,21 @@ impl App {
             }
         }
         *self.cat_sets.lock().unwrap() = cats.clone();
+        let allow_srcs: Vec<_> = crate::catalog::CATEGORIES
+            .iter()
+            .filter(|c| st.categories.iter().any(|e| e == c.id))
+            .filter_map(|c| {
+                c.allow_url.map(|u| crate::state::ListSrc {
+                    name: format!("Ausnahmen: {}", c.name),
+                    url: u.to_string(),
+                    enabled: true,
+                })
+            })
+            .collect();
+        let (allow_set, _) =
+            crate::lists::load_set(&self.cfg.data_dir, &self.client, &allow_srcs).await;
+        let allow_set = Arc::new(allow_set);
+        *self.cat_allow.lock().unwrap() = allow_set.clone();
         *self.list_status.lock().unwrap() = report
             .into_iter()
             .map(|(name, entries, error)| ListStatus {
@@ -146,6 +174,7 @@ impl App {
             &self.store.snapshot(),
             Arc::new(set),
             &cats,
+            allow_set,
         )));
     }
 }

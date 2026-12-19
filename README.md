@@ -34,6 +34,10 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 |---|---|
 | **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
 | **Filter** | Blocklisten (Hosts, AdBlock, Domainlisten) mit Auto-Update, Allow- und Denylist, Block-Antwort einstellbar |
+| **Kategorien** | Schalter für Werbung und Tracker, Erwachsenes, Glücksspiel (HaGeZi-Listen), je Kategorie ein Zeitplan möglich |
+| **Dienste** | 18 Dienste sperren (TikTok, Instagram, YouTube, Netflix, Discord …), mit Zeitplänen („außer 18–20 Uhr“) |
+| **Sicherheit** | Bedrohungsfeeds, neu registrierte Domains, DynDNS, Schadsoftware-Hoster, Missbrauchs-Endungen, Krypto-Mining, Tunnel-Dienste, IPFS-Gateways, Rebinding-Schutz |
+| **Sichere Suche** | Google, Bing, DuckDuckGo und YouTube (moderat oder streng) per DNS erzwungen |
 | **Schutz** | CNAME-Tarnung, HTTPS/SVCB-Ziele und DNS-Rebinding werden geprüft |
 | **Upstream** | Quad9, Cloudflare, NextDNS oder eigener DoH-Server, mit Ausweichziel und Test vor dem Speichern |
 | **Log** | RAM-Puffer plus Tagesdatei, live, filterbar, Aufbewahrung einstellbar oder aus |
@@ -43,7 +47,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Bedienung** | Web-Oberfläche (auch am Handy), REST-API, `ostrich ctl`, Prometheus-Metriken |
 | **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
 
-Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Mandanten. Kategorien, Zeitpläne und SafeSearch sind geplant.
+Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Mandanten.
 
 ## Oberfläche
 

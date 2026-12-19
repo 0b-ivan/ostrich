@@ -116,6 +116,8 @@ impl Timed {
 pub struct Filter {
     /// Kategorien und Dienste mit Sperrzeiten (ohne Zeitplan: immer aktiv).
     pub timed: Vec<Timed>,
+    /// Ausnahmen aus Kategorien (z. B. gute Seiten unter gesperrten Endungen). Wirken wie eigene Allow-Regeln.
+    pub allow_lists: Arc<DomainSet>,
     pub allow: DomainSet,
     pub deny: DomainSet,
     /// Geteilt: Regeländerungen bauen nur allow/deny neu, die große Listenmenge bleibt dieselbe.
@@ -130,7 +132,7 @@ impl Filter {
     /// Wie `check`, mit der Ortszeit als Eingabe (testbar).
     pub fn check_at(&self, qname: &str, local: u64) -> Verdict {
         let q = qname.trim_end_matches('.').to_ascii_lowercase();
-        if self.allow.matches(&q) {
+        if self.allow.matches(&q) || self.allow_lists.matches(&q) {
             Verdict::Allowed
         } else if self.deny.matches(&q) {
             Verdict::Denied
@@ -227,6 +229,28 @@ mod window_tests {
         assert_eq!(f.check_at("tiktok.com", MON + 19 * 3600), Verdict::Listed);
         f.timed[0].window = None; // immer
         assert_eq!(f.check_at("tiktok.com", MON + 12 * 3600), Verdict::Listed);
+    }
+}
+
+#[cfg(test)]
+mod allow_list_tests {
+    use super::*;
+
+    #[test]
+    fn ausnahmen_aus_kategorien_gewinnen() {
+        let mut l = DomainSet::new();
+        l.insert("icu");
+        l.finish();
+        let mut a = DomainSet::new();
+        a.insert("gut.icu");
+        a.finish();
+        let f = Filter {
+            list: Arc::new(l),
+            allow_lists: Arc::new(a),
+            ..Default::default()
+        };
+        assert_eq!(f.check_at("evil.icu", 0), Verdict::Listed);
+        assert_eq!(f.check_at("www.gut.icu", 0), Verdict::Allowed);
     }
 }
 

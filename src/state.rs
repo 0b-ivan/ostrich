@@ -61,6 +61,8 @@ pub struct State {
     /// Gesperrte Dienste (Kennungen aus `catalog::SERVICES`).
     pub services: Vec<String>,
     pub safesearch: crate::safesearch::SafeSearch,
+    /// Schutz vor DNS-Rebinding (private Adressen für öffentliche Namen). Leer = Wert aus der Config.
+    pub rebinding: Option<bool>,
     pub schedules: Vec<Schedule>,
     pub timings: Vec<Timing>,
     /// Der alte gemeinsame Schlüssel ist abgeschaltet.
