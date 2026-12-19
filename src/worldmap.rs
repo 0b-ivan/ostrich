@@ -301,7 +301,7 @@ pub fn render(sc: &Scene) -> String {
     };
     let (mut arcs, mut nodes) = (String::new(), String::new());
     let server = sc.server.map(|(n, la, lo)| (n, la, lo, px(lo, la)));
-    let r0 = (7.0 / k).round();
+    let r0 = (4.0 / k).round().max(2.0);
     if let Some((name, _, _, p)) = server {
         pl.label(
             p.0,
@@ -378,11 +378,24 @@ pub fn render(sc: &Scene) -> String {
     let mut order: Vec<&Target> = sc.targets.iter().collect();
     order.sort_by_key(|t| std::cmp::Reverse(t.n));
     let mx = order.first().map(|t| t.n).unwrap_or(1).max(1) as f32;
+    let mut swallows = 0usize;
     for t in &order {
         let p = px(t.lon, t.lat);
         pts.push(p);
         let act = t.age <= ACTIVE_SECS;
         if let Some((_, sla, slo, _)) = server {
+            // Schluck: kurzer Abschnitt wandert vom Ziel zum Server (nur aktive Ziele, höchstens 40)
+            if act && swallows < 40 {
+                let _ = write!(
+                    arcs,
+                    "<path d=\"{}\" pathLength=\"100\" class=\"sw\" stroke-width=\"{:.2}\" style=\"--d:{:.1}s;--s:-{:.1}s\"/>",
+                    arc((t.lat, t.lon), (sla, slo), 40),
+                    3.0 / k,
+                    2.4 + (swallows % 5) as f32 * 0.4,
+                    swallows as f32 * 0.7
+                );
+                swallows += 1;
+            }
             let _ = write!(
                 arcs,
                 "<path d=\"{}\" class=\"a {}\"{}/>",
@@ -395,15 +408,26 @@ pub fn render(sc: &Scene) -> String {
                 }
             );
         }
-        let r = ((4.0 + 5.0 * (t.n as f32 / mx).sqrt()) / k).round();
+        let r = ((3.5 + 2.5 * (t.n as f32 / mx).sqrt()) / k).max(2.0);
         let sel = sc.sel_target == Some(t.key.as_str());
+        let w = (15.0 / k).max(6.0);
+        // Kopf im Sand: Sandlinie mit kleinem Hügel, der Kopf steckt darunter (Fläche = Anfragen, klickbar)
         let _ = write!(
             nodes,
-            "<a href=\"{}&amp;ort={}\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r:.0}\" class=\"t{}{}\"><title>{}: {} Anfragen</title></circle></a>",
+            "<a href=\"{}&amp;ort={}\"><path d=\"M{:.1} {:.1}H{:.1}M{:.1} {:.1}q{:.1} {:.1} {:.1} 0\" class=\"sand\" stroke-width=\"{:.2}\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r:.1}\" class=\"t{}{}\"><title>{}: {} Anfragen</title></circle></a>",
             sc.link,
             urlenc(&t.key),
-            p.0,
+            p.0 - w,
             p.1,
+            p.0 + w,
+            p.0 - w * 0.55,
+            p.1,
+            w * 0.55,
+            -w * 0.45,
+            w * 1.1,
+            1.3 / k,
+            p.0,
+            p.1 + r * 1.2,
             if act { " hot" } else { "" },
             if sel { " sel" } else { "" },
             esc(&t.label),
@@ -419,7 +443,7 @@ pub fn render(sc: &Scene) -> String {
             "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.0}\" class=\"sr\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r0:.0}\" class=\"sv\"><title>Ostrich-Server: {}</title></circle>",
             p.0,
             p.1,
-            (14.0 / k).round(),
+            (9.0 / k).round(),
             p.0,
             p.1,
             esc(name)
@@ -532,6 +556,7 @@ mod tests {
         assert!(s.contains("OSTRICH · FALKENSTEIN"));
         assert!(s.contains("class=\"a cl old\""));
         assert!(s.contains("class=\"a hot\""));
+        assert!(s.contains("class=\"sw\"") && s.contains("class=\"sand\""));
         assert!(s.contains("mac&lt;book"));
         assert!(!s.contains("mac<book"));
         assert!(s.contains("class=\"rough\""));

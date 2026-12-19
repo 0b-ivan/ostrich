@@ -53,12 +53,16 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .mapbox{margin:16px 0;background:var(--bg);overflow:hidden;touch-action:none}
 .map{display:block;width:100%;height:auto;cursor:grab}
 .map .a{fill:none;stroke:#a0a0a0;stroke-width:1;vector-effect:non-scaling-stroke}
-.map .a.hot{stroke:#fff;stroke-width:2.2}
+.map .a.hot{stroke:#a0a0a0;stroke-width:1.3}
 .map .a.old{stroke-dasharray:5 5;stroke:#c4c4c4;stroke-width:1.3}
 .map .a.cl.hot{stroke-dasharray:none}
 .map .a.cl:not(.hot){stroke-dasharray:5 5}
 .map .t{cursor:pointer;fill:#c4c4c4;stroke:#141414;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .t.hot{fill:#fff}
+.map .sand{fill:none;stroke:#a0a0a0}
+.map .sw{fill:none;stroke:#fff;stroke-linecap:round;stroke-dasharray:2 98;animation:sw var(--d,3s) linear infinite;animation-delay:var(--s,0s)}
+@keyframes sw{0%{stroke-dashoffset:2;opacity:1}40%{opacity:1}52%{stroke-dashoffset:-80;opacity:0}100%{stroke-dashoffset:-80;opacity:0}}
+@media(prefers-reduced-motion:reduce){.map .sw{display:none}}
 .map .t.sel{stroke:#fff;stroke-width:3}
 .map .c{cursor:pointer;fill:#141414;stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .c.sel{fill:#fff}
