@@ -5,6 +5,8 @@ use hyper::{Method, Request};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 pub type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 
@@ -20,36 +22,106 @@ pub fn https_client() -> HttpsClient {
     Client::builder(TokioExecutor::new()).build(https)
 }
 
+/// Wie lange ein ausgefallener Upstream übersprungen wird.
+const COOLDOWN: Duration = Duration::from_secs(30);
+
+struct Target {
+    url: String,
+    /// Sekunden seit `born`, bis zu denen dieser Upstream als ausgefallen gilt (0 = gesund).
+    bad_until: AtomicU64,
+}
+
+/// Upstream-Liste mit Ausfallsicherung: der erste gesunde gewinnt, ein Fehler stellt ihn
+/// `COOLDOWN` lang zurück, dann kommt der nächste an die Reihe. Sind alle zurückgestellt,
+/// werden trotzdem alle der Reihe nach versucht.
 pub struct Upstream {
     client: HttpsClient,
-    url: String,
+    targets: Vec<Target>,
+    born: Instant,
 }
 
 impl Upstream {
     pub fn new(client: HttpsClient, url: String) -> Self {
-        Self { client, url }
+        Self::with_fallbacks(client, url, vec![])
+    }
+
+    pub fn with_fallbacks(client: HttpsClient, url: String, fallbacks: Vec<String>) -> Self {
+        let targets = std::iter::once(url)
+            .chain(fallbacks)
+            .map(|url| Target {
+                url,
+                bad_until: AtomicU64::new(0),
+            })
+            .collect();
+        Self {
+            client,
+            targets,
+            born: Instant::now(),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.born.elapsed().as_secs() + 1
+    }
+
+    /// Reihenfolge der Versuche: gesunde zuerst (in Konfig-Reihenfolge), dann die zurückgestellten.
+    fn order(&self) -> Vec<usize> {
+        let now = self.now();
+        let (ok, bad): (Vec<usize>, Vec<usize>) = (0..self.targets.len())
+            .partition(|&i| self.targets[i].bad_until.load(Ordering::Relaxed) <= now);
+        ok.into_iter().chain(bad).collect()
+    }
+
+    /// `(Adresse, gesund)` je Upstream, für Anzeige und Gesundheitsprüfung.
+    pub fn status(&self) -> Vec<(String, bool)> {
+        let now = self.now();
+        self.targets
+            .iter()
+            .map(|t| (t.url.clone(), t.bad_until.load(Ordering::Relaxed) <= now))
+            .collect()
     }
 
     pub async fn query(&self, wire: Vec<u8>) -> Result<Vec<u8>, String> {
+        let order = self.order();
+        // Mit Ausweichziel kurz warten, allein wie bisher 5 s.
+        let timeout = if self.targets.len() > 1 { 2 } else { 5 };
+        let mut last = String::from("kein Upstream");
+        for i in order {
+            let t = &self.targets[i];
+            match self.query_one(&t.url, wire.clone(), timeout).await {
+                Ok(r) => {
+                    t.bad_until.store(0, Ordering::Relaxed);
+                    return Ok(r);
+                }
+                Err(e) => {
+                    t.bad_until
+                        .store(self.now() + COOLDOWN.as_secs(), Ordering::Relaxed);
+                    last = e;
+                }
+            }
+        }
+        Err(last)
+    }
+
+    async fn query_one(&self, url: &str, wire: Vec<u8>, secs: u64) -> Result<Vec<u8>, String> {
         let req = Request::builder()
             .method(Method::POST)
-            .uri(&self.url)
+            .uri(url)
             .header("content-type", "application/dns-message")
             .header("accept", "application/dns-message")
             .body(Full::new(Bytes::from(wire)))
             .map_err(|e| e.to_string())?;
         let fut = self.client.request(req);
-        let resp = tokio::time::timeout(std::time::Duration::from_secs(5), fut)
+        let resp = tokio::time::timeout(Duration::from_secs(secs), fut)
             .await
             .map_err(|_| "upstream timeout".to_string())?
             .map_err(|e| format!("upstream: {e}"))?;
         if !resp.status().is_success() {
             return Err(format!("upstream status {}", resp.status()));
         }
-        let body = resp
-            .into_body()
-            .collect()
+        let body = tokio::time::timeout(Duration::from_secs(secs), resp.into_body().collect())
             .await
+            .map_err(|_| "upstream timeout".to_string())?
             .map_err(|e| e.to_string())?;
         Ok(body.to_bytes().to_vec())
     }
@@ -170,4 +242,23 @@ pub async fn fetch_to_file(
         }
     }
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ausfall_stellt_upstream_zurueck() {
+        let u = Upstream::with_fallbacks(
+            https_client(),
+            "http://127.0.0.1:1/a".into(),
+            vec!["http://127.0.0.1:1/b".into()],
+        );
+        assert!(u.status().iter().all(|(_, ok)| *ok));
+        assert!(u.query(vec![0; 12]).await.is_err());
+        assert!(u.status().iter().all(|(_, ok)| !*ok));
+        // Alle zurückgestellt: es wird trotzdem versucht (kein Dauer-Aus).
+        assert_eq!(u.order().len(), 2);
+    }
 }

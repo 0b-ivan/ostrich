@@ -30,6 +30,8 @@ pub struct Config {
     pub trusted_proxies: Vec<String>,
     /// DoH-Upstream.
     pub upstream: String,
+    /// Ausweich-Upstreams (DoH-URLs), der Reihe nach, wenn `upstream` ausfällt. Leer = keine.
+    pub upstream_fallback: Vec<String>,
     /// Verzeichnis für heruntergeladene Listen.
     pub data_dir: PathBuf,
     /// Blocklisten: URL (http/https) oder lokaler Pfad.
@@ -99,6 +101,7 @@ impl Default for Config {
             dot_listen: String::new(),
             dot_domain: String::new(),
             upstream: "https://dns.quad9.net/dns-query".into(),
+            upstream_fallback: vec![],
             data_dir: "/data".into(),
             lists: vec![],
             list_update_hours: 24,

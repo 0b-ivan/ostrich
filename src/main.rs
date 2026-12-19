@@ -206,7 +206,11 @@ async fn run() -> Result<(), String> {
         })
         .map_err(|e| format!("trusted_proxies: {e}"))?,
         filter,
-        upstream: upstream::Upstream::new(client.clone(), cfg.upstream.clone()),
+        upstream: upstream::Upstream::with_fallbacks(
+            client.clone(),
+            cfg.upstream.clone(),
+            cfg.upstream_fallback.clone(),
+        ),
     });
 
     // Cache: beim Start von der Platte laden, alle 10 Minuten und beim Beenden sichern.

@@ -38,7 +38,16 @@ pub async fn handle_from(
 ) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
     let path = req.uri().path().to_string();
     if path == "/healthz" {
-        return Ok(reply(StatusCode::OK, "text/plain", "ok\n"));
+        // 503, wenn kein Upstream erreichbar ist (damit eine Überwachung anschlägt).
+        return Ok(if res.upstream.status().iter().any(|(_, ok)| *ok) {
+            reply(StatusCode::OK, "text/plain", "ok\n")
+        } else {
+            reply(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "text/plain",
+                "upstream down\n",
+            )
+        });
     }
     let peer = real_client(
         peer,
