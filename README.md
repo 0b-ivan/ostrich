@@ -1,168 +1,112 @@
-# Ostrich
+<div align="center">
 
-Kopf in den Sand, Werbung weg. Ein selbst gehosteter DNS-Filter mit DoH und DoT, geschrieben in Rust. Ein einziges Binary, ein Container, läuft vom großen Server bis zum Raspberry Pi Zero.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/wordmark-light.svg">
+  <img src="docs/img/wordmark-dark.svg" alt="Ostrich" width="240">
+</picture>
 
-Ostrich beantwortet DNS-Anfragen deiner Geräte, blockt Werbung, Tracker und Schadseiten per Blockliste und leitet den Rest verschlüsselt an einen Upstream (Standard Quad9) weiter. Jedes Gerät erkennt Ostrich an seinem Namen in der Adresse und führt es im Log und in der Statistik getrennt.
+**Kopf in den Sand, Werbung weg.**
+Dein eigener DNS-Filter: DoH und DoT, ein Binary, null Fremdanbieter dazwischen.
 
-Gedacht ist es für **einen** Betreiber mit eigenen Geräten, nicht als Dienst für Fremde. Es gibt einen Admin-Nutzer, keine Mandanten.
+[![CI](https://github.com/0b-ivan/ostrich/actions/workflows/ci.yml/badge.svg)](https://github.com/0b-ivan/ostrich/actions/workflows/ci.yml)
+[![Image](https://github.com/0b-ivan/ostrich/actions/workflows/image.yml/badge.svg)](https://github.com/0b-ivan/ostrich/actions/workflows/image.yml)
+[![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue)](#lizenz)
+[![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org)
+[![Container](https://img.shields.io/badge/ghcr.io-0b--ivan%2Fostrich-2496ed?logo=docker&logoColor=white)](https://github.com/0b-ivan/ostrich/pkgs/container/ostrich)
+[![Plattformen](https://img.shields.io/badge/amd64%20%C2%B7%20arm64%20%C2%B7%20armv6-lightgrey)](docs/entwicklung.md)
+
+</div>
+
+![Ostrich: Log, Karte, Statistik](docs/img/log.png)
+
+## Warum Ostrich
+
+Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede Domain, die du aufrufst, und das Gratis-Kontingent endet irgendwann. Ostrich dreht das um. Du betreibst den Filter selbst, du besitzt Log und Statistik, und du entscheidest, wer deine Anfragen am Ende noch sieht (nur der Upstream, den du wählst, Standard ist Quad9).
+
+- **Schnell.** Antwort-Cache mit Serve-Stale, Prefetch und Vorwärmen. Cache-Treffer brauchen rund 1,4 ms, in der Messung schneller als NextDNS und Cloudflare ([Messwerte](docs/messwerte.md)).
+- **Klein.** Ein statisches Rust-Binary, serverseitiges HTML, keine Datenbank. Läuft auf einem großen Server und, ohne Karte gebaut, auf einem Raspberry Pi Zero.
+- **Pro Gerät erkennbar.** Jedes Gerät hat seinen eigenen Schlüssel in der Adresse. Log, Statistik und Tabelle trennen nach Gerät, einen Zugang entziehst du mit einem Klick.
+- **Ehrlich.** Gedacht für einen Betreiber mit eigenen Geräten, nicht als Dienst für Fremde. Es gibt keinen Fallback auf einen anderen DNS-Server auf dem Gerät: Fällt Ostrich aus, merkst du es. Dafür gibt es `/healthz`, einen zweiten Upstream und Metriken.
 
 ## Funktionen
 
-- **Protokolle:** DoH (RFC 8484, GET und POST, HTTP/1.1 und h2), DoT (RFC 7858), klassisches DNS auf Port 53 nur für erlaubte Netze.
-- **Filter:** Blocklisten (Hosts, AdBlock `||domain^`, reine Domainlisten) mit automatischem Update, Allow- und Denylist, jeweils inklusive Subdomains. Reihenfolge: Allow, Deny, Listen. Die Antwort bei Block ist einstellbar (NXDOMAIN, 0.0.0.0, REFUSED).
-- **Antwortprüfung:** CNAME-Tarnung, HTTPS/SVCB-Ziele und DNS-Rebinding werden geprüft, auch bei Cache-Treffern.
-- **Schnell:** Antwort-Cache mit Serve-Stale, Prefetch und Vorwärmen. Cache-Treffer brauchen rund 1 bis 2 ms (siehe [Messwerte](docs/messwerte.md)).
-- **Ausfallsicherung:** Mehrere Upstreams, ein ausgefallener wird übersprungen. `/healthz` meldet 503, wenn kein Upstream erreichbar ist.
-- **Geräte:** Name im DoH-Pfad oder im DoT-Hostnamen, nur für Log und Statistik. Ein Schlüssel in der Adresse schützt vor fremder Mitbenutzung (rotierbar).
-- **Query-Log:** RAM-Ringpuffer plus Tagesdatei (NDJSON, gzip), Umfang und Aufbewahrung einstellbar, abschaltbar.
-- **Statistik:** Zähler, Zeitverlauf, Antwortzeiten (Median und p95, getrennt nach Cache und Upstream), Top-Domains, Geräte.
-- **Karte:** Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar.
-- **Bedienung:** Web-Oberfläche (serverseitiges HTML, wenig JavaScript, am Handy nutzbar), REST-API, Kommandozeile `ostrich ctl`, Prometheus-Metriken.
-- **Einrichtung:** iPhone-Profil per Download oder QR-Code, Android per „Privater DNS“ (DoT).
-- **TLS:** eigene Zertifikate oder automatisch per Let's Encrypt mit DNS-01 über Cloudflare (Wildcard).
+| | |
+|---|---|
+| **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
+| **Filter** | Blocklisten (Hosts, AdBlock, Domainlisten) mit Auto-Update, Allow- und Denylist, Block-Antwort einstellbar |
+| **Schutz** | CNAME-Tarnung, HTTPS/SVCB-Ziele und DNS-Rebinding werden geprüft |
+| **Upstream** | Quad9, Cloudflare, NextDNS oder eigener DoH-Server, mit Ausweichziel und Test vor dem Speichern |
+| **Log** | RAM-Puffer plus Tagesdatei, live, filterbar, Aufbewahrung einstellbar oder aus |
+| **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde |
+| **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
+| **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser |
+| **Bedienung** | Web-Oberfläche (auch am Handy), REST-API, `ostrich ctl`, Prometheus-Metriken |
+| **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
 
-Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Mandanten, Rollen, Kategorien und Zeitpläne (kommen später, siehe Roadmap in den Projektnotizen).
+Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Mandanten. Kategorien, Zeitpläne und SafeSearch sind geplant.
 
-## Schnellstart (Docker Compose)
+## Oberfläche
 
-Voraussetzung: ein Server mit Docker, eine Domain, deren DNS bei Cloudflare liegt (für das Wildcard-Zertifikat), und ein Cloudflare-API-Token mit Zone:Read und DNS:Edit.
+| Karte | Statistik |
+|---|---|
+| ![Karte](docs/img/karte.png) | ![Statistik](docs/img/statistik.png) |
+
+| Geräte | Einstellungen |
+|---|---|
+| ![Geräte](docs/img/geraete.png) | ![Einstellungen](docs/img/einstellungen.png) |
+
+Am Handy:
+
+<img src="docs/img/log-handy.png" width="220" alt="Log am Handy"> <img src="docs/img/karte-handy.png" width="220" alt="Karte am Handy"> <img src="docs/img/geraete-handy.png" width="220" alt="Geräte am Handy">
+
+Die Bilder zeigen Demodaten, keine echten Schlüssel oder Adressen.
+
+## Schnellstart
+
+Du brauchst einen Server mit Docker, eine Domain bei Cloudflare (für das Wildcard-Zertifikat) und ein Cloudflare-API-Token mit Zone:Read und DNS:Edit.
+
+**1. Konfiguration anlegen**
 
 ```sh
 git clone https://github.com/0b-ivan/ostrich && cd ostrich/deploy
 mkdir -p data
-cp hetzner.example.toml data/ostrich.toml      # DOMAIN und DEINE@MAIL ersetzen
-echo 'CLOUDFLARE_API_TOKEN=...' > .env        # optional: OSTRICH_ADMIN_PASSWORD=...
-docker compose up -d --build
-docker compose logs ostrich | grep ADMIN-LOGIN # Passwort, nur beim ersten Start sichtbar (ohne OSTRICH_ADMIN_PASSWORD)
+cp hetzner.example.toml data/ostrich.toml        # DOMAIN und DEINE@MAIL ersetzen
+echo 'CLOUDFLARE_API_TOKEN=...' > .env
 ```
 
-1. Erst mit `acme_directory = "staging"` testen, dann die Zeile löschen und neu starten.
-2. DNS: `dns.example.com` und `*.dns.example.com` als A-Eintrag auf den Server, ohne Cloudflare-Proxy.
-3. Admin-Oberfläche: `http://127.0.0.1:8080` (per SSH-Tunnel) oder hinter einem Reverse-Proxy, siehe [Betrieb](docs/betrieb.md).
-4. Unter „Einstellungen“ steht die DoH-Adresse `https://dns.example.com/dns-query/<schlüssel>/<gerät>` und der DoT-Hostname `<gerät>--<schlüssel>.dns.example.com`.
-
-Das Compose-File läuft mit `network_mode: host`, ohne Root-Rechte außer `NET_BIND_SERVICE`, mit schreibgeschütztem Dateisystem. Ports und Weiterleitung hinter einem bestehenden Reverse-Proxy: [Betrieb](docs/betrieb.md).
-
-Ohne Docker: `cargo run --release -- ostrich.toml`. Ohne `tls_cert` und `acme_domain` läuft DoH als Klartext-HTTP (nur für Tests oder hinter einem Reverse-Proxy).
-
-## Geräte einrichten
-
-- **iPhone/iPad:** Einstellungen → „iPhone einrichten“ (Gerätename eintragen). Entweder das Profil laden oder „QR-Code zeigen“ und mit der Kamera scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und installieren. Das Profil nutzt DoH.
-- **Android:** Einstellungen → Netzwerk → Privates DNS → Hostname `handy--<schlüssel>.dns.example.com`. Braucht `dot_listen` und `dot_domain` in der Config.
-- **Browser (Firefox/Chrome):** DoH-Adresse `https://dns.example.com/dns-query/<schlüssel>/laptop` eintragen.
-
-iOS hat keinen DNS-Fallback: Fällt Ostrich aus, ist das Internet auf dem Gerät weg. Plane deshalb ein Monitoring auf `/healthz` und einen zweiten Upstream ein.
-
-## Oberfläche (Mockup)
-
-> **Die Bilder zeigen ein Mockup mit Demo-Daten**, nicht die echte Oberfläche. Gebaut sind inzwischen alle sieben Seiten (Log, Karte, Regeln, Listen, Geräte, Statistik, Einstellungen). Die Bilder zeigen noch das Mockup.
-
-| Log (Desktop) | Karte (Desktop) |
-|---|---|
-| ![Log, Desktop](docs/mockup-log-desktop.png) | ![Karte, Desktop](docs/mockup-karte-desktop.png) |
-
-| Log (Handy) | Karte (Handy) |
-|---|---|
-| <img src="docs/mockup-log-handy.png" width="260" alt="Log, Handy"> | <img src="docs/mockup-karte-handy.png" width="260" alt="Karte, Handy"> |
-
-## Konfiguration
-
-Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du in der Oberfläche änderst (Block-Antwort, Log, Karte, Upstream, Regeln, Listen, Passwort), landen in `data/state.toml` und übersteuern die Config. Die Werte `lists`, `allow`, `deny` der Config gelten nur beim allerersten Start.
-
-| Option | Standard | Bedeutung |
-|---|---|---|
-| `listen` | `0.0.0.0:8443` | DoH-Listener (HTTPS, mit `tls_cert`/`acme_domain`, sonst Klartext) |
-| `tls_cert`, `tls_key` | – | eigenes Zertifikat (PEM) |
-| `acme_domain`, `acme_email`, `acme_directory` | – | Let's Encrypt per DNS-01 (Wildcard), `staging` zum Testen; Token in `CLOUDFLARE_API_TOKEN` |
-| `dot_listen`, `dot_domain` | aus | DoT (Port 853), Hostname `<gerät>--<schlüssel>.<dot_domain>`, braucht Wildcard-Zertifikat |
-| `dns_listen`, `dns_allow` | aus | klassisches DNS, nur für die erlaubten Netze (Standard Loopback und private Netze) |
-| `trusted_proxies` | Loopback, private Netze | Reverse-Proxys, deren `X-Forwarded-For` für die Client-Adresse gilt |
-| `upstream` | Quad9 (DoH) | erster Upstream, nur `https://` |
-| `upstream_fallback` | leer | Ausweich-Upstreams der Reihe nach, wenn der erste ausfällt |
-| `data_dir` | `/data` | Zustand, Listen, Log, Statistik, Cache |
-| `lists`, `list_update_hours` | leer, 24 | Blocklisten (URL oder Pfad), Update-Intervall |
-| `allow`, `deny` | leer | Start-Regeln (nur beim ersten Start) |
-| `cache_size` | 4096 | Einträge im Antwort-Cache (0 = aus) |
-| `serve_stale_hours` | 24 | abgelaufene Antworten so lange noch liefern (0 = aus) |
-| `preheat_top` | 500 | nach dem Start so viele der meistgefragten Domains vorab auflösen (0 = aus) |
-| `prefetch_max` | 4 | gleichzeitige Erneuerungen im Hintergrund (0 = aus) |
-| `rebinding_protection`, `local_zones` | an, lokale Zonen | private Adressen für öffentliche Namen verwerfen, Ausnahmen |
-| `admin_listen`, `admin_user` | `127.0.0.1:8080`, `admin` | Admin-Oberfläche mit Passwort-Login (mehrere Adressen möglich) |
-| `access_listen`, `access_team`, `access_aud` | aus | Admin hinter Cloudflare Access (JWT-Prüfung statt Login) |
-| `api_token` | leer = aus | Bearer-Token der REST-API, mindestens 32 Zeichen |
-| `metrics_token` | leer = aus | Bearer-Token für `/metrics` |
-| `timezone` | `TZ` oder UTC | Zeitzone für Log und Statistik, z. B. `Europe/Berlin` |
-| `log_mode`, `log_retention_days`, `log_ring` | `alles`, 7, 2000 | Umfang (`aus`/`geblockt`/`alles`), Aufbewahrung, RAM-Puffer |
-| `map_enabled`, `map_db_url`, `public_host`, `server_lat/lon/name` | aus | Karte (nur im Build mit Feature `map`) |
-
-Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird beim ersten Start ein Passwort erzeugt und einmal ins Log geschrieben), `TZ`.
-
-## Admin-Oberfläche
-
-- Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre nach mehreren Fehlversuchen, Secure-Cookie hinter HTTPS-Proxy.
-- Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
-- Seiten: Log (mit Detailansicht und Live-Schalter), Karte, Regeln, Listen, Geräte, Statistik, Einstellungen.
-
-## REST-API und CLI
-
-`/api/v1/` auf dem Admin-Port, nur mit `api_token` (mindestens 32 Zeichen) als `Authorization: Bearer`. Ohne gültiges Token antwortet jeder Pfad mit 404.
-
-| Aufruf | Zweck |
-|---|---|
-| `GET /api/v1/status` | Zähler von heute |
-| `GET /api/v1/stats?days=1..30` | Zähler und Top-Domains |
-| `GET /api/v1/log?limit=n` | letzte Anfragen |
-| `GET /api/v1/rules` | Regeln |
-| `POST /api/v1/rules` | `{"kind":"allow\|deny","pattern":"x.com"}` |
-| `DELETE /api/v1/rules?pattern=x.com` | Regel löschen |
-| `GET /api/v1/lists` | Listen mit Status |
-| `POST /api/v1/lists` | `{"name":"…","url":"https://…"}` |
-| `DELETE /api/v1/lists?url=…` | Liste entfernen |
-| `POST /api/v1/lists/toggle` | `{"url":"…"}` |
-| `POST /api/v1/lists/reload` | Listen neu laden |
-
-Kommandozeile (im selben Binary):
+**2. Starten**
 
 ```sh
-export OSTRICH_TOKEN=<api_token> OSTRICH_URL=http://127.0.0.1:8080
-ostrich ctl status
-ostrich ctl deny ads.example.com
-ostrich ctl allow shop.example.com
-ostrich ctl rules
-ostrich ctl list-add hagezi https://example.org/liste.txt
-ostrich ctl log 20
-ostrich ctl --json stats 7
+docker compose up -d
+docker compose logs ostrich | grep ADMIN-LOGIN   # Passwort, nur beim ersten Start
 ```
 
-Im Container: `docker compose exec -e OSTRICH_TOKEN=... ostrich ostrich ctl rules`.
+`dns.example.com` und `*.dns.example.com` zeigen als A-Eintrag auf den Server, ohne Cloudflare-Proxy. Teste zuerst mit `acme_directory = "staging"`.
 
-## Monitoring
+**3. Gerät anmelden**
 
-- `GET /healthz` auf dem DoH-Port: 200 `ok`, oder 503 `upstream down`, wenn kein Upstream erreichbar ist. Das ist die Adresse für externe Überwachung (UptimeRobot, Uptime Kuma, Blackbox-Exporter).
-- `GET /metrics` auf dem Admin-Port im Prometheus-Format, nur mit `metrics_token` als Bearer (sonst 404). Enthält Tageszähler (Anfragen, Blocks, Cache-Treffer, Upstream-Fehler, veraltet gelieferte, vorab erneuerte) und die Einträge je Liste.
-- Die Statistik-Seite zeigt Upstream-Zustand und Antwortzeiten.
+Admin-Oberfläche auf `http://127.0.0.1:8080` (SSH-Tunnel) öffnen, unter „Geräte“ ein Gerät anlegen und der Anleitung für das Betriebssystem folgen. Auf dem iPhone reicht ein QR-Code.
 
-## Upstream
+Hinter einem bestehenden Reverse-Proxy, ohne Docker oder auf dem Pi Zero: [Betrieb](docs/betrieb.md) und [Entwicklung](docs/entwicklung.md).
 
-Einstellungen → „Upstream“ (zwei Zeilen, Upstream und Ausweichziel, je mit Zustand und letzter Antwortzeit): Voreinstellung (Quad9, Cloudflare Security, Cloudflare, NextDNS) oder eigene `https://`-DoH-Adresse, dazu ein Ausweichziel. Vor dem Speichern geht eine Testanfrage an jede Adresse. Die Änderung gilt sofort. Fällt der erste Upstream aus, wird er 30 s übersprungen (Timeout mit Ausweichziel 2 s). Jeder Upstream sieht jede Domain, die du aufrufst.
+## Messwerte in Kürze
 
-## Bauen
+Cache-Treffer über DoH, Median, vom Server aus gemessen:
 
-- Entwicklung: `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`.
-- Container: `deploy/docker-compose.yml` baut das `Dockerfile` (Alpine, musl, läuft als Nutzer 65534).
-- Statische Binaries: `pip install cargo-zigbuild ziglang`, dann `deploy/build.sh amd64|arm64|armv6` (Zig ersetzt die C-Toolchain).
-- **Raspberry Pi Zero (1. Gen, ARMv6):** `deploy/build.sh armv6` baut ohne Karten-Modul (`--no-default-features`) mit `-mcpu=arm1176jzf-s`. Ein Build ohne Karte für andere Ziele: `cargo build --release --no-default-features`. Der Lauf auf echter Hardware ist noch nicht gemessen (Emulation unter QEMU bestanden).
+| Ostrich | NextDNS | Cloudflare | Quad9 |
+|---|---|---|---|
+| 1,4 ms | 3,2 ms | 7,0 ms | 21,8 ms |
 
-## CI und Release
+Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseiten, ist aber der langsamste). Methode, Grenzen und Ressourcenverbrauch: [Messwerte](docs/messwerte.md). Der Lauf auf echter Pi-Zero-Hardware ist noch nicht gemessen.
 
-- Bei jedem PR: `cargo fmt --check`, Clippy, Tests, dazu ARMv6-Build mit Rauchtest unter QEMU (`.github/workflows/ci.yml`).
-- Bei einem Tag `v*`: Binaries für amd64, arm64 und armv6, Multi-Arch-Image `ghcr.io/0b-ivan/ostrich` und GitHub-Release mit Changelog aus den Commits (`.github/workflows/release.yml`). Ein Tag wird nie automatisch gesetzt.
+## Dokumentation
 
-## Weitere Dokumentation
-
-- [Architektur](docs/architektur.md): Ablauf einer Anfrage, Filter, Cache, Antwortprüfung, Log und Statistik, Karte
-- [Betrieb](docs/betrieb.md): Reverse-Proxy (Caddy), Ports, Sicherheit, Updates, Sicherung
-- [Messwerte](docs/messwerte.md): Antwortzeiten und Ressourcen
+- [Konfiguration](docs/konfiguration.md): alle Optionen
+- [Betrieb](docs/betrieb.md): Ports, Reverse-Proxy, Sicherheit, Updates, Fehlersuche
+- [REST-API, CLI, Monitoring](docs/api.md)
+- [Architektur](docs/architektur.md): Ablauf einer Anfrage, Filter, Cache, Log, Karte
+- [Messwerte](docs/messwerte.md)
+- [Entwicklung](docs/entwicklung.md): Bauen, ARMv6, CI und Release
 
 ## Lizenz
 

@@ -1,0 +1,39 @@
+# Konfiguration
+
+Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du in der Oberfläche änderst (Block-Antwort, Log, Karte, Upstream, Regeln, Listen, Passwort), landen in `data/state.toml` und übersteuern die Config. Die Werte `lists`, `allow`, `deny` der Config gelten nur beim allerersten Start.
+
+| Option | Standard | Bedeutung |
+|---|---|---|
+| `listen` | `0.0.0.0:8443` | DoH-Listener (HTTPS, mit `tls_cert`/`acme_domain`, sonst Klartext) |
+| `tls_cert`, `tls_key` | – | eigenes Zertifikat (PEM) |
+| `acme_domain`, `acme_email`, `acme_directory` | – | Let's Encrypt per DNS-01 (Wildcard), `staging` zum Testen; Token in `CLOUDFLARE_API_TOKEN` |
+| `dot_listen`, `dot_domain` | aus | DoT (Port 853), Hostname `<gerät>--<schlüssel>.<dot_domain>`, braucht Wildcard-Zertifikat |
+| `dns_listen`, `dns_allow` | aus | klassisches DNS, nur für die erlaubten Netze (Standard Loopback und private Netze) |
+| `trusted_proxies` | Loopback, private Netze | Reverse-Proxys, deren `X-Forwarded-For` für die Client-Adresse gilt |
+| `upstream` | Quad9 (DoH) | erster Upstream, nur `https://` |
+| `upstream_fallback` | leer | Ausweich-Upstreams der Reihe nach, wenn der erste ausfällt |
+| `data_dir` | `/data` | Zustand, Listen, Log, Statistik, Cache |
+| `lists`, `list_update_hours` | leer, 24 | Blocklisten (URL oder Pfad), Update-Intervall |
+| `allow`, `deny` | leer | Start-Regeln (nur beim ersten Start) |
+| `cache_size` | 4096 | Einträge im Antwort-Cache (0 = aus) |
+| `serve_stale_hours` | 24 | abgelaufene Antworten so lange noch liefern (0 = aus) |
+| `preheat_top` | 500 | nach dem Start so viele der meistgefragten Domains vorab auflösen (0 = aus) |
+| `prefetch_max` | 4 | gleichzeitige Erneuerungen im Hintergrund (0 = aus) |
+| `rebinding_protection`, `local_zones` | an, lokale Zonen | private Adressen für öffentliche Namen verwerfen, Ausnahmen |
+| `admin_listen`, `admin_user` | `127.0.0.1:8080`, `admin` | Admin-Oberfläche mit Passwort-Login (mehrere Adressen möglich) |
+| `access_listen`, `access_team`, `access_aud` | aus | Admin hinter Cloudflare Access (JWT-Prüfung statt Login) |
+| `api_token` | leer = aus | Bearer-Token der REST-API, mindestens 32 Zeichen |
+| `metrics_token` | leer = aus | Bearer-Token für `/metrics` |
+| `timezone` | `TZ` oder UTC | Zeitzone für Log und Statistik, z. B. `Europe/Berlin` |
+| `log_mode`, `log_retention_days`, `log_ring` | `alles`, 7, 2000 | Umfang (`aus`/`geblockt`/`alles`), Aufbewahrung, RAM-Puffer |
+| `map_enabled`, `map_db_url`, `public_host`, `server_lat/lon/name` | aus | Karte (nur im Build mit Feature `map`) |
+
+Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird beim ersten Start ein Passwort erzeugt und einmal ins Log geschrieben), `TZ`.
+
+
+## Admin-Oberfläche
+
+- Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre nach mehreren Fehlversuchen, Secure-Cookie hinter HTTPS-Proxy.
+- Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
+- Seiten: Log (mit Detailansicht und Live-Schalter), Karte, Regeln, Listen, Geräte, Statistik, Einstellungen.
+

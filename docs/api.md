@@ -1,0 +1,43 @@
+# REST-API, CLI, Monitoring
+
+`/api/v1/` auf dem Admin-Port, nur mit `api_token` (mindestens 32 Zeichen) als `Authorization: Bearer`. Ohne gültiges Token antwortet jeder Pfad mit 404.
+
+| Aufruf | Zweck |
+|---|---|
+| `GET /api/v1/status` | Zähler von heute |
+| `GET /api/v1/stats?days=1..30` | Zähler und Top-Domains |
+| `GET /api/v1/log?limit=n` | letzte Anfragen |
+| `GET /api/v1/rules` | Regeln |
+| `POST /api/v1/rules` | `{"kind":"allow\|deny","pattern":"x.com"}` |
+| `DELETE /api/v1/rules?pattern=x.com` | Regel löschen |
+| `GET /api/v1/lists` | Listen mit Status |
+| `POST /api/v1/lists` | `{"name":"…","url":"https://…"}` |
+| `DELETE /api/v1/lists?url=…` | Liste entfernen |
+| `POST /api/v1/lists/toggle` | `{"url":"…"}` |
+| `POST /api/v1/lists/reload` | Listen neu laden |
+
+Kommandozeile (im selben Binary):
+
+```sh
+export OSTRICH_TOKEN=<api_token> OSTRICH_URL=http://127.0.0.1:8080
+ostrich ctl status
+ostrich ctl deny ads.example.com
+ostrich ctl allow shop.example.com
+ostrich ctl rules
+ostrich ctl list-add hagezi https://example.org/liste.txt
+ostrich ctl log 20
+ostrich ctl --json stats 7
+```
+
+Im Container: `docker compose exec -e OSTRICH_TOKEN=... ostrich ostrich ctl rules`.
+
+## Monitoring
+
+- `GET /healthz` auf dem DoH-Port: 200 `ok`, oder 503 `upstream down`, wenn kein Upstream erreichbar ist. Das ist die Adresse für externe Überwachung (UptimeRobot, Uptime Kuma, Blackbox-Exporter).
+- `GET /metrics` auf dem Admin-Port im Prometheus-Format, nur mit `metrics_token` als Bearer (sonst 404). Enthält Tageszähler (Anfragen, Blocks, Cache-Treffer, Upstream-Fehler, veraltet gelieferte, vorab erneuerte) und die Einträge je Liste.
+- Die Statistik-Seite zeigt Upstream-Zustand und Antwortzeiten.
+
+## Upstream
+
+Einstellungen → „Upstream“ (zwei Zeilen, Upstream und Ausweichziel, je mit Zustand und letzter Antwortzeit): Voreinstellung (Quad9, Cloudflare Security, Cloudflare, NextDNS) oder eigene `https://`-DoH-Adresse, dazu ein Ausweichziel. Vor dem Speichern geht eine Testanfrage an jede Adresse. Die Änderung gilt sofort. Fällt der erste Upstream aus, wird er 30 s übersprungen (Timeout mit Ausweichziel 2 s). Jeder Upstream sieht jede Domain, die du aufrufst.
+

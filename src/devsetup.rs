@@ -153,7 +153,7 @@ fn table(app: &App) -> String {
                 "<tr><td><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td>{last}</td><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
                 a.today,
                 a.q,
-                if a.q == 0 { "–".to_string() } else { format!("{} %", pct(a.blocked, a.q)) },
+                if a.q == 0 { "–".to_string() } else { pct(a.blocked, a.q) },
                 ms_text(med),
                 e = esc(&enc_n),
                 tag = if legacy { " <span class=\"tag ok\">Altzugang</span>" } else { "" },
