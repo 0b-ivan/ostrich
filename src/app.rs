@@ -149,3 +149,63 @@ impl App {
         )));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::filter::Verdict;
+    use crate::state::{Rule, Schedule, Timing};
+
+    #[test]
+    fn kategorie_ueber_den_wochenwechsel() {
+        let mut set = DomainSet::new();
+        set.insert("ads.test");
+        set.finish();
+        let cats = CatSets::from([("werbung".into(), Arc::new(set))]);
+        let mut st = State {
+            categories: vec!["werbung".into()],
+            schedules: vec![Schedule {
+                id: "nacht".into(),
+                name: "Sonntagnacht".into(),
+                days: 1 << 6,
+                from: 22 * 60,
+                to: 6 * 60,
+            }],
+            timings: vec![Timing {
+                id: "werbung".into(),
+                schedule: "nacht".into(),
+                invert: true,
+            }],
+            rules: vec![
+                Rule {
+                    kind: RuleKind::Deny,
+                    pattern: "ok.ads.test".into(),
+                },
+                Rule {
+                    kind: RuleKind::Allow,
+                    pattern: "ok.ads.test".into(),
+                },
+            ],
+            ..State::default()
+        };
+        let build = |st: &State| build_filter(st, Arc::default(), &cats);
+        let f = build(&st);
+        let montag = 4 * 86400;
+        assert_eq!(f.check_at("X.Ads.Test.", montag - 7201), Verdict::Listed);
+        assert_eq!(f.check_at("x.ads.test", montag - 7200), Verdict::Pass);
+        assert_eq!(
+            f.check_at("x.ads.test", montag + 6 * 3600 - 1),
+            Verdict::Pass
+        );
+        assert_eq!(f.check_at("x.ads.test", montag + 6 * 3600), Verdict::Listed);
+        assert_eq!(
+            f.check_at("OK.Ads.Test.", montag + 6 * 3600),
+            Verdict::Allowed
+        );
+
+        st.schedules.clear();
+        assert_eq!(build(&st).check_at("x.ads.test", montag), Verdict::Listed);
+        st.categories.clear();
+        assert_eq!(build(&st).check_at("x.ads.test", montag), Verdict::Pass);
+    }
+}

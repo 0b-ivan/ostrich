@@ -138,4 +138,34 @@ mod tests {
         assert!(!s.matches("localhost"));
         assert_eq!(s.len(), 5);
     }
+
+    #[test]
+    fn gemischte_liste_normalisiert_und_beachtet_regelgrenzen() {
+        let mut set = DomainSet::new();
+        let hosts = std::net::Ipv6Addr::LOCALHOST;
+        parse_into(
+            &format!(
+                "[Adblock Plus]\r\n*.Ads.Test.\r\nADS.TEST\n\
+                 {hosts} localhost.localdomain tracker.test # ignoriert.test\n\
+                 ||mit.test^$third-party\n||ohne.test$script\n||pfad.test/banner\n\
+                 @@||ausnahme.test^\n! kommentar.test\n"
+            ),
+            &mut set,
+        );
+        set.finish();
+        assert_eq!(set.len(), 3);
+        for name in ["x.ads.test", "tracker.test", "mit.test"] {
+            assert!(set.matches(name), "{name}");
+        }
+        for name in [
+            "notads.test",
+            "localhost.localdomain",
+            "ohne.test",
+            "pfad.test",
+            "ausnahme.test",
+            "ignoriert.test",
+        ] {
+            assert!(!set.matches(name), "{name}");
+        }
+    }
 }
