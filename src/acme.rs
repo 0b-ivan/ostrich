@@ -149,6 +149,15 @@ pub async fn issue(cfg: &Config, client: &HttpsClient) -> Result<(), String> {
         }
         let status = order.poll_ready(&RetryPolicy::default()).await.map_err(e)?;
         if status != OrderStatus::Ready {
+            // Grund der Ablehnung ins Log, sonst bleibt nur "Invalid".
+            let mut authzs = order.authorizations();
+            while let Some(Ok(authz)) = authzs.next().await {
+                for c in &authz.challenges {
+                    if let Some(p) = &c.error {
+                        eprintln!("acme: {:?} {:?}: {p}", authz.identifier(), c.r#type);
+                    }
+                }
+            }
             return Err(format!("acme: Bestellung im Zustand {status:?}"));
         }
         let key_pem = order.finalize().await.map_err(e)?;
