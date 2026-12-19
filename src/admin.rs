@@ -27,6 +27,7 @@ const F400: &[u8] = include_bytes!("../assets/plex-mono-400.woff2");
 const F600: &[u8] = include_bytes!("../assets/plex-mono-600.woff2");
 const MAPJS: &[u8] = include_bytes!("../assets/map.js");
 const LOGJS: &[u8] = include_bytes!("../assets/log.js");
+const COPYJS: &[u8] = include_bytes!("../assets/copy.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -355,6 +356,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             "plex-mono-600.woff2" => ("font/woff2", F600),
             "map.js" => ("application/javascript", MAPJS),
             "log.js" => ("application/javascript", LOGJS),
+            "copy.js" => ("application/javascript", COPYJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
@@ -429,6 +431,39 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
         (Method::GET, "/lists") => lists_page(&app, mode),
         (Method::GET, "/devices") => devices_page(&app, mode),
+        (Method::GET, "/setup") => {
+            let os = query
+                .get("os")
+                .and_then(|o| crate::devsetup::Os::parse(o))
+                .unwrap_or_else(|| crate::devsetup::Os::from_user_agent(&login_ctx.user_agent));
+            // Server-Adresse (für Windows und Linux): die öffentliche Adresse des Hostnamens, bevorzugt IPv4.
+            let host = [
+                &app.cfg.public_host,
+                &app.cfg.acme_domain,
+                &app.cfg.dot_domain,
+            ]
+            .into_iter()
+            .find(|h| !h.is_empty())
+            .cloned();
+            let ip = match host {
+                Some(h) => tokio::net::lookup_host((h.as_str(), 443u16))
+                    .await
+                    .ok()
+                    .and_then(|it| {
+                        let v: Vec<_> = it.map(|a| a.ip()).collect();
+                        v.iter().find(|i| i.is_ipv4()).or(v.first()).copied()
+                    }),
+                None => None,
+            };
+            let name = query.get("name").map(String::as_str);
+            page(
+                "settings",
+                "Gerät einrichten",
+                &crate::devsetup::body(&app, name, os, ip),
+                true,
+                mode,
+            )
+        }
         (Method::GET, "/setup/iphone") => {
             let name = query.get("name").map(String::as_str).unwrap_or("iphone");
             match crate::views::mobileconfig(&app, name) {
@@ -450,11 +485,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             let url = format!("{}/s/{tok}", login_ctx.base_url);
             let qr = crate::setup::qr_svg(&url).unwrap_or_default();
             let body = format!(
-                "<div class=\"row\"><h1>iPhone einrichten</h1></div><p>Mit der Kamera des iPhones scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.</p><div class=\"qr\">{qr}</div><p class=\"mute\">Gerät: <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/settings\">[ Zurück ]</a></p>",
+                "<div class=\"row\"><h1>Profil per QR laden</h1></div><p>Mit der Kamera des iPhones oder iPads scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.</p><div class=\"qr\">{qr}</div><p class=\"mute\">Gerät: <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/setup?os=apple\">[ Zurück ]</a></p>",
                 esc(name),
                 esc(&url)
             );
-            page("settings", "iPhone einrichten", &body, true, mode)
+            page("settings", "Profil per QR laden", &body, true, mode)
         }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
@@ -705,6 +740,7 @@ struct LoginCtx {
     secure: bool,
     /// Adresse, unter der der Browser Ostrich erreicht (aus Host und X-Forwarded-Proto).
     base_url: String,
+    user_agent: String,
 }
 
 impl LoginCtx {
@@ -726,6 +762,7 @@ impl LoginCtx {
                 },
                 h("host").unwrap_or("localhost")
             ),
+            user_agent: h("user-agent").unwrap_or("").chars().take(300).collect(),
         }
     }
 }
