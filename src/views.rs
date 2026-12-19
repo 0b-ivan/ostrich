@@ -136,6 +136,27 @@ fn named<T: ToString>(v: Vec<(T, u64)>) -> Vec<(String, u64)> {
     v.into_iter().map(|(k, n)| (k.to_string(), n)).collect()
 }
 
+/// Echte Anfragen für die Live-Karte: alles nach Nummer `after`. Ohne `after` nur die aktuelle Nummer (kein Rückspiel).
+/// Keine Domains, nur Gerät und Zielort.
+pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
+    let after = q.get("after").and_then(|v| v.parse::<u64>().ok());
+    let (seq, ev) = match after {
+        Some(a) => app.geo.since_seq(a, 400),
+        None => (app.geo.since_seq(u64::MAX, 0).0, vec![]),
+    };
+    let list: Vec<serde_json::Value> = ev
+        .iter()
+        .map(|e| {
+            serde_json::json!({"s": e.seq, "m": e.ms, "d": e.device.as_deref(), "k": e.target.key(), "c": e.cached})
+        })
+        .collect();
+    crate::admin::resp(
+        hyper::StatusCode::OK,
+        "application/json",
+        serde_json::json!({"seq": seq, "ev": list}).to_string(),
+    )
+}
+
 pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     use crate::worldmap::{render, Client, Scene, Target, View};
     let hours: u64 = if q.get("h").map(String::as_str) == Some("1") {
@@ -278,7 +299,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             if live {
                 "Live aus"
             } else {
-                "Live an (alle 5 s)"
+                "Live an (jede Anfrage)"
             }
         )
         .replace(" aria-current=\"page\"", "")
@@ -316,7 +337,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         u8::from(live),
         render(&scene)
     ));
-    body.push_str(&format!("<p class=\"meta legend\">● Ostrich-Server (Standort {}) &nbsp;■ Gerät &nbsp;Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
+    body.push_str(&format!("<p class=\"meta legend\">● Ostrich-Server (Standort {}) &nbsp;■ Gerät &nbsp;Live: Ring = Anfrage auf dem Weg zum Ziel, gefüllter Punkt = Antwort auf dem Rückweg (aus dem Cache: nur bis zum Server). Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
     if server.is_none() && app.geo.loaded() {
         body.push_str("<p class=\"notice\">Der Server-Standort ist unbekannt. Setze <code>public_host</code> oder <code>server_lat</code> und <code>server_lon</code> in der Konfiguration.</p>");
     }

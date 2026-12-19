@@ -37,9 +37,8 @@
       q.set('frag', '1');
       fetch('/map?' + q.toString(), { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.text() : null; })
-        .then(function (t) { if (t) box.innerHTML = t; })
-        .catch(function () {})
-        ;
+        .then(function (t) { if (t) { box.innerHTML = t; if (window.ostrichReindex) window.ostrichReindex(); } })
+        .catch(function () {});
     }, 180);
   }
   function zoomAt(f, fx, fy) {
@@ -99,17 +98,94 @@
   }, true);
   box.style.touchAction = 'none';
 
-  // Live: Karte alle 5 s neu zeichnen lassen, ohne die Seite neu zu laden (Zoom und Scroll bleiben).
+  // Live: Karte alle 5 s neu zeichnen (neue Ziele, Alterung) und jede echte Anfrage als Puls zeigen.
+  // Pulse kommen vom Server (/map/events, Abfrage jede Sekunde): ein Puls je erlaubter Anfrage,
+  // Hin (Ring): Gerät -> Ostrich-Server -> Zielort, zurück (gefüllt): die Antwort. Aus dem Cache beantwortete Anfragen laufen nur bis zum Server und zurück. Geblockte Anfragen haben keinen Zielort.
   if (box.getAttribute('data-live') === '1') {
-    setInterval(function () {
-      if (document.hidden) return;
+    var NS = 'http://www.w3.org/2000/svg';
+    var MAXP = 20, MAXFAT = 8, WIN = 900;
+    var layer = document.createElementNS(NS, 'g');
+    layer.setAttribute('class', 'pls');
+    var tmap = {}, dmap = {}, seq = null, active = [], raf = 0, lastFrag = 0;
+    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function reindex() {
+      tmap = {}; dmap = {};
+      var s = svg();
+      if (!s) return;
+      s.appendChild(layer);
+      Array.prototype.forEach.call(s.querySelectorAll('path[data-t]'), function (p) { tmap[p.getAttribute('data-t')] = p; });
+      Array.prototype.forEach.call(s.querySelectorAll('path[data-d]'), function (p) {
+        p.getAttribute('data-d').split('|').forEach(function (n) { dmap[n] = p; });
+      });
+    }
+    function redraw(force) {
+      var now = Date.now();
+      if (!force && now - lastFrag < 2000) return;
+      lastFrag = now;
       var q = new URLSearchParams(location.search);
       q.set('frag', '1');
       fetch('/map?' + q.toString(), { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.text() : null; })
-        .then(function (t) { if (t) box.innerHTML = t; })
+        .then(function (t) { if (t) { box.innerHTML = t; reindex(); } })
         .catch(function () {});
-    }, 5000);
+    }
+    function pulse(e, fat, delay) {
+      var tp = tmap[e.k];
+      if (!tp) { redraw(false); return; }          // neues Ziel: Karte neu zeichnen lassen
+      var sp = e.d ? dmap[e.d] : null;
+      if (e.c && !sp) return;                       // aus dem Cache und Gerät ohne Strang: nichts zu zeigen
+      var l1 = sp ? sp.getTotalLength() : 0, l2 = e.c ? 0 : tp.getTotalLength();
+      var v = svg().viewBox.baseVal, k = box.clientWidth / v.width;
+      var c = document.createElementNS(NS, 'circle');
+      c.setAttribute('r', ((fat ? 5.5 : 3.2) / k).toFixed(2));
+      c.setAttribute('class', 'pl rq');             // Hin: Ring (Anfrage), zurück: gefüllt (Antwort)
+      c.style.display = 'none';
+      layer.appendChild(c);
+      var leg = Math.max(400, Math.min(1600, 300 + (l1 + l2) * k * 1.2));
+      active.push({ c: c, sp: sp, tp: tp, l1: l1, l2: l2, at: performance.now() + delay, leg: leg, back: false });
+      if (!raf) raf = requestAnimationFrame(frame);
+    }
+    function frame(now) {
+      raf = 0;
+      active = active.filter(function (p) {
+        var t = (now - p.at) / p.leg;                // 0..1 Hin, 1..2 zurück
+        if (t < 0) return true;
+        if (t >= 2 || !p.c.parentNode || (p.tp && !p.tp.ownerSVGElement)) { if (p.c.parentNode) p.c.parentNode.removeChild(p.c); return false; }
+        var back = t >= 1;
+        if (back && !p.back) { p.back = true; p.c.setAttribute('class', 'pl'); }
+        var f = back ? 2 - t : t;                    // Weg entlang Gerät -> Server -> Ziel, zurück rückwärts
+        var d = f * (p.l1 + p.l2), path = p.tp;
+        if (d < p.l1) path = p.sp; else d -= p.l1;
+        var pt = path.getPointAtLength(d);
+        p.c.setAttribute('cx', pt.x.toFixed(1)); p.c.setAttribute('cy', pt.y.toFixed(1));
+        p.c.style.display = '';
+        return true;
+      });
+      if (active.length) raf = requestAnimationFrame(frame);
+    }
+    function poll() {
+      fetch('/map/events' + (seq === null ? '' : '?after=' + seq), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          if (!j) return;
+          var first = seq === null;
+          seq = j.seq;
+          if (first || still || document.hidden || !j.ev.length) return;
+          var ev = j.ev, t0 = ev[0].m, fat = {};
+          ev.forEach(function (e, i) {
+            if (i < MAXP) pulse(e, false, Math.min(WIN, e.m - t0));
+            else fat[e.k] = e;                       // Rest: ein dicker Puls je Ziel
+          });
+          Object.keys(fat).slice(0, MAXFAT).forEach(function (k) { pulse(fat[k], true, WIN / 2); });
+        })
+        .catch(function () {});
+    }
+    window.ostrichReindex = reindex;
+    reindex();
+    setInterval(function () { if (!document.hidden) redraw(true); }, 5000);
+    setInterval(poll, 1000);
+    poll();
   }
 
   // Echte Breite mitgeben, damit Schrift und Punkte in Pixeln stimmen.

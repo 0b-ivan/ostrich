@@ -205,8 +205,8 @@ impl Placer {
                 self.boxes.push(r);
                 let _ = write!(
                     self.out,
-                    "<text x=\"{cx:.1}\" y=\"{cy:.1}\" font-size=\"{}\" class=\"lb {cls}\">{}</text>",
-                    self.fs.round(),
+                    "<text x=\"{cx:.1}\" y=\"{cy:.1}\" font-size=\"{:.2}\" class=\"lb {cls}\">{}</text>",
+                    self.fs,
                     esc(text)
                 );
                 return true;
@@ -225,7 +225,7 @@ pub fn render(sc: &Scene) -> String {
     let v = sc.view;
     let vh = v.h();
     let k = sc.bw / v.w;
-    let fs = (12.0 / k).round();
+    let fs = 12.0 / k;
     let pitch = 10.0 / k;
     let mut svg = String::with_capacity(60_000);
     let _ = write!(
@@ -301,7 +301,7 @@ pub fn render(sc: &Scene) -> String {
     };
     let (mut arcs, mut nodes) = (String::new(), String::new());
     let server = sc.server.map(|(n, la, lo)| (n, la, lo, px(lo, la)));
-    let r0 = (7.0 / k).round();
+    let r0 = 4.0 / k;
     if let Some((name, _, _, p)) = server {
         pl.label(
             p.0,
@@ -318,8 +318,9 @@ pub fn render(sc: &Scene) -> String {
             let act = c.age <= ACTIVE_SECS;
             let _ = write!(
                 arcs,
-                "<path d=\"{}\" class=\"a cl {}\"{}/>",
+                "<path d=\"{}\" data-d=\"{}\" class=\"a cl {}\"{}/>",
                 arc((c.lat, c.lon), (sla, slo), 20),
+                esc(&c.names.join("|")),
                 if act { "hot" } else { "old" },
                 if act {
                     String::new()
@@ -334,22 +335,22 @@ pub fn render(sc: &Scene) -> String {
     for c in sc.clients {
         let p = px(c.lon, c.lat);
         pts.push(p);
-        let h = (5.0 / k).round();
+        let h = 5.0 / k;
         let sel = sc.sel_dev.is_some_and(|d| c.names.iter().any(|n| n == d));
         let first = c.names.first().map(String::as_str).unwrap_or("");
         let href = format!("{}&amp;dev={}", sc.link, urlenc(first));
         if c.coarse {
             let _ = write!(
                 nodes,
-                "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.0}\" class=\"rough\"/>",
+                "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.2}\" class=\"rough\"/>",
                 p.0,
                 p.1,
-                (26.0 / k).round()
+                26.0 / k
             );
         }
         let _ = write!(
             nodes,
-            "<a href=\"{href}\"><rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.0}\" height=\"{:.0}\" class=\"c{}\"><title>{} ({}{})</title></rect></a>",
+            "<a href=\"{href}\"><rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.2}\" height=\"{:.2}\" class=\"c{}\"><title>{} ({}{})</title></rect></a>",
             p.0 - h,
             p.1 - h,
             2.0 * h,
@@ -385,8 +386,9 @@ pub fn render(sc: &Scene) -> String {
         if let Some((_, sla, slo, _)) = server {
             let _ = write!(
                 arcs,
-                "<path d=\"{}\" class=\"a {}\"{}/>",
+                "<path d=\"{}\" data-t=\"{}\" class=\"a {}\"{}/>",
                 arc((sla, slo), (t.lat, t.lon), 40),
+                esc(&t.key),
                 if act { "hot" } else { "old" },
                 if act {
                     String::new()
@@ -395,11 +397,11 @@ pub fn render(sc: &Scene) -> String {
                 }
             );
         }
-        let r = ((4.0 + 5.0 * (t.n as f32 / mx).sqrt()) / k).round();
+        let r = (3.0 + 2.5 * (t.n as f32 / mx).sqrt()) / k;
         let sel = sc.sel_target == Some(t.key.as_str());
         let _ = write!(
             nodes,
-            "<a href=\"{}&amp;ort={}\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r:.0}\" class=\"t{}{}\"><title>{}: {} Anfragen</title></circle></a>",
+            "<a href=\"{}&amp;ort={}\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r:.2}\" class=\"t{}{}\"><title>{}: {} Anfragen</title></circle></a>",
             sc.link,
             urlenc(&t.key),
             p.0,
@@ -416,10 +418,10 @@ pub fn render(sc: &Scene) -> String {
     if let Some((name, _, _, p)) = server {
         let _ = write!(
             nodes,
-            "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.0}\" class=\"sr\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r0:.0}\" class=\"sv\"><title>Ostrich-Server: {}</title></circle>",
+            "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.2}\" class=\"sr\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r0:.2}\" class=\"sv\"><title>Ostrich-Server: {}</title></circle>",
             p.0,
             p.1,
-            (14.0 / k).round(),
+            9.0 / k,
             p.0,
             p.1,
             esc(name)
@@ -450,11 +452,11 @@ pub fn render(sc: &Scene) -> String {
             shown += 1;
             let _ = write!(
                 pl.out,
-                "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.1}\" class=\"cty\"/><text x=\"{x:.1}\" y=\"{y:.1}\" font-size=\"{}\" class=\"lb ct\">{}</text>",
+                "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.1}\" class=\"cty\"/><text x=\"{x:.1}\" y=\"{y:.1}\" font-size=\"{:.2}\" class=\"lb ct\">{}</text>",
                 p.0,
                 p.1,
                 2.0 / k,
-                (fs * 0.9).round(),
+                fs * 0.9,
                 esc(name)
             );
         }
@@ -532,6 +534,7 @@ mod tests {
         assert!(s.contains("OSTRICH · FALKENSTEIN"));
         assert!(s.contains("class=\"a cl old\""));
         assert!(s.contains("class=\"a hot\""));
+        assert!(s.contains("data-t=\"Ashburn|US\"") && s.contains("data-d=\"mac&lt;book\""));
         assert!(s.contains("mac&lt;book"));
         assert!(!s.contains("mac<book"));
         assert!(s.contains("class=\"rough\""));
