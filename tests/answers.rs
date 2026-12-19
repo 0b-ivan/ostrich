@@ -185,6 +185,21 @@ async fn allow_beats_rebinding_and_plain_a_passes() {
 }
 
 #[tokio::test]
+async fn rebinding_schalter_gilt_auch_fuer_cache_treffer() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let r = resolver(BlockResponse::NxDomain, calls.clone()).await;
+    r.live.set_rebinding(false);
+    let erlaubte = ask(&r, "hint.org.", RecordType::HTTPS).await;
+    assert_eq!(erlaubte.answers().len(), 1);
+
+    r.live.set_rebinding(true);
+    let gesperrte = ask(&r, "hint.org.", RecordType::HTTPS).await;
+    assert_eq!(gesperrte.response_code(), ResponseCode::NXDomain);
+    assert_eq!(r.log.recent(1)[0].reason, "rebinding");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn stats_count_cache_hits_and_times() {
     let calls = Arc::new(AtomicUsize::new(0));
     let r = resolver(BlockResponse::NxDomain, calls.clone()).await;
