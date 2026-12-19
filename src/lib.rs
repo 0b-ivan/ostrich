@@ -18,6 +18,7 @@ pub mod inspect;
 pub mod lists;
 pub mod live;
 pub mod mapdata;
+pub mod mapdata_fine;
 pub mod net;
 pub mod querylog;
 pub mod resolver;

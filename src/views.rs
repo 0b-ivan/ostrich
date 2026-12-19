@@ -482,7 +482,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     body.push_str("<p class=\"mute\">Standortdaten: <a href=\"https://db-ip.com\">IP Geolocation by DB-IP</a> (CC BY 4.0). Karte: Natural Earth (Public Domain).</p>");
     body.push_str("<script src=\"/static/map.js\" defer></script>");
     let head = if live {
-        "<meta http-equiv=\"refresh\" content=\"5\">"
+        "<noscript><meta http-equiv=\"refresh\" content=\"5\"></noscript>"
     } else {
         ""
     };
