@@ -922,7 +922,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     b.push_str(&f);
 
     if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
-        b.push_str("<h2>iPhone einrichten</h2><p class=\"mute\">Auf dem iPhone in Safari öffnen, Profil laden, dann in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen. Der Gerätename erscheint im Log.</p><form method=\"get\" action=\"/setup/iphone\" class=\"fields\"><label>Gerätename<input name=\"name\" value=\"iphone\" maxlength=\"32\" pattern=\"[A-Za-z0-9_-]+\" required></label><button class=\"btn\">[ iPhone-Profil laden ]</button><button class=\"btn\" formmethod=\"post\" formaction=\"/setup/iphone/qr\">[ QR-Code zeigen ]</button></form>");
+        b.push_str("<h2>Gerät einrichten</h2><p class=\"mute\">Anleitung mit deiner DoH-Adresse für iPhone, Android, Windows, Linux und Browser.</p><p><a class=\"btn\" href=\"/setup\">[ Gerät einrichten ]</a></p>");
     }
     let slug = app.live.slugs().current.clone();
     b.push_str(&format!(

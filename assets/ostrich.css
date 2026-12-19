@@ -120,3 +120,13 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .lg{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"d d d" "t dev st";gap:2px 10px;padding:8px}
 .lg .d{grid-area:d;white-space:normal;word-break:break-all}.lg .t{grid-area:t}.lg .dev{grid-area:dev}.lg .st{grid-area:st}
 .lg .act,.lg.head{display:none}}
+.tabs{display:flex;flex-wrap:wrap;gap:4px 16px;margin:12px 0 4px;border-bottom:1px solid var(--line)}
+.tabs a{padding:8px 0;color:var(--mute);text-decoration:none;text-transform:uppercase;font-size:.8rem;letter-spacing:.05em;border-bottom:2px solid transparent}
+.tabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--ink)}
+.cp{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;margin:12px 0;padding:10px 12px;border:1px solid var(--line);background:var(--panel)}
+.cp .cpl{grid-column:1 / -1;font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+.cp code{word-break:break-all}
+.cp.block{grid-template-columns:1fr auto}.cp.block pre{grid-column:1 / -1;margin:4px 0 0;white-space:pre-wrap;word-break:break-all;font:inherit;font-size:.85rem}
+.steps{padding-left:20px;margin:12px 0}.steps li{margin:8px 0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.actions form{margin:0}
+.qr.small svg{width:180px;height:180px}
