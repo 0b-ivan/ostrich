@@ -561,6 +561,45 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             sync_keys(&app);
             redirect("/setup", None)
         }
+        (Method::GET, "/data/confirm") => {
+            let all = query.get("action").map(String::as_str) == Some("all");
+            let n = app.stats.summary(now_secs(), 365).total;
+            let (files, size) = log_files(&app.cfg.data_dir);
+            let what = if all {
+                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} im Speicher, {} Dateien mit {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(app.log.recent(usize::MAX).len() as u64), files, crate::views::bytes_text(size))
+            } else {
+                format!("Statistik ({} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte", crate::views::num(n))
+            };
+            let (title, url) = if all {
+                ("Alle meine Daten löschen", "/data/all")
+            } else {
+                ("Statistik zurücksetzen", "/data/stats")
+            };
+            let body = format!(
+                "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>Achtung:</strong> Gelöscht wird: {what}. Das lässt sich nicht rückgängig machen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben.</p><form method=\"post\" action=\"{url}\" class=\"fields\"><label>Zur Bestätigung „löschen“ eintippen<input name=\"word\" autocomplete=\"off\" required></label><button class=\"btn\">[ Endgültig löschen ]</button><a href=\"/settings\">Abbrechen</a></form>"
+            );
+            page("settings", title, &body, true, mode)
+        }
+        (Method::POST, p @ ("/data/stats" | "/data/all")) => {
+            let w = f("word").trim().to_lowercase();
+            if w != "löschen" && w != "loeschen" {
+                return redirect(
+                    &format!(
+                        "/data/confirm?action={}",
+                        if p == "/data/all" { "all" } else { "stats" }
+                    ),
+                    None,
+                );
+            }
+            let _ = app.stats.clear();
+            app.geo.clear_history();
+            if p == "/data/all" {
+                app.log.clear();
+                app.cache.clear();
+                let _ = std::fs::remove_file(app.cfg.data_dir.join("cache.json"));
+            }
+            redirect("/settings?m=geloescht", None)
+        }
         (Method::POST, "/setup/legacy-off") => {
             if app.store.update(|s| s.legacy_off = true).is_ok() {
                 app.live.set_legacy(false);
@@ -1651,6 +1690,21 @@ fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
     }
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
     page("lists", "Listen", &body, true, mode)
+}
+
+/// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
+fn log_files(dir: &std::path::Path) -> (usize, u64) {
+    let (mut n, mut size) = (0, 0);
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("log-") && name.ends_with(".ndjson.gz") {
+                n += 1;
+                size += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    (n, size)
 }
 
 fn sync_keys(app: &App) {

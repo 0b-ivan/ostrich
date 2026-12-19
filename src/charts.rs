@@ -252,6 +252,8 @@ pub fn histogram(cache: &[u32], up: &[u32], title: &str, w: f64) -> String {
         let t: u32 = v.iter().sum();
         v.iter()
             .map(|c| if t == 0 { 0.0 } else { *c as f64 / t as f64 })
+            .chain(std::iter::repeat(0.0))
+            .take(BUCKETS)
             .collect::<Vec<_>>()
     };
     let (sc, su) = (share(cache), share(up));
@@ -316,6 +318,11 @@ mod tests {
             blocked: b,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn histogramm_ohne_daten() {
+        assert!(histogram(&[], &[], "t", 600.0).contains("<svg"));
     }
 
     #[test]

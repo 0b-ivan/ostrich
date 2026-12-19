@@ -102,6 +102,12 @@ impl GeoHandle {
         }
     }
 
+    /// Verlauf der Karte vergessen (Ereignisse und die Städte der Geräte). Die Datenbank bleibt.
+    pub fn clear_history(&self) {
+        self.events.lock().unwrap().clear();
+        self.clients.lock().unwrap().clear();
+    }
+
     pub fn loaded(&self) -> bool {
         self.db.load().is_some()
     }

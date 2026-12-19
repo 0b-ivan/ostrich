@@ -398,6 +398,12 @@ impl Stats {
         out
     }
 
+    /// Alle Zahlen löschen (auch die Datei).
+    pub fn clear(&self) -> Result<(), String> {
+        self.days.lock().unwrap().clear();
+        self.save()
+    }
+
     /// Tage älter als `keep_days` entfernen.
     pub fn prune(&self, now: u64, keep_days: u64) {
         let cutoff = date_string(now.saturating_sub(keep_days * 86400));
@@ -518,6 +524,15 @@ mod tests {
 
 #[cfg(test)]
 mod dev_tests {
+    #[test]
+    fn zuruecksetzen() {
+        let s = super::Stats::open(None);
+        s.record(1_800_000_000, Some("a"), "DoH", "x.de", false, false);
+        assert_eq!(s.devices(1_800_000_000, 7).len(), 1);
+        s.clear().unwrap();
+        assert!(s.devices(1_800_000_000, 7).is_empty());
+    }
+
     use super::*;
 
     #[test]

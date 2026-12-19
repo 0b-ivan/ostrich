@@ -87,6 +87,12 @@ impl Cache {
         }
     }
 
+    /// Alle Einträge verwerfen.
+    pub fn clear(&self) {
+        self.map.lock().unwrap().clear();
+        *self.preheated.lock().unwrap() = None;
+    }
+
     pub fn capacity(&self) -> usize {
         self.cap
     }

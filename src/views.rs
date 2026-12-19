@@ -214,7 +214,7 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     page("stats", "Statistik", &body, true, mode)
 }
 
-fn bytes_text(b: u64) -> String {
+pub(crate) fn bytes_text(b: u64) -> String {
     match b {
         0..=1023 => format!("{b} B"),
         1024..=1_048_575 => format!("{} KiB", b / 1024),
@@ -905,6 +905,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
         Some("eingabe") => "Ungültige Eingabe.",
         Some("gespeichert") => "Gespeichert.",
+        Some("geloescht") => "Gelöscht.",
         Some("up_url") => "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host).",
         Some("up_test") => "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen.",
         Some("up_test_fb") => "Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
@@ -958,6 +959,8 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         }
         b.push_str("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>");
     }
+
+    b.push_str("<h2 class=\"danger\">Daten</h2><p class=\"mute\">Statistik und Verlauf löschen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben. Das ist kein Werksreset.</p><div class=\"actions\"><a class=\"btn\" href=\"/data/confirm?action=stats\">[ Statistik zurücksetzen ]</a><a class=\"btn\" href=\"/data/confirm?action=all\">[ Alle meine Daten löschen ]</a></div>");
 
     if mode == Mode::Local {
         b.push_str("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
