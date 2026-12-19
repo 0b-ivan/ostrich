@@ -132,3 +132,4 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .qr.small svg{width:180px;height:180px}
 .devtab td.ac{white-space:nowrap;text-align:right}.devtab td{word-break:normal}.devtab .mini{text-decoration:none;display:inline-block;margin-left:4px}
 @media(max-width:700px){.devtab .w{display:none}.devtab td.ac{white-space:normal}}
+@media(max-width:700px){.bar{gap:0 12px}.bar>.brand{order:1;margin-right:auto}.bar>form{order:2}.bar>nav{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;gap:0 16px;scrollbar-width:none;margin:0 -16px;padding:0 16px}.bar>nav::-webkit-scrollbar{display:none}.bar>nav a{white-space:nowrap;min-height:40px}}
