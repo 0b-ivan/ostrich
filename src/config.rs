@@ -56,6 +56,9 @@ pub struct Config {
     pub timezone: String,
     /// Serve-Stale: abgelaufene Antworten so viele Stunden nach Ablauf noch ausliefern (0 = aus).
     pub serve_stale_hours: u64,
+    /// Nach dem Start so viele der meistgefragten Domains (letzte 7 Tage, aus der eigenen Statistik) vorab
+    /// auflösen (0 = aus).
+    pub preheat_top: usize,
     /// Prefetch: höchstens so viele Erneuerungen im Hintergrund gleichzeitig (0 = aus).
     pub prefetch_max: usize,
     /// Antworten mit privaten Adressen für öffentliche Namen verwerfen (DNS-Rebinding).
@@ -116,6 +119,7 @@ impl Default for Config {
             timezone: String::new(),
             serve_stale_hours: 24,
             prefetch_max: 4,
+            preheat_top: 500,
             rebinding_protection: true,
             local_zones: crate::inspect::default_zones(),
             log_mode: LogMode::Alles,

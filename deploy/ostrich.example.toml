@@ -24,9 +24,10 @@ lists = [
 ]
 list_update_hours = 24
 
-# Cache (Einträge) und Antwortprüfung
+# Cache (Einträge) und Antwortprüfung. Der Cache wird als data/cache.json gesichert und beim Start geladen.
 cache_size = 4096
 serve_stale_hours = 24            # abgelaufene Antworten so lange noch liefern (0 = aus)
+preheat_top = 500                 # nach dem Start die 500 meistgefragten Domains der letzten 7 Tage vorab auflösen (0 = aus)
 prefetch_max = 4                  # gleichzeitige Erneuerungen im Hintergrund (0 = aus)
 rebinding_protection = true       # private Adressen für öffentliche Namen verwerfen
 # local_zones = ["local", "lan", "home.arpa", "internal", "localdomain", "fritz.box"]
