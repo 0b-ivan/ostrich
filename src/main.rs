@@ -289,11 +289,17 @@ async fn run() -> Result<(), String> {
         )));
     }
 
-    if !cfg.admin_listen.is_empty() {
-        let l = tokio::net::TcpListener::bind(&cfg.admin_listen)
+    // admin_listen: eine Adresse oder mehrere, durch Komma getrennt (z. B. "127.0.0.1:8090,172.27.0.1:8090").
+    for addr in cfg
+        .admin_listen
+        .split(',')
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+    {
+        let l = tokio::net::TcpListener::bind(addr)
             .await
-            .map_err(|e| format!("{}: {e}", cfg.admin_listen))?;
-        eprintln!("Admin lokal auf http://{}", cfg.admin_listen);
+            .map_err(|e| format!("{addr}: {e}"))?;
+        eprintln!("Admin lokal auf http://{addr}");
         tasks.push(tokio::spawn(admin::serve(l, app.clone(), Mode::Local)));
     }
     if !cfg.access_listen.is_empty() {
