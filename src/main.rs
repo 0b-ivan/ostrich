@@ -187,7 +187,15 @@ async fn run() -> Result<(), String> {
         live: live.clone(),
         stats: stats.clone(),
         geo: geo.clone(),
-        cache: Arc::new(ostrich::cache::Cache::new(cfg.cache_size)),
+        cache: Arc::new(
+            ostrich::cache::Cache::new(cfg.cache_size)
+                .with_stale(Duration::from_secs(cfg.serve_stale_hours * 3600)),
+        ),
+        policy: ostrich::inspect::Policy {
+            rebinding: cfg.rebinding_protection,
+            zones: cfg.local_zones.clone(),
+        },
+        prefetch: Arc::new(tokio::sync::Semaphore::new(cfg.prefetch_max)),
         filter,
         upstream: upstream::Upstream::new(client.clone(), cfg.upstream.clone()),
     });

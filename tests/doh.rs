@@ -53,6 +53,8 @@ async fn start(filter: Filter) -> (String, reqwest_free::Client, Arc<QueryLog>) 
     let res = Arc::new(Resolver {
         log: log.clone(),
         cache: Arc::new(ostrich::cache::Cache::new(100)),
+        policy: ostrich::inspect::Policy::default(),
+        prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
         live: ostrich::live::Live::new(
             ostrich::live::BlockResponse::NxDomain,
             7,

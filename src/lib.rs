@@ -14,6 +14,7 @@ pub mod dns53;
 pub mod filter;
 pub mod geo;
 pub mod ident;
+pub mod inspect;
 pub mod lists;
 pub mod live;
 pub mod mapdata;

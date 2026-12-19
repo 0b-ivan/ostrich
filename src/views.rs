@@ -74,6 +74,8 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             pct(d.cache_hits, d.total.saturating_sub(d.blocked)),
             "Aus dem Cache",
         ),
+        (num(d.stale_served), "Veraltet geliefert"),
+        (num(d.prefetches), "Vorab erneuert"),
         (num(d.upstream_errors), "Upstream-Fehler"),
     ] {
         body.push_str(&format!("<div class=\"counter\"><div class=\"big\">{n}</div><div class=\"meta\">{l}</div></div>"));
@@ -582,8 +584,8 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     }
     let c = &app.cfg;
     b.push_str(&format!(
-        "<h2>Betrieb</h2><table><tr><td>Cache</td><td>{} Einträge max.</td></tr><tr><td>Listen-Update</td><td>alle {} Std.</td></tr></table><p class=\"mute\">Cache und Listen-Update stehen in der Konfigurationsdatei und gelten nach einem Neustart.</p>",
-        c.cache_size, c.list_update_hours
+        "<h2>Betrieb</h2><table><tr><td>Cache</td><td>{} Einträge max.</td></tr><tr><td>Veraltet liefern</td><td>{} Std.</td></tr><tr><td>Listen-Update</td><td>alle {} Std.</td></tr></table><p class=\"mute\">Cache und Listen-Update stehen in der Konfigurationsdatei und gelten nach einem Neustart.</p>",
+        c.cache_size, c.serve_stale_hours, c.list_update_hours
     ));
     page("settings", "Einstellungen", &b, true, mode)
 }

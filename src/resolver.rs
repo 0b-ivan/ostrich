@@ -1,7 +1,8 @@
 //! Pipeline: parsen -> filtern -> Cache -> Upstream. Kennt kein HTTP.
-use crate::cache::{Cache, Key};
+use crate::cache::{Cache, Key, Lookup};
 use crate::filter::{Filter, Verdict};
 use crate::geo::GeoHandle;
+use crate::inspect::{check_answer, Policy};
 use crate::live::{BlockResponse, Live};
 use crate::querylog::{now_secs, Event, QueryLog};
 use crate::stats::Stats;
@@ -9,7 +10,7 @@ use crate::upstream::Upstream;
 use arc_swap::ArcSwap;
 use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::{A, AAAA};
-use hickory_proto::rr::{RData, Record, RecordType};
+use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
@@ -22,6 +23,9 @@ pub struct Resolver {
     pub live: Arc<Live>,
     pub stats: Arc<Stats>,
     pub geo: Arc<GeoHandle>,
+    pub policy: Policy,
+    /// Begrenzt gleichzeitige Erneuerungen im Hintergrund.
+    pub prefetch: Arc<tokio::sync::Semaphore>,
 }
 
 /// Antwort auf eine geblockte Anfrage.
@@ -79,15 +83,44 @@ impl Resolver {
         }
     }
 
+    fn log_event(
+        &self,
+        ts: u64,
+        device: Option<&str>,
+        name: &str,
+        qtype: RecordType,
+        blocked: bool,
+        reason: &'static str,
+    ) {
+        self.log.record(Event {
+            ts,
+            device: device.map(str::to_string),
+            qname: name.to_string(),
+            qtype: qtype.to_string(),
+            blocked,
+            reason,
+        });
+    }
+
+    /// Antwort prüfen (CNAME-Kette, HTTPS/SVCB-Ziele, Rebinding). `Some(Grund)` = verwerfen.
+    fn inspect(&self, wire: &[u8], name: &str) -> Option<&'static str> {
+        let m = Message::from_bytes(wire).ok()?;
+        check_answer(&m, name, &self.filter.load(), &self.policy)
+    }
+
     /// Wire-Bytes rein, Wire-Bytes raus. `Err` = Anfrage unbrauchbar (-> HTTP 400/502).
-    pub async fn handle(&self, wire: &[u8], device: Option<&str>) -> Result<Vec<u8>, String> {
+    pub async fn handle(
+        self: &Arc<Self>,
+        wire: &[u8],
+        device: Option<&str>,
+    ) -> Result<Vec<u8>, String> {
         self.handle_from(wire, device, None).await
     }
 
     /// Wie `handle`, mit der Adresse des Clients. Sie wird nie gespeichert, nur für den Standort des Geräts
     /// nachgeschlagen, und nur wenn das Log an ist.
     pub async fn handle_from(
-        &self,
+        self: &Arc<Self>,
         wire: &[u8],
         device: Option<&str>,
         client: Option<IpAddr>,
@@ -108,47 +141,122 @@ impl Resolver {
             self.geo.note_client(now_secs(), device, client);
         }
         let verdict = self.filter.load().check(&name);
-        let blocked = matches!(verdict, Verdict::Denied | Verdict::Listed);
         let now = now_secs();
-        self.log.record(Event {
-            ts: now,
-            device: device.map(str::to_string),
-            qname: name.clone(),
-            qtype: q.query_type().to_string(),
-            blocked,
-            reason: match verdict {
-                Verdict::Allowed => "regel-allow",
-                Verdict::Denied => "regel-deny",
-                Verdict::Listed => "liste",
-                Verdict::Pass => "",
-            },
-        });
-        if blocked {
+        let qt = q.query_type();
+        if matches!(verdict, Verdict::Denied | Verdict::Listed) {
+            let why = if verdict == Verdict::Denied {
+                "regel-deny"
+            } else {
+                "liste"
+            };
+            self.log_event(now, device, &name, qt, true, why);
             self.stats.record(now, device, &name, true, false);
             return block_message(&msg, q, self.live.block_response());
         }
+        let ok_reason = if verdict == Verdict::Allowed {
+            "regel-allow"
+        } else {
+            ""
+        };
         let key = Key {
             name: name.clone(),
-            qtype: u16::from(q.query_type()),
+            qtype: u16::from(qt),
             qclass: u16::from(q.query_class()),
+            dnssec: msg
+                .extensions()
+                .as_ref()
+                .is_some_and(|e| e.flags().dnssec_ok),
         };
-        if let Some(hit) = self.cache.get(&key, msg.id(), std::time::Instant::now()) {
+        let looked = self.cache.get(&key, msg.id(), std::time::Instant::now());
+        let (hit, bg, stale) = match looked {
+            Lookup::Fresh { wire, prefetch } => (Some(wire), prefetch, false),
+            Lookup::Stale { wire, refresh } => (Some(wire), refresh, true),
+            Lookup::Miss => (None, false, false),
+        };
+        if let Some(hit) = hit {
+            if let Some(why) = self.inspect(&hit, &name) {
+                self.log_event(now, device, &name, qt, true, why);
+                self.stats.record(now, device, &name, true, false);
+                return block_message(&msg, q, self.live.block_response());
+            }
+            self.log_event(now, device, &name, qt, false, ok_reason);
             self.stats.record(now, device, &name, false, true);
+            if stale {
+                self.stats.record_stale(now);
+            }
             self.geo_record(now, &hit, &name, device);
+            if bg {
+                self.spawn_refresh(key, !stale);
+            }
             return Ok(hit);
         }
         match self.upstream.query(wire.to_vec()).await {
             Ok(out) => {
+                if let Some(why) = self.inspect(&out, &name) {
+                    self.log_event(now, device, &name, qt, true, why);
+                    self.stats.record(now, device, &name, true, false);
+                    return block_message(&msg, q, self.live.block_response());
+                }
+                self.log_event(now, device, &name, qt, false, ok_reason);
                 self.stats.record(now, device, &name, false, false);
                 self.geo_record(now, &out, &name, device);
                 self.cache.put(key, &out, std::time::Instant::now());
                 Ok(out)
             }
             Err(e) => {
+                self.log_event(now, device, &name, qt, false, ok_reason);
                 self.stats.record(now, device, &name, false, false);
                 self.stats.record_upstream_error(now);
                 Err(e)
             }
+        }
+    }
+
+    /// Eintrag im Hintergrund erneuern. Höchstens `prefetch_max` gleichzeitig; ist kein Platz frei,
+    /// wird die Markierung gelöscht und der nächste Treffer versucht es erneut.
+    fn spawn_refresh(self: &Arc<Self>, key: Key, count_prefetch: bool) {
+        let Ok(permit) = self.prefetch.clone().try_acquire_owned() else {
+            self.cache.cancel_refresh(&key);
+            return;
+        };
+        let me = self.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            me.refresh(key, count_prefetch).await;
+        });
+    }
+
+    async fn refresh(&self, key: Key, count_prefetch: bool) {
+        let Ok(name) = Name::from_ascii(format!("{}.", key.name)) else {
+            return;
+        };
+        let mut q = Message::new();
+        q.set_id((now_secs() as u16) ^ (std::process::id() as u16));
+        q.set_message_type(MessageType::Query);
+        q.set_op_code(OpCode::Query);
+        q.set_recursion_desired(true);
+        let mut query = Query::query(name, RecordType::from(key.qtype));
+        query.set_query_class(DNSClass::from(key.qclass));
+        q.add_query(query);
+        if key.dnssec {
+            let e = q
+                .extensions_mut()
+                .get_or_insert_with(hickory_proto::op::Edns::new);
+            e.set_dnssec_ok(true);
+            e.set_max_payload(1232);
+        }
+        let Ok(wire) = q.to_bytes() else { return };
+        let now = now_secs();
+        match self.upstream.query(wire).await {
+            Ok(out) => {
+                if self.inspect(&out, &key.name).is_none() {
+                    self.cache.put(key, &out, std::time::Instant::now());
+                    if count_prefetch {
+                        self.stats.record_prefetch(now);
+                    }
+                }
+            }
+            Err(_) => self.stats.record_upstream_error(now),
         }
     }
 }

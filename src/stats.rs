@@ -15,6 +15,8 @@ pub struct Day {
     pub blocked: u64,
     pub cache_hits: u64,
     pub upstream_errors: u64,
+    pub stale_served: u64,
+    pub prefetches: u64,
     pub top_blocked: HashMap<String, u64>,
     pub top_allowed: HashMap<String, u64>,
     pub devices: HashMap<String, u64>,
@@ -78,6 +80,26 @@ impl Stats {
             .upstream_errors += 1;
     }
 
+    /// Eine abgelaufene Antwort wurde ausgeliefert (Serve-Stale).
+    pub fn record_stale(&self, now: u64) {
+        self.days
+            .lock()
+            .unwrap()
+            .entry(date_string(now))
+            .or_default()
+            .stale_served += 1;
+    }
+
+    /// Ein Eintrag wurde im Hintergrund erneuert (Prefetch).
+    pub fn record_prefetch(&self, now: u64) {
+        self.days
+            .lock()
+            .unwrap()
+            .entry(date_string(now))
+            .or_default()
+            .prefetches += 1;
+    }
+
     /// Summe der letzten `days` Tage inklusive heute.
     pub fn summary(&self, now: u64, days: u64) -> Day {
         let g = self.days.lock().unwrap();
@@ -88,6 +110,8 @@ impl Stats {
                 out.blocked += d.blocked;
                 out.cache_hits += d.cache_hits;
                 out.upstream_errors += d.upstream_errors;
+                out.stale_served += d.stale_served;
+                out.prefetches += d.prefetches;
                 merge(&mut out.top_blocked, &d.top_blocked);
                 merge(&mut out.top_allowed, &d.top_allowed);
                 merge(&mut out.devices, &d.devices);
