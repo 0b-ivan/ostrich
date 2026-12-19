@@ -960,6 +960,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         b.push_str("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>");
     }
 
+    b.push_str(&format!("<h2>Version</h2><p class=\"mute\">Ostrich v{} · Build {} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungsprotokoll</a></p>", crate::VERSION, crate::COMMIT));
     b.push_str("<h2 class=\"danger\">Daten</h2><p class=\"mute\">Statistik und Verlauf löschen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben. Das ist kein Werksreset.</p><div class=\"actions\"><a class=\"btn\" href=\"/data/confirm?action=stats\">[ Statistik zurücksetzen ]</a><a class=\"btn\" href=\"/data/confirm?action=all\">[ Alle meine Daten löschen ]</a></div>");
 
     if mode == Mode::Local {

@@ -184,8 +184,10 @@ pub(crate) fn page_head(
         String::new()
     };
     let html = format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div></header><main>{body}</main></body></html>",
-        t = esc(title)
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div></header><main>{body}</main><footer class=\"ver\">Ostrich v{ver} · {commit} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungen</a></footer></body></html>",
+        t = esc(title),
+        ver = crate::VERSION,
+        commit = crate::COMMIT
     );
     resp(StatusCode::OK, "text/html; charset=utf-8", html)
 }

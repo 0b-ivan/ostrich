@@ -150,3 +150,6 @@ h3{font-size:.8rem;font-weight:400;text-transform:uppercase;letter-spacing:.05em
 .fields .days .dy{display:inline-flex;flex-direction:row;align-items:center;gap:4px}.fields .days .dy input{width:auto;margin:0}
 .fields.sched{display:flex;flex-wrap:wrap;gap:12px 16px}
 fieldset.days{flex-direction:row;flex-wrap:wrap;gap:4px 14px;align-items:center}fieldset.days legend{width:100%;margin-bottom:4px}
+
+footer.ver{max-width:1100px;margin:32px auto 24px;padding:0 16px;font-size:12px;color:#a8a8a8}
+footer.ver a{color:inherit}

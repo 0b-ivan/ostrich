@@ -65,6 +65,10 @@ fn seed(cfg: &Config) -> State {
 }
 
 async fn run() -> Result<(), String> {
+    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
+        println!("ostrich {} ({})", ostrich::VERSION, ostrich::COMMIT);
+        return Ok(());
+    }
     let path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "/data/ostrich.toml".into());

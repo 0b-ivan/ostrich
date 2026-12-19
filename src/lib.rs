@@ -1,5 +1,10 @@
 //! Ostrich: selbst gehosteter DNS-Filter (DoH, DoT, Blocklisten, Cache, Verwaltungsoberfläche).
 
+/// Version aus Cargo.toml (SemVer).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Kurzer Commit-Hash des Builds.
+pub const COMMIT: &str = env!("OSTRICH_COMMIT");
+
 pub mod access;
 pub mod acl;
 pub mod acme;

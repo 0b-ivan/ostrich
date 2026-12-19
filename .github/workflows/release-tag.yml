@@ -1,0 +1,33 @@
+name: Release-Tag
+
+# Bei jedem Push auf main: Steht in Cargo.toml eine Version ohne Tag, wird der Tag vX.Y.Z samt GitHub-Release
+# angelegt. Die Notizen kommen aus dem passenden Abschnitt in CHANGELOG.md.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version prüfen und Release anlegen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          tag="v$v"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag existiert schon, nichts zu tun."
+            exit 0
+          fi
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "Kein CHANGELOG-Abschnitt für $v gefunden." >&2
+            exit 1
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Ostrich $tag" --notes-file notes.md

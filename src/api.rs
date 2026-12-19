@@ -93,6 +93,8 @@ pub async fn handle(
                     "upstream_errors": d.upstream_errors, "refresh_errors": d.refresh_errors, "stale_served": d.stale_served,
                 },
                 "log_mode": app.log.mode().as_str(),
+                "version": crate::VERSION,
+                "commit": crate::COMMIT,
             }))
         }
         (Method::GET, "/api/v1/rules") => ok(rules_json(app)),

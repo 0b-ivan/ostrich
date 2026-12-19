@@ -12,10 +12,14 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && : > src/lib.rs \
     && cargo build --release --locked && rm -rf src
+COPY build.rs ./
 COPY src ./src
 COPY assets ./assets
 # touch: Die kopierten Dateien können älter sein als der Platzhalter-Build, dann würde Cargo nichts neu bauen.
-RUN touch src/main.rs src/lib.rs && cargo build --release --locked && cp target/release/ostrich /ostrich
+# Der Commit steht erst hier, damit der Abhängigkeits-Layer davor im Cache bleibt.
+ARG GIT_SHA=
+ENV GIT_SHA=${GIT_SHA}
+RUN touch build.rs src/main.rs src/lib.rs && cargo build --release --locked && cp target/release/ostrich /ostrich
 
 FROM alpine:3
 RUN apk add --no-cache tzdata
