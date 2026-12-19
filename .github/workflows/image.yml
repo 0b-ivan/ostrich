@@ -1,14 +1,14 @@
 name: image
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 permissions:
   contents: read
   packages: write
 concurrency:
-  group: image
+  group: image-${{ github.ref_name }}
   cancel-in-progress: true
 jobs:
   build:
@@ -26,8 +26,10 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64
+          # main = Prod (Tags main, latest), staging = Test (Tag staging); dazu immer die SHA
           tags: |
-            ghcr.io/0b-ivan/ostrich:main
+            ghcr.io/0b-ivan/ostrich:${{ github.ref_name }}
             ghcr.io/0b-ivan/ostrich:${{ github.sha }}
+            ${{ github.ref_name == 'main' && 'ghcr.io/0b-ivan/ostrich:latest' || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
