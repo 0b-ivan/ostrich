@@ -1,0 +1,12 @@
+# Nach ./data/ostrich.toml kopieren.
+listen = "0.0.0.0:8443"
+tls_cert = "/data/fullchain.pem"   # ohne beides: Klartext-HTTP (nur für Tests/Reverse-Proxy)
+tls_key  = "/data/privkey.pem"
+upstream = "https://dns.quad9.net/dns-query"
+data_dir = "/data"
+lists = [
+  "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+]
+list_update_hours = 24
+allow = []
+deny  = []
