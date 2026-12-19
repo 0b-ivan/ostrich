@@ -787,6 +787,29 @@ fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
         .collect()
 }
 
+/// Port-Teil (`:8443` oder leer) der öffentlichen DoH-Adresse. Standardports entfallen.
+pub(crate) fn public_port_part(listen: &str, public_port: u16, tls: bool) -> String {
+    let default_port: u16 = if tls { 443 } else { 80 };
+    let port = if public_port != 0 {
+        public_port
+    } else {
+        // Automatisch: Der interne Port zählt nur, wenn Ostrich auf allen Adressen lauscht. Bei einer
+        // bestimmten Adresse (z. B. 127.0.0.1 oder dem Docker-Netz) sitzt ein Reverse-Proxy davor.
+        let (ip, p) = listen.rsplit_once(':').unwrap_or(("", ""));
+        let open = matches!(ip.trim_matches(['[', ']']), "0.0.0.0" | "::" | "");
+        if open {
+            p.parse().unwrap_or(default_port)
+        } else {
+            default_port
+        }
+    };
+    if port == default_port {
+        String::new()
+    } else {
+        format!(":{port}")
+    }
+}
+
 pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
     let c = &app.cfg;
     let host = [&c.public_host, &c.acme_domain, &c.dot_domain]
@@ -795,13 +818,7 @@ pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
         .map(String::as_str)
         .unwrap_or("dein.host");
     let tls = c.tls_cert.is_some() || !c.acme_domain.is_empty();
-    let port = c.listen.rsplit(':').next().unwrap_or("");
-    let default_port = if tls { "443" } else { "80" };
-    let port = if port.is_empty() || port == default_port {
-        String::new()
-    } else {
-        format!(":{port}")
-    };
+    let port = public_port_part(&c.listen, c.public_port, tls);
     format!(
         "{}://{host}{port}/dns-query/{slug}/{device}",
         if tls { "https" } else { "http" }
@@ -1057,5 +1074,25 @@ mod tests {
         assert_eq!(num(1234567), "1.234.567");
         assert_eq!(pct(1, 4), "25,0 %");
         assert_eq!(pct(0, 0), "0 %");
+    }
+}
+
+#[cfg(test)]
+mod adress_tests {
+    use super::public_port_part;
+
+    #[test]
+    fn oeffentlicher_port() {
+        // hinter Reverse-Proxy: gebundene Adresse ist nicht offen, Port entfällt
+        assert_eq!(public_port_part("172.27.0.1:9453", 0, true), "");
+        assert_eq!(public_port_part("127.0.0.1:8443", 0, true), "");
+        // direkt erreichbar
+        assert_eq!(public_port_part("0.0.0.0:8443", 0, true), ":8443");
+        assert_eq!(public_port_part("[::]:8443", 0, true), ":8443");
+        assert_eq!(public_port_part("0.0.0.0:443", 0, true), "");
+        assert_eq!(public_port_part("0.0.0.0:80", 0, false), "");
+        // ausdrücklich gesetzt gewinnt immer
+        assert_eq!(public_port_part("0.0.0.0:9453", 443, true), "");
+        assert_eq!(public_port_part("127.0.0.1:9453", 8443, true), ":8443");
     }
 }

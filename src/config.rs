@@ -82,6 +82,9 @@ pub struct Config {
     pub server_name: String,
     /// Öffentlicher Hostname für die angezeigte DoH-Adresse, z. B. `dns.example.com`.
     pub public_host: String,
+    /// Öffentlicher Port der DoH-Adresse. 0 = automatisch: der Port von `listen`, wenn Ostrich auf allen
+    /// Adressen lauscht (direkt erreichbar), sonst 443/80 (hinter einem Reverse-Proxy).
+    pub public_port: u16,
     /// Query-Log: aus / geblockt / alles.
     pub log_mode: LogMode,
     /// Aufbewahrung der Tagesdateien in Tagen.
@@ -124,6 +127,7 @@ impl Default for Config {
             server_lon: None,
             server_name: String::new(),
             public_host: String::new(),
+            public_port: 0,
             cache_size: 4096,
             timezone: String::new(),
             serve_stale_hours: 24,

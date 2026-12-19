@@ -46,6 +46,7 @@ admin_user = "admin"
 
 # Weltkarte (Standort der Zielserver, braucht ein Build mit Feature "map"); auch in den Einstellungen schaltbar
 # map_enabled = true
+# public_port = 443                  # Port in der angezeigten DoH-Adresse. 0/leer = automatisch (Port von listen nur bei 0.0.0.0, sonst 443)
 # public_host = "dns.example.com"   # für die angezeigte DoH-Adresse und den Server-Standort auf der Karte
 # server_lat = 50.47                # Standort von Hand setzen (überschreibt public_host)
 # server_lon = 12.37
