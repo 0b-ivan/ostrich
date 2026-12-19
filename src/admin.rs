@@ -973,16 +973,17 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         })
         .collect();
     let mut body = format!(
-        "<div class=\"row\"><h1>Log</h1><span class=\"meta\"><button type=\"button\" class=\"btn small\" id=\"livebtn\" hidden>[ Live: aus ]</button> Zeiten in {tz}</span></div>\
-<form method=\"get\" action=\"/log\" class=\"fields\"><label>Aktion<select name=\"aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select></label>\
-<label>Gerät<select name=\"geraet\"><option value=\"\">Alle Geräte</option>{dev_opts}</select></label>\
-<label>Suche<input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\"></label><button class=\"btn\">[ Filtern ]</button></form>",
-        tz = esc(&crate::tz::name()),
+        "<div class=\"row\"><h1>Log</h1><button type=\"button\" class=\"live\" id=\"livebtn\" aria-pressed=\"false\" hidden>○ live</button></div>\
+<form method=\"get\" action=\"/log\" class=\"logfilter\" id=\"logfilter\"><select name=\"aktion\" aria-label=\"Aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select>\
+<select name=\"geraet\" aria-label=\"Gerät\"><option value=\"\">Alle Geräte</option>{dev_opts}</select>\
+<input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\" aria-label=\"Suche\" autocomplete=\"off\"><button class=\"btn small jsoff\">[ Filtern ]</button></form>",
         a1 = sel("alle", aktion), a2 = sel("geblockt", aktion), a3 = sel("erlaubt", aktion), qv = esc(&suche)
     );
     let mut inner = format!(
-        "<p class=\"mute\">{} Anfragen heute, davon {} geblockt ({:.1} %)</p>",
-        c.total, c.blocked, pct
+        "<p class=\"mute logcount\">{} heute · {} geblockt ({} %)</p>",
+        crate::views::num(c.total),
+        crate::views::num(c.blocked),
+        format!("{pct:.1}").replace('.', ",")
     );
     if rows.is_empty() {
         inner.push_str(&format!(
@@ -990,7 +991,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             esc(&crate::views::doh_address(app, &app.live.slugs().current, "gerätename"))
         ));
     } else {
-        inner.push_str("<table><tr><th>Zeit</th><th>Domain</th><th class=\"hide-s\">Gerät</th><th>Aktion</th><th class=\"hide-s\">Grund</th><th></th></tr>");
+        inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
         for e in rows {
             let d = esc(&e.qname);
             let href = esc(&entry_href(e));
@@ -999,12 +1000,31 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             } else {
                 ("Blocken", "deny")
             };
+            // Erlaubt = neutral, ohne Text (außer bei einer Regel). Geblockt = markiert, mit Grund.
+            let status = if e.blocked {
+                let why = reason_text(e);
+                format!(
+                    "<span class=\"blk\">GEBLOCKT</span>{}",
+                    if why == "–" {
+                        String::new()
+                    } else {
+                        format!(" <span class=\"why\">{why}</span>")
+                    }
+                )
+            } else if e.reason == "regel-allow" {
+                "<span class=\"why\">Regel: erlauben</span>".to_string()
+            } else {
+                String::new()
+            };
             inner.push_str(&format!(
-                "<tr><td>{}</td><td><a href=\"{href}\">{d}</a><br><span class=\"mute\">{}</span></td><td class=\"hide-s\">{}</td><td>{}</td><td class=\"hide-s\">{}</td><td><form method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn small\">{label}</button></form></td></tr>",
-                time_string(e.ts), esc(&e.qtype), esc(e.device.as_deref().unwrap_or("–")), tag(e.blocked), reason_text(e)
+                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
+                if e.blocked { " blocked" } else { "" },
+                time_string(e.ts),
+                esc(&e.qtype),
+                esc(e.device.as_deref().unwrap_or("–")),
             ));
         }
-        inner.push_str("</table>");
+        inner.push_str("</ul>");
     }
     if q.get("frag").map(String::as_str) == Some("1") {
         return resp(StatusCode::OK, "text/html; charset=utf-8", inner);
