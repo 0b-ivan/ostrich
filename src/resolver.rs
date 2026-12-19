@@ -308,6 +308,43 @@ impl Resolver {
         }
     }
 
+    /// Beliebte Namen vorab auflösen (A, AAAA, HTTPS), gedrosselt: höchstens 4 Anfragen gleichzeitig und
+    /// eine neue alle 25 ms. Geblocktes wird übersprungen, Frisches auch. Es wird nichts geloggt oder gezählt.
+    pub async fn preheat(self: &Arc<Self>, names: Vec<String>) -> usize {
+        let limit = Arc::new(tokio::sync::Semaphore::new(4));
+        let mut started = 0;
+        for name in names {
+            if matches!(
+                self.filter.load().check(&name),
+                Verdict::Denied | Verdict::Listed
+            ) {
+                continue;
+            }
+            for qtype in [1u16, 28, 65] {
+                let key = Key {
+                    name: name.clone(),
+                    qtype,
+                    qclass: 1,
+                    dnssec: false,
+                };
+                if !self.cache.needs_warm(&key, std::time::Instant::now()) {
+                    continue;
+                }
+                let Ok(permit) = limit.clone().acquire_owned().await else {
+                    return started;
+                };
+                let me = self.clone();
+                started += 1;
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    me.refresh(key, false).await;
+                });
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        }
+        started
+    }
+
     /// Eintrag im Hintergrund erneuern. Höchstens `prefetch_max` gleichzeitig; ist kein Platz frei,
     /// wird die Markierung gelöscht und der nächste Treffer versucht es erneut.
     fn spawn_refresh(self: &Arc<Self>, key: Key, count_prefetch: bool) {

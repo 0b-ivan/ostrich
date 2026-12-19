@@ -1,9 +1,11 @@
 //! Gemeinsamer Antwort-Cache mit fester Obergrenze. Der Filter läuft davor: Geblocktes erreicht den Cache nie.
 //! Serve-Stale (RFC 8767): abgelaufene Antworten werden noch eine Weile ausgeliefert (TTL 30 s) und im
 //! Hintergrund erneuert. Prefetch: oft gefragte Einträge werden im letzten Zehntel ihrer Lebenszeit erneuert.
+use base64::{engine::general_purpose::STANDARD, Engine};
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::RecordType;
 use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -35,6 +37,20 @@ struct Entry {
     last_used: Instant,
     /// Solange gesetzt und in der Zukunft läuft schon eine Erneuerung.
     refresh_until: Option<Instant>,
+}
+
+/// Ein Eintrag auf der Platte. Die Zeit ist Unix-Zeit, damit sie einen Neustart überlebt.
+#[derive(Serialize, Deserialize)]
+pub struct Saved {
+    pub name: String,
+    pub qtype: u16,
+    pub qclass: u16,
+    pub dnssec: bool,
+    /// Antwort (Wire-Format), base64.
+    pub wire: String,
+    /// Zeitpunkt des Speicherns (Unix-Sekunden).
+    pub at: u64,
+    pub ttl: u32,
 }
 
 /// Ergebnis einer Suche.
@@ -72,6 +88,77 @@ impl Cache {
     pub fn with_stale(mut self, stale: Duration) -> Self {
         self.stale = stale;
         self
+    }
+
+    /// Alle noch nutzbaren Einträge (frisch oder im Stale-Fenster) zum Sichern.
+    pub fn export(&self, now: Instant, now_unix: u64) -> Vec<Saved> {
+        let g = self.map.lock().unwrap();
+        g.iter()
+            .filter_map(|(k, e)| {
+                let age = now.saturating_duration_since(e.stored);
+                if age >= Duration::from_secs(e.ttl as u64) + self.stale {
+                    return None;
+                }
+                Some(Saved {
+                    name: k.name.clone(),
+                    qtype: k.qtype,
+                    qclass: k.qclass,
+                    dnssec: k.dnssec,
+                    wire: STANDARD.encode(&e.wire),
+                    at: now_unix.saturating_sub(age.as_secs()),
+                    ttl: e.ttl,
+                })
+            })
+            .collect()
+    }
+
+    /// Gesicherte Einträge laden. Abgelaufene dienen nur noch als Stale. Gibt die Zahl der geladenen zurück.
+    pub fn import(&self, items: Vec<Saved>, now: Instant, now_unix: u64) -> usize {
+        let mut g = self.map.lock().unwrap();
+        let mut n = 0;
+        for s in items {
+            if g.len() >= self.cap {
+                break;
+            }
+            let age = Duration::from_secs(now_unix.saturating_sub(s.at));
+            if age >= Duration::from_secs(s.ttl as u64) + self.stale {
+                continue;
+            }
+            let (Some(stored), Ok(wire)) = (now.checked_sub(age), STANDARD.decode(&s.wire)) else {
+                continue;
+            };
+            if Message::from_bytes(&wire).is_err() {
+                continue;
+            }
+            g.insert(
+                Key {
+                    name: s.name,
+                    qtype: s.qtype,
+                    qclass: s.qclass,
+                    dnssec: s.dnssec,
+                },
+                Entry {
+                    wire,
+                    stored,
+                    ttl: s.ttl,
+                    hits: 1,
+                    last_used: stored,
+                    refresh_until: None,
+                },
+            );
+            n += 1;
+        }
+        n
+    }
+
+    /// Fehlt der Eintrag, ist er abgelaufen oder zur Hälfte verbraucht? Dann lohnt sich Vorwärmen.
+    pub fn needs_warm(&self, key: &Key, now: Instant) -> bool {
+        match self.map.lock().unwrap().get(key) {
+            None => true,
+            Some(e) => {
+                now.saturating_duration_since(e.stored) * 2 >= Duration::from_secs(e.ttl as u64)
+            }
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -424,5 +511,37 @@ mod tests {
         c.put(k(4), &answer(3000, ResponseCode::NoError), t0 + secs(52));
         assert!(!c.contains(&k(2)));
         assert_eq!(c.len(), 3);
+    }
+
+    #[test]
+    fn sichern_und_laden_mit_stale() {
+        let a = Cache::new(10).with_stale(Duration::from_secs(3600));
+        let t0 = Instant::now();
+        a.put(key(), &answer(300, ResponseCode::NoError), t0);
+        let saved = a.export(t0, 1_000);
+        assert_eq!(saved.len(), 1);
+        // Neustart 100 s später: noch frisch, TTL entsprechend kleiner.
+        let b = Cache::new(10).with_stale(Duration::from_secs(3600));
+        let t1 = Instant::now() + Duration::from_secs(1000);
+        let json = serde_json::to_string(&saved).unwrap();
+        let again: Vec<Saved> = serde_json::from_str(&json).unwrap();
+        assert_eq!(b.import(again, t1, 1_100), 1);
+        assert!(matches!(b.get(&key(), 1, t1), Lookup::Fresh { .. }));
+        // Neustart 1000 s später: abgelaufen, aber Stale.
+        let c2 = Cache::new(10).with_stale(Duration::from_secs(3600));
+        let saved = a.export(t0, 1_000);
+        assert_eq!(c2.import(saved, t1, 2_000), 1);
+        assert!(matches!(c2.get(&key(), 1, t1), Lookup::Stale { .. }));
+        // Zu alt: nicht geladen.
+        let d = Cache::new(10).with_stale(Duration::from_secs(3600));
+        let saved = a.export(t0, 1_000);
+        assert_eq!(d.import(saved, t1, 1_000 + 300 + 3600 + 1), 0);
+        assert!(a.needs_warm(
+            &Key {
+                name: "x.example".into(),
+                ..key()
+            },
+            t0
+        ));
     }
 }

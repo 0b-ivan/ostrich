@@ -12,7 +12,7 @@ use ostrich::{
     upstream,
 };
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[tokio::main]
 async fn main() {
@@ -209,6 +209,41 @@ async fn run() -> Result<(), String> {
         upstream: upstream::Upstream::new(client.clone(), cfg.upstream.clone()),
     });
 
+    // Cache: beim Start von der Platte laden, alle 10 Minuten und beim Beenden sichern.
+    let cache_file = cfg.data_dir.join("cache.json");
+    if cfg.cache_size > 0 {
+        if let Some(items) = std::fs::read_to_string(&cache_file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+        {
+            let n = resolver.cache.import(items, Instant::now(), now_secs());
+            eprintln!("cache: {n} Einträge von der Platte geladen");
+        }
+        let (res, file) = (resolver.clone(), cache_file.clone());
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(600)).await;
+                save_cache(&res, &file);
+            }
+        });
+    }
+    // Vorwärmen: meistgefragte Domains der letzten 7 Tage aus der eigenen Statistik.
+    if cfg.preheat_top > 0 && cfg.cache_size > 0 {
+        let (res, stats, top) = (resolver.clone(), stats.clone(), cfg.preheat_top);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let names: Vec<String> =
+                ostrich::stats::top(&stats.summary(now_secs(), 7).top_allowed, top)
+                    .into_iter()
+                    .map(|(n, _)| n)
+                    .filter(|n| n.contains('.'))
+                    .collect();
+            let total = names.len();
+            let started = res.preheat(names).await;
+            eprintln!("cache: {started} Anfragen für {total} beliebte Domains vorab gestellt");
+        });
+    }
+
     // TLS: eigene Dateien oder ACME (Zertifikat unter data/tls/).
     let (cert, key) = if !cfg.acme_domain.is_empty() {
         ostrich::acme::ensure(&cfg, &client).await?;
@@ -328,8 +363,23 @@ async fn run() -> Result<(), String> {
     }
     let _ = log.flush();
     let _ = stats.save();
+    if cfg.cache_size > 0 {
+        save_cache(&resolver, &cache_file);
+    }
     for t in tasks {
         t.abort();
     }
     Ok(())
+}
+
+/// Cache atomar sichern (tmp + rename).
+fn save_cache(res: &Resolver, file: &std::path::Path) {
+    let items = res.cache.export(Instant::now(), now_secs());
+    let Ok(json) = serde_json::to_string(&items) else {
+        return;
+    };
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, json).is_ok() {
+        let _ = std::fs::rename(&tmp, file);
+    }
 }
