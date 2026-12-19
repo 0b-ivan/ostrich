@@ -71,16 +71,27 @@ fn first_ip(wire: &[u8]) -> Option<IpAddr> {
 }
 
 impl Resolver {
-    fn geo_record(&self, now: u64, answer: &[u8], name: &str) {
+    fn geo_record(&self, now: u64, answer: &[u8], name: &str, device: Option<&str>) {
         if self.geo.enabled() {
-            if let Some(cc) = first_ip(answer).and_then(|ip| self.geo.lookup(ip)) {
-                self.geo.record(now, cc, name);
+            if let Some(loc) = first_ip(answer).and_then(|ip| self.geo.lookup(ip)) {
+                self.geo.record(now, loc, device, name);
             }
         }
     }
 
     /// Wire-Bytes rein, Wire-Bytes raus. `Err` = Anfrage unbrauchbar (-> HTTP 400/502).
     pub async fn handle(&self, wire: &[u8], device: Option<&str>) -> Result<Vec<u8>, String> {
+        self.handle_from(wire, device, None).await
+    }
+
+    /// Wie `handle`, mit der Adresse des Clients. Sie wird nie gespeichert, nur für den Standort des Geräts
+    /// nachgeschlagen, und nur wenn das Log an ist.
+    pub async fn handle_from(
+        &self,
+        wire: &[u8],
+        device: Option<&str>,
+        client: Option<IpAddr>,
+    ) -> Result<Vec<u8>, String> {
         let msg = Message::from_bytes(wire).map_err(|e| format!("bad query: {e}"))?;
         if msg.message_type() != MessageType::Query || msg.op_code() != OpCode::Query {
             return Err("not a query".into());
@@ -93,6 +104,9 @@ impl Resolver {
             .to_ascii()
             .trim_end_matches('.')
             .to_ascii_lowercase();
+        if self.geo.enabled() && self.log.mode() != crate::querylog::LogMode::Aus {
+            self.geo.note_client(now_secs(), device, client);
+        }
         let verdict = self.filter.load().check(&name);
         let blocked = matches!(verdict, Verdict::Denied | Verdict::Listed);
         let now = now_secs();
@@ -120,13 +134,13 @@ impl Resolver {
         };
         if let Some(hit) = self.cache.get(&key, msg.id(), std::time::Instant::now()) {
             self.stats.record(now, device, &name, false, true);
-            self.geo_record(now, &hit, &name);
+            self.geo_record(now, &hit, &name, device);
             return Ok(hit);
         }
         match self.upstream.query(wire.to_vec()).await {
             Ok(out) => {
                 self.stats.record(now, device, &name, false, false);
-                self.geo_record(now, &out, &name);
+                self.geo_record(now, &out, &name, device);
                 self.cache.put(key, &out, std::time::Instant::now());
                 Ok(out)
             }

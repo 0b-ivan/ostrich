@@ -93,7 +93,48 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     page("stats", "Statistik", &body, true, mode)
 }
 
+/// Kleine Zähler-Kacheln wie in der Statistik.
+fn counters(items: &[(String, &str)]) -> String {
+    let mut s = String::from("<div class=\"counters\">");
+    for (n, l) in items {
+        s.push_str(&format!(
+            "<div class=\"counter\"><div class=\"big\">{}</div><div class=\"meta\">{l}</div></div>",
+            esc(n)
+        ));
+    }
+    s.push_str("</div>");
+    s
+}
+
+fn ago(secs: u64) -> String {
+    match secs {
+        0..=59 => "gerade eben".into(),
+        60..=3599 => format!("vor {} Min", secs / 60),
+        3600..=86399 => format!("vor {} Std", secs / 3600),
+        _ => format!("vor {} Tagen", secs / 86400),
+    }
+}
+
+fn top_by<T: std::hash::Hash + Eq + Clone + Ord>(
+    it: impl Iterator<Item = T>,
+    n: usize,
+) -> Vec<(T, u64)> {
+    let mut m: HashMap<T, u64> = HashMap::new();
+    for k in it {
+        *m.entry(k).or_insert(0) += 1;
+    }
+    let mut v: Vec<_> = m.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.truncate(n);
+    v
+}
+
+fn named<T: ToString>(v: Vec<(T, u64)>) -> Vec<(String, u64)> {
+    v.into_iter().map(|(k, n)| (k.to_string(), n)).collect()
+}
+
 pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+    use crate::worldmap::{render, Client, Scene, Target, View};
     let hours: u64 = if q.get("h").map(String::as_str) == Some("1") {
         1
     } else {
@@ -101,31 +142,134 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     };
     let live = q.get("live").map(String::as_str) == Some("1");
     let now = now_secs();
+    let num_q = |k: &str| {
+        q.get(k)
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+    };
+    let bw = num_q("bw").unwrap_or(980.0).clamp(280.0, 2400.0);
+    let mut view = match (num_q("w"), num_q("cx"), num_q("cy")) {
+        (Some(w), Some(lon), Some(lat)) => View::centered(lon, lat, w),
+        _ => View::world(),
+    };
+    let sel_dev = q.get("dev").filter(|d| !d.is_empty()).map(String::as_str);
+    let sel_tgt = q.get("ort").filter(|d| !d.is_empty()).map(String::as_str);
+
     let mut body = String::from("<div class=\"row\"><h1>Karte</h1></div>");
-    if !app.geo.enabled() {
-        body.push_str("<p class=\"notice\">Die Karte ist aus. Es ist keine Standort-Datenbank geladen. <a href=\"/settings\">Einstellungen öffnen</a></p>");
-        return page("map", "Karte", &body, true, mode);
-    }
-    body.push_str("<p class=\"mute\">Wo die Server stehen, die deine Geräte erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.</p>");
+    body.push_str("<p class=\"mute\">Von deinen Geräten über den Ostrich-Server zu den Servern, die sie erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.</p>");
     if !app.geo.loaded() {
         body.push_str("<p class=\"notice\">Die Standort-Datenbank wird geladen. Das dauert beim ersten Mal etwas. Lade die Seite gleich neu.</p>");
     }
-    let link = |h: u64, l: bool, text: &str| {
+
+    // Daten
+    let ev = app.geo.events_since(now, hours * 3600);
+    let mut tmap: HashMap<String, Target> = HashMap::new();
+    for e in &ev {
+        let t = tmap.entry(e.target.key()).or_insert_with(|| Target {
+            key: e.target.key(),
+            label: e.target.label(),
+            lat: e.target.lat,
+            lon: e.target.lon,
+            n: 0,
+            age: u64::MAX,
+        });
+        t.n += 1;
+        t.age = t.age.min(now.saturating_sub(e.t));
+    }
+    let mut targets: Vec<Target> = tmap.into_values().collect();
+    targets.sort_by(|a, b| b.n.cmp(&a.n).then(a.key.cmp(&b.key)));
+    let mut clients: Vec<Client> = vec![];
+    if app.log.mode() != crate::querylog::LogMode::Aus {
+        let mut raw = app.geo.clients();
+        raw.sort_by(|a, b| a.0.cmp(&b.0));
+        for (dev, loc, t) in raw {
+            if t + hours * 3600 < now {
+                continue;
+            }
+            let age = now.saturating_sub(t);
+            match clients
+                .iter_mut()
+                .find(|c| c.city == loc.city && c.lat == loc.lat && c.lon == loc.lon)
+            {
+                Some(c) => {
+                    c.names.push(dev);
+                    c.age = c.age.min(age);
+                }
+                None => clients.push(Client {
+                    names: vec![dev],
+                    city: loc.city.clone(),
+                    lat: loc.lat,
+                    lon: loc.lon,
+                    coarse: loc.city.is_empty(),
+                    age,
+                }),
+            }
+        }
+    }
+    let server = app.geo.server();
+
+    // Ausgewählte Geräte oder Orte: Ausschnitt bei Bedarf passend setzen ist Sache des Nutzers (Zoom-Links).
+    let sel = match (sel_dev, sel_tgt) {
+        (Some(d), _) => format!("&amp;dev={}", crate::worldmap::urlenc(d)),
+        (_, Some(o)) => format!("&amp;ort={}", crate::worldmap::urlenc(o)),
+        _ => String::new(),
+    };
+    let lv = if live { "&amp;live=1" } else { "" };
+    let mk = |v: View, with_sel: bool| {
+        let view_q = if v == View::world() {
+            String::new()
+        } else {
+            let (lon, lat) = v.center();
+            format!("&amp;w={:.0}&amp;cx={lon:.2}&amp;cy={lat:.2}", v.w)
+        };
+        format!(
+            "/map?h={hours}{lv}{view_q}&amp;bw={bw:.0}{}",
+            if with_sel { sel.as_str() } else { "" }
+        )
+    };
+    let base = mk(view, false);
+
+    // Fragment für das kleine JavaScript: nur das SVG.
+    let scene = Scene {
+        view,
+        bw,
+        server: server.as_ref().map(|s| (s.name.as_str(), s.lat, s.lon)),
+        targets: &targets,
+        clients: &clients,
+        sel_dev,
+        sel_target: sel_tgt,
+        link: &base,
+    };
+    if q.get("frag").map(String::as_str) == Some("1") {
+        return crate::admin::resp(
+            hyper::StatusCode::OK,
+            "text/html; charset=utf-8",
+            render(&scene),
+        );
+    }
+
+    let tlink = |h: u64, l: bool, text: &str| {
         let cur = if h == hours && l == live {
             " aria-current=\"page\""
         } else {
             ""
         };
+        let view_q = if view == View::world() {
+            String::new()
+        } else {
+            let (lon, lat) = view.center();
+            format!("&amp;w={:.0}&amp;cx={lon:.2}&amp;cy={lat:.2}", view.w)
+        };
         format!(
-            "<a href=\"/map?h={h}{}\"{cur}>{text}</a>",
+            "<a href=\"/map?h={h}{}{view_q}&amp;bw={bw:.0}{sel}\"{cur}>{text}</a>",
             if l { "&amp;live=1" } else { "" }
         )
     };
     body.push_str(&format!(
         "<p class=\"meta\">Zeitraum: {} · {} · {}</p>",
-        link(1, false, "1 Std"),
-        link(24, false, "24 Std"),
-        link(
+        tlink(1, false, "1 Std"),
+        tlink(24, false, "24 Std"),
+        tlink(
             hours,
             !live,
             if live {
@@ -136,45 +280,178 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         )
         .replace(" aria-current=\"page\"", "")
     ));
-    let counts = app.geo.counts(now, hours * 3600);
-    let max = counts.iter().map(|c| c.1).max().unwrap_or(1).max(1);
-    let mut svg = format!(
-        "<svg viewBox=\"0 0 {} {}\" role=\"img\" aria-label=\"Weltkarte mit Standorten der Zielserver\" class=\"map\"><path d=\"{}\" fill=\"#3a3a3a\"/>",
-        crate::worldmap::COLS,
-        crate::worldmap::ROWS,
-        crate::worldmap::land_path()
+    // Zoom ohne JavaScript: Links
+    let (slon, slat) = server
+        .as_ref()
+        .map(|s| (s.lon, s.lat))
+        .unwrap_or((10.0, 50.0));
+    let mut zb = format!(
+        "<a class=\"btn sm\" href=\"{}\">[ + ]</a><a class=\"btn sm\" href=\"{}\">[ − ]</a><a class=\"btn sm\" href=\"{}\">[ Welt ]</a><a class=\"btn sm\" href=\"{}\">[ Europa ]</a><a class=\"btn sm\" href=\"{}\">[ Server ]</a>",
+        mk(view.zoomed(1.6), true),
+        mk(view.zoomed(1.0 / 1.6), true),
+        mk(View::world(), true),
+        mk(View::centered(12.0, 50.0, 420.0), true),
+        mk(View::centered(slon, slat, 150.0), true),
     );
-    for (cc, n) in counts.iter().rev() {
-        if let Some((name, lat, lon)) = crate::countries::lookup(cc) {
-            let (x, y) = crate::worldmap::position(lat, lon);
-            let s = 1.2 + 2.6 * (*n as f32 / max as f32).sqrt();
-            svg.push_str(&format!(
-                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"#141414\"/><rect x=\"{:.2}\" y=\"{:.2}\" width=\"{s:.2}\" height=\"{s:.2}\" fill=\"#fff\"><title>{}: {}</title></rect>",
-                x - s / 2.0 - 0.25,
-                y - s / 2.0 - 0.25,
-                s + 0.5,
-                s + 0.5,
-                x - s / 2.0,
-                y - s / 2.0,
-                esc(name),
-                num(*n)
+    if view != View::world() {
+        for (t, dx, dy) in [
+            ("◄", -0.4, 0.0),
+            ("▲", 0.0, -0.4),
+            ("▼", 0.0, 0.4),
+            ("►", 0.4, 0.0),
+        ] {
+            zb.push_str(&format!(
+                "<a class=\"btn sm\" href=\"{}\" aria-label=\"verschieben\">[ {t} ]</a>",
+                mk(view.panned(dx, dy), true)
             ));
         }
     }
-    svg.push_str("</svg>");
-    body.push_str(&svg);
-    let located: u64 = counts.iter().map(|c| c.1).sum();
-    let blocked = app.stats.summary(now, 1).blocked;
+    view = view.clamp();
+    body.push_str(&format!("<p class=\"zoombar\">{zb}</p>"));
+    body.push_str(&format!(
+        "<div class=\"mapbox\" id=\"mapc\" data-live=\"{}\">{}</div>",
+        u8::from(live),
+        render(&scene)
+    ));
+    body.push_str("<p class=\"meta legend\">● Ostrich-Server (Standort aus der IP deines Hostnamens) &nbsp;■ Gerät &nbsp;Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>");
+    if server.is_none() && app.geo.loaded() {
+        body.push_str("<p class=\"notice\">Der Server-Standort ist unbekannt. Setze <code>public_host</code> oder <code>server_lat</code> und <code>server_lon</code> in der Konfiguration.</p>");
+    }
+
+    // Panels
+    if let Some(dev) = sel_dev {
+        let log_ev: Vec<_> = app
+            .log
+            .recent(usize::MAX)
+            .into_iter()
+            .filter(|e| e.device.as_deref() == Some(dev))
+            .collect();
+        let blocked = log_ev.iter().filter(|e| e.blocked).count() as u64;
+        let allowed = log_ev.len() as u64 - blocked;
+        let last = log_ev
+            .first()
+            .map(|e| ago(now.saturating_sub(e.ts)))
+            .unwrap_or_else(|| "–".into());
+        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{}</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div>", esc(dev), mk(view, false)));
+        if let Some(c) = clients.iter().find(|c| c.names.iter().any(|n| n == dev)) {
+            if c.names.len() > 1 {
+                body.push_str("<p class=\"zoombar\">");
+                for n in &c.names {
+                    body.push_str(&format!(
+                        "<a class=\"btn sm\" href=\"{}&amp;dev={}\">[ {} ]</a>",
+                        mk(view, false),
+                        crate::worldmap::urlenc(n),
+                        esc(n)
+                    ));
+                }
+                body.push_str("</p>");
+            }
+        }
+        body.push_str(&counters(&[
+            (num(log_ev.len() as u64), "Anfragen im Log"),
+            (num(blocked), "Geblockt"),
+            (pct(blocked, log_ev.len() as u64), "Block-Rate"),
+            (last, "Zuletzt aktiv"),
+        ]));
+        body.push_str(&rank(
+            "Meist geblockte Domains",
+            &named(top_by(
+                log_ev.iter().filter(|e| e.blocked).map(|e| e.qname.clone()),
+                5,
+            )),
+            blocked,
+        ));
+        body.push_str(&rank(
+            "Meist erlaubte Domains",
+            &named(top_by(
+                log_ev
+                    .iter()
+                    .filter(|e| !e.blocked)
+                    .map(|e| e.qname.clone()),
+                5,
+            )),
+            allowed,
+        ));
+        let mine: Vec<_> = ev
+            .iter()
+            .filter(|e| e.device.as_deref() == Some(dev))
+            .collect();
+        body.push_str(&rank(
+            "Ziele nach Ort",
+            &named(top_by(mine.iter().map(|e| e.target.label()), 5)),
+            mine.len() as u64,
+        ));
+        if let Some(c) = clients.iter().find(|c| c.names.iter().any(|n| n == dev)) {
+            body.push_str(&format!(
+                "<p class=\"meta\">Standort: {}{}, aus der Client-IP.</p>",
+                if c.city.is_empty() {
+                    "nur Land bekannt".to_string()
+                } else {
+                    esc(&c.city)
+                },
+                if c.coarse { " (grob)" } else { "" }
+            ));
+        } else {
+            body.push_str("<p class=\"meta\">Kein Standort: lokale Adresse, Log aus oder noch nicht gesehen.</p>");
+        }
+        body.push_str(&format!(
+            "<p><a class=\"btn\" href=\"/log?geraet={}\">[ Im Log zeigen ]</a></p></div>",
+            crate::worldmap::urlenc(dev)
+        ));
+    } else if let Some(key) = sel_tgt {
+        let mine: Vec<_> = ev.iter().filter(|e| e.target.key() == key).collect();
+        let label = mine
+            .first()
+            .map(|e| e.target.label())
+            .unwrap_or_else(|| key.split('|').next().unwrap_or("").to_string());
+        let cc = key.rsplit('|').next().unwrap_or("");
+        let country = crate::countries::lookup(cc).map(|c| c.0).unwrap_or(cc);
+        let domains: std::collections::HashSet<_> = mine.iter().map(|e| e.domain.clone()).collect();
+        let devs: std::collections::HashSet<_> =
+            mine.iter().filter_map(|e| e.device.clone()).collect();
+        let last = mine
+            .last()
+            .map(|e| ago(now.saturating_sub(e.t)))
+            .unwrap_or_else(|| "–".into());
+        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{} ({})</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div>", esc(&label), esc(country), mk(view, false)));
+        body.push_str(&counters(&[
+            (num(mine.len() as u64), "Anfragen"),
+            (num(domains.len() as u64), "Domains"),
+            (num(devs.len() as u64), "Geräte"),
+            (last, "Zuletzt"),
+        ]));
+        body.push_str(&rank(
+            "Hier aufgelöste Domains",
+            &named(top_by(mine.iter().map(|e| e.domain.to_string()), 10)),
+            mine.len() as u64,
+        ));
+        body.push_str(&rank(
+            "Angefragt von",
+            &named(top_by(
+                mine.iter()
+                    .map(|e| e.device.as_deref().unwrap_or("(ohne Namen)").to_string()),
+                5,
+            )),
+            mine.len() as u64,
+        ));
+        body.push_str("<p class=\"meta\">Der Ort kommt aus der IP des Zielservers. Bei CDNs ist das der nächste Knoten, nicht der Firmensitz.</p></div>");
+    }
+
+    // Länder
+    let located = ev.len() as u64;
+    let blocked_today = app.stats.summary(now, 1).blocked;
     body.push_str(&format!(
         "<p class=\"mute\">{} Anfragen mit Standort. Heute {} geblockt, ohne Standort. Seit dem Start gezählt.</p><h2>Länder</h2>",
         num(located),
-        num(blocked)
+        num(blocked_today)
     ));
-    if counts.is_empty() {
+    let by_cc = top_by(ev.iter().map(|e| e.target.cc_str().to_string()), 15);
+    if by_cc.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Anfragen mit Standort.</p>");
     } else {
+        let max = by_cc.first().map(|c| c.1).unwrap_or(1).max(1);
         body.push_str("<table><tr><th>Platz</th><th>Land</th><th>Anfragen</th><th class=\"hide-s\"></th></tr>");
-        for (i, (cc, n)) in counts.iter().take(15).enumerate() {
+        for (i, (cc, n)) in by_cc.iter().enumerate() {
             let name = crate::countries::lookup(cc)
                 .map(|c| c.0)
                 .unwrap_or(cc.as_str());
@@ -187,24 +464,20 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         }
         body.push_str("</table>");
     }
-    let recent = app.geo.recent(8);
-    if !recent.is_empty() {
-        body.push_str("<h2>Zuletzt</h2><table>");
-        for (t, cc, domain) in recent {
-            let name = crate::countries::lookup(&cc)
-                .map(|c| c.0)
-                .unwrap_or(cc.as_str())
-                .to_string();
+    if live {
+        body.push_str("<h2>Zuletzt</h2><table><tr><th>Zeit</th><th>Domain</th><th>Ort</th></tr>");
+        for e in app.geo.recent(8) {
             body.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
-                time_string(t),
-                esc(&domain),
-                esc(&name)
+                time_string(e.t),
+                esc(&e.domain),
+                esc(&e.target.label())
             ));
         }
         body.push_str("</table>");
     }
-    body.push_str("<p class=\"mute\">Standortdaten: <a href=\"https://db-ip.com\">IP Geolocation by DB-IP</a> (CC BY 4.0).</p>");
+    body.push_str("<p class=\"mute\">Standortdaten: <a href=\"https://db-ip.com\">IP Geolocation by DB-IP</a> (CC BY 4.0). Karte: Natural Earth (Public Domain).</p>");
+    body.push_str("<script src=\"/static/map.js\" defer></script>");
     let head = if live {
         "<meta http-equiv=\"refresh\" content=\"5\">"
     } else {
@@ -257,23 +530,26 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         b.push_str(&format!("<p class=\"notice\">{msg}</p>"));
     }
     let blk = app.live.block_response();
-    b.push_str(&format!(
-        "<h2>Antwort bei geblockter Domain</h2><form method=\"post\" action=\"/settings/block\" class=\"fields\">{}<button class=\"btn\">[ Speichern ]</button></form><p class=\"mute\">Empfohlen: „Gibt es nicht“. Apps geben dann am schnellsten auf.</p>",
+    let mut f = String::from("<form method=\"post\" action=\"/settings/save\" class=\"saveform\">");
+    f.push_str(&format!(
+        "<h2>Antwort bei geblockter Domain</h2><div class=\"fields\">{}</div><p class=\"mute\">Empfohlen: „Gibt es nicht“. Apps geben dann am schnellsten auf.</p>",
         radios("value", blk.as_str(), &[("nxdomain", "Gibt es nicht (NXDOMAIN)"), ("null", "Leere Adresse (0.0.0.0)"), ("refused", "Verweigert")])
     ));
-    b.push_str(&format!(
-        "<h2>Log</h2><form method=\"post\" action=\"/settings/log\" class=\"fields\"><div>{}</div><div>{}</div><button class=\"btn\">[ Speichern ]</button></form>",
+    f.push_str(&format!(
+        "<h2>Log</h2><div class=\"fields cols\"><fieldset><legend>Umfang</legend>{}</fieldset><fieldset><legend>Aufbewahrung</legend>{}</fieldset></div>",
         radios("mode", app.log.mode().as_str(), &[("alles", "Alles"), ("geblockt", "Nur Geblocktes"), ("aus", "Aus")]),
         radios("days", &app.live.retention_days().to_string(), &[("1", "1 Tag"), ("7", "7 Tage"), ("30", "30 Tage")])
     ));
     if crate::geo::AVAILABLE {
-        b.push_str(&format!(
-            "<h2>Karte</h2><form method=\"post\" action=\"/settings/map\" class=\"fields\">{}<button class=\"btn\">[ Speichern ]</button></form><p class=\"mute\">An: Ostrich schlägt zu jeder erlaubten Antwort das Land des Servers nach. Die Länder-Datenbank (DB-IP Lite) belegt einige zehn MB Speicher. Aus: keine Datenbank im Speicher.</p>",
-            radios("value", if app.geo.enabled() { "an" } else { "aus" }, &[("an", "An"), ("aus", "Aus")])
+        f.push_str(&format!(
+            "<h2>Karte</h2><div class=\"fields\">{}</div><p class=\"mute\">An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.</p>",
+            radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", "An"), ("aus", "Aus")])
         ));
     } else {
-        b.push_str("<h2>Karte</h2><p class=\"mute\">Dieser Build enthält das Karten-Modul nicht (kleiner Build für den Pi Zero).</p>");
+        f.push_str("<h2>Karte</h2><p class=\"mute\">Dieser Build enthält das Karten-Modul nicht (kleiner Build für den Pi Zero).</p>");
     }
+    f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
+    b.push_str(&f);
     b.push_str(&format!(
         "<h2>Upstream</h2><p class=\"mute\">{}</p>",
         esc(&app.cfg.upstream)
@@ -281,7 +557,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
 
     let slug = app.live.slugs().current.clone();
     b.push_str(&format!(
-        "<h2>Zugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}/&lt;gerät&gt;</code></td></tr>",
+        "<h2 class=\"danger\">Zugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}/&lt;gerät&gt;</code></td></tr>",
         esc(&doh_address(app, &slug))
     ));
     if !app.cfg.dot_listen.is_empty() && !app.cfg.dot_domain.is_empty() {
@@ -300,7 +576,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     b.push_str("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>");
 
     if mode == Mode::Local {
-        b.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
+        b.push_str("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
     } else {
         b.push_str("<p class=\"mute\">Die Anmeldung läuft über Cloudflare Access. Ein Passwort gibt es hier nicht.</p>");
     }

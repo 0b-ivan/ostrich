@@ -16,6 +16,7 @@ pub mod geo;
 pub mod ident;
 pub mod lists;
 pub mod live;
+pub mod mapdata;
 pub mod net;
 pub mod querylog;
 pub mod resolver;

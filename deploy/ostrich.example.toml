@@ -34,7 +34,10 @@ admin_user = "admin"
 
 # Weltkarte (Standort der Zielserver, braucht ein Build mit Feature "map"); auch in den Einstellungen schaltbar
 # map_enabled = true
-# public_host = "dns.example.com"   # für die angezeigte DoH-Adresse
+# public_host = "dns.example.com"   # für die angezeigte DoH-Adresse und den Server-Standort auf der Karte
+# server_lat = 50.47                # Standort von Hand setzen (überschreibt public_host)
+# server_lon = 12.37
+# server_name = "Falkenstein"
 
 # Query-Log
 log_mode = "alles"          # aus | geblockt | alles

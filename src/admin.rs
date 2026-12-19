@@ -25,6 +25,7 @@ pub(crate) type Resp = Response<Full<Bytes>>;
 const CSS: &[u8] = include_bytes!("../assets/ostrich.css");
 const F400: &[u8] = include_bytes!("../assets/plex-mono-400.woff2");
 const F600: &[u8] = include_bytes!("../assets/plex-mono-600.woff2");
+const MAPJS: &[u8] = include_bytes!("../assets/map.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -130,7 +131,7 @@ fn safe_back(s: &str) -> &str {
 
 fn nav_items() -> Vec<(&'static str, &'static str)> {
     let mut v = vec![("log", "Log")];
-    if crate::geo::AVAILABLE {
+    if crate::geo::map_visible() {
         v.push(("map", "Karte"));
     }
     v.extend([
@@ -274,6 +275,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             "ostrich.css" => ("text/css", CSS),
             "plex-mono-400.woff2" => ("font/woff2", F400),
             "plex-mono-600.woff2" => ("font/woff2", F600),
+            "map.js" => ("application/javascript", MAPJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
@@ -335,21 +337,10 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         (Method::GET, "/devices") => devices_page(&app, mode),
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
-        (Method::GET, "/map") if crate::geo::AVAILABLE => {
-            crate::views::map_page(&app, &query, mode)
-        }
-        (Method::POST, "/settings/block") => {
-            let Some(b) = crate::live::BlockResponse::parse(f("value")) else {
-                return redirect("/settings?m=eingabe", None);
-            };
-            if app.store.update(|s| s.block_response = Some(b)).is_err() {
-                return redirect("/settings?m=fehler", None);
-            }
-            app.live.set_block(b);
-            redirect("/settings?m=gespeichert", None)
-        }
-        (Method::POST, "/settings/log") => {
-            let (Some(m), Ok(days)) = (
+        (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query, mode),
+        (Method::POST, "/settings/save") => {
+            let (Some(blk), Some(m), Ok(days)) = (
+                crate::live::BlockResponse::parse(f("value")),
                 crate::querylog::LogMode::parse(f("mode")),
                 f("days").parse::<u64>(),
             ) else {
@@ -358,33 +349,42 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             if !matches!(days, 1 | 7 | 30) {
                 return redirect("/settings?m=eingabe", None);
             }
+            let map = match f("map") {
+                "an" => Some(true),
+                "aus" => Some(false),
+                _ => None,
+            };
             if app
                 .store
                 .update(|s| {
+                    s.block_response = Some(blk);
                     s.log_mode = Some(m);
                     s.log_retention_days = Some(days);
+                    if crate::geo::AVAILABLE {
+                        if let Some(on) = map {
+                            s.map_enabled = Some(on);
+                        }
+                    }
                 })
                 .is_err()
             {
                 return redirect("/settings?m=fehler", None);
             }
+            app.live.set_block(blk);
             app.log.set_mode(m);
             app.live.set_retention_days(days);
             app.log.prune(now_secs(), days);
-            redirect("/settings?m=gespeichert", None)
-        }
-        (Method::POST, "/settings/map") if crate::geo::AVAILABLE => {
-            let on = f("value") == "an";
-            if app.store.update(|s| s.map_enabled = Some(on)).is_err() {
-                return redirect("/settings?m=fehler", None);
-            }
-            app.geo.set_enabled(on);
-            if on {
-                tokio::spawn(crate::geo::load_in_background(
-                    app.geo.clone(),
-                    app.cfg.clone(),
-                    app.client.clone(),
-                ));
+            #[cfg(feature = "map")]
+            if let Some(on) = map {
+                let was = app.geo.enabled();
+                app.geo.set_enabled(on);
+                if on && !was {
+                    tokio::spawn(crate::geo::load_in_background(
+                        app.geo.clone(),
+                        app.cfg.clone(),
+                        app.client.clone(),
+                    ));
+                }
             }
             redirect("/settings?m=gespeichert", None)
         }

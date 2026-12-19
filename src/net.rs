@@ -27,6 +27,15 @@ pub async fn handle(
     req: Request<Incoming>,
     res: Arc<Resolver>,
 ) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
+    handle_from(req, res, None).await
+}
+
+/// Mit der Adresse des Clients (für den Standort des Geräts auf der Karte; wird nie gespeichert).
+pub async fn handle_from(
+    req: Request<Incoming>,
+    res: Arc<Resolver>,
+    peer: Option<std::net::IpAddr>,
+) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
     let path = req.uri().path().to_string();
     if path == "/healthz" {
         return Ok(reply(StatusCode::OK, "text/plain", "ok\n"));
@@ -85,27 +94,32 @@ pub async fn handle(
             ))
         }
     };
-    Ok(match res.handle(&wire, device.as_deref()).await {
-        Ok(out) => reply(StatusCode::OK, "application/dns-message", out),
-        Err(e) if e.starts_with("bad query") || e.starts_with("no ") || e.starts_with("not a") => {
-            reply(StatusCode::BAD_REQUEST, "text/plain", "bad query\n")
-        }
-        Err(e) => {
-            eprintln!("fehler: {e}");
-            reply(StatusCode::BAD_GATEWAY, "text/plain", "upstream error\n")
-        }
-    })
+    Ok(
+        match res.handle_from(&wire, device.as_deref(), peer).await {
+            Ok(out) => reply(StatusCode::OK, "application/dns-message", out),
+            Err(e)
+                if e.starts_with("bad query") || e.starts_with("no ") || e.starts_with("not a") =>
+            {
+                reply(StatusCode::BAD_REQUEST, "text/plain", "bad query\n")
+            }
+            Err(e) => {
+                eprintln!("fehler: {e}");
+                reply(StatusCode::BAD_GATEWAY, "text/plain", "upstream error\n")
+            }
+        },
+    )
 }
 
 pub async fn serve(listener: TcpListener, tls: Option<Arc<TlsSet>>, res: Arc<Resolver>) {
     loop {
-        let Ok((tcp, _peer)) = listener.accept().await else {
+        let Ok((tcp, peer)) = listener.accept().await else {
             continue;
         };
         let res = res.clone();
         let tls = tls.clone();
         tokio::spawn(async move {
-            let svc = hyper::service::service_fn(move |r| handle(r, res.clone()));
+            let ip = Some(peer.ip());
+            let svc = hyper::service::service_fn(move |r| handle_from(r, res.clone(), ip));
             let builder = Builder::new(TokioExecutor::new());
             match tls {
                 Some(set) => {
@@ -133,8 +147,12 @@ pub(crate) fn servfail(query: &[u8]) -> Vec<u8> {
     r
 }
 
-pub(crate) async fn framed_conn<S>(mut s: S, res: Arc<Resolver>, device: Option<String>)
-where
+pub(crate) async fn framed_conn<S>(
+    mut s: S,
+    res: Arc<Resolver>,
+    device: Option<String>,
+    peer: Option<std::net::IpAddr>,
+) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -156,7 +174,7 @@ where
         {
             return;
         }
-        let out = match res.handle(&buf, device.as_deref()).await {
+        let out = match res.handle_from(&buf, device.as_deref(), peer).await {
             Ok(o) => o,
             Err(e)
                 if e.starts_with("bad query") || e.starts_with("no ") || e.starts_with("not a") =>
@@ -185,7 +203,7 @@ pub async fn serve_dot(
 ) {
     let limit = Arc::new(tokio::sync::Semaphore::new(256));
     loop {
-        let Ok((tcp, _)) = listener.accept().await else {
+        let Ok((tcp, peer)) = listener.accept().await else {
             continue;
         };
         let Ok(permit) = limit.clone().try_acquire_owned() else {
@@ -210,7 +228,7 @@ pub async fn serve_dot(
             if !res.live.slug_ok(&slug, crate::querylog::now_secs()) {
                 return;
             }
-            framed_conn(stream, res, device).await;
+            framed_conn(stream, res, device, Some(peer.ip())).await;
         });
     }
 }
