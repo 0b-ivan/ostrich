@@ -136,6 +136,27 @@ fn named<T: ToString>(v: Vec<(T, u64)>) -> Vec<(String, u64)> {
     v.into_iter().map(|(k, n)| (k.to_string(), n)).collect()
 }
 
+/// Echte Anfragen für die Live-Karte: alles nach Nummer `after`. Ohne `after` nur die aktuelle Nummer (kein Rückspiel).
+/// Keine Domains, nur Gerät und Zielort.
+pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
+    let after = q.get("after").and_then(|v| v.parse::<u64>().ok());
+    let (seq, ev) = match after {
+        Some(a) => app.geo.since_seq(a, 400),
+        None => (app.geo.since_seq(u64::MAX, 0).0, vec![]),
+    };
+    let list: Vec<serde_json::Value> = ev
+        .iter()
+        .map(|e| {
+            serde_json::json!({"s": e.seq, "m": e.ms, "d": e.device.as_deref(), "k": e.target.key()})
+        })
+        .collect();
+    crate::admin::resp(
+        hyper::StatusCode::OK,
+        "application/json",
+        serde_json::json!({"seq": seq, "ev": list}).to_string(),
+    )
+}
+
 pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     use crate::worldmap::{render, Client, Scene, Target, View};
     let hours: u64 = if q.get("h").map(String::as_str) == Some("1") {
@@ -278,7 +299,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             if live {
                 "Live aus"
             } else {
-                "Live an (alle 5 s)"
+                "Live an (jede Anfrage)"
             }
         )
         .replace(" aria-current=\"page\"", "")

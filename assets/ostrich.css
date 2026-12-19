@@ -60,9 +60,8 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .map .t{cursor:pointer;fill:#c4c4c4;stroke:#141414;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .t.hot{fill:#fff}
 .map .sand{fill:none;stroke:#a0a0a0}
-.map .sw{fill:none;stroke:#fff;stroke-linecap:round;stroke-dasharray:2 98;animation:sw var(--d,3s) linear infinite;animation-delay:var(--s,0s)}
-@keyframes sw{0%{stroke-dashoffset:2;opacity:1}40%{opacity:1}52%{stroke-dashoffset:-80;opacity:0}100%{stroke-dashoffset:-80;opacity:0}}
-@media(prefers-reduced-motion:reduce){.map .sw{display:none}}
+.map .a.cl{stroke-width:2.4}
+.map .pl{fill:#fff;pointer-events:none}
 .map .t.sel{stroke:#fff;stroke-width:3}
 .map .c{cursor:pointer;fill:#141414;stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .c.sel{fill:#fff}

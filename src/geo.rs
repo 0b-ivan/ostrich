@@ -3,7 +3,7 @@
 //! Ohne DNS-Filter-Daten wie Client-IPs zu speichern: pro Gerät merken wir nur die grobe Stadt, nie die IP.
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Ist das Karten-Modul in diesem Build enthalten?
@@ -52,6 +52,10 @@ pub type LocRef = Arc<Loc>;
 /// Eine erlaubte Anfrage mit dem Ort ihres Zielservers.
 #[derive(Debug, Clone)]
 pub struct Ev {
+    /// Laufende Nummer, damit die Karte nur neue Anfragen abholt.
+    pub seq: u64,
+    /// Zeitpunkt in Millisekunden (Unix), für die Reihenfolge der Pulse.
+    pub ms: u64,
     pub t: u64,
     pub target: LocRef,
     pub device: Option<Arc<str>>,
@@ -73,6 +77,7 @@ pub struct GeoHandle {
     #[cfg(feature = "map")]
     db: arc_swap::ArcSwapOption<db::GeoDb>,
     events: Mutex<VecDeque<Ev>>,
+    seq: AtomicU64,
     /// Gerät -> (Ort der Client-IP, zuletzt gesehen).
     clients: Mutex<HashMap<String, (LocRef, u64)>>,
     server: Mutex<Option<ServerLoc>>,
@@ -126,7 +131,12 @@ impl GeoHandle {
         if g.len() == EVENT_CAP {
             g.pop_front();
         }
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(now * 1000, |d| d.as_millis() as u64);
         g.push_back(Ev {
+            seq: self.seq.fetch_add(1, Ordering::Relaxed) + 1,
+            ms,
             t: now,
             target,
             device: device.map(Arc::from),
@@ -178,6 +188,20 @@ impl GeoHandle {
             .filter(|e| e.t + window_secs >= now)
             .cloned()
             .collect()
+    }
+
+    /// Aktuelle laufende Nummer und alle Anfragen danach (höchstens `cap`, die neuesten), älteste zuerst.
+    pub fn since_seq(&self, after: u64, cap: usize) -> (u64, Vec<Ev>) {
+        let g = self.events.lock().unwrap();
+        let mut out: Vec<Ev> = g
+            .iter()
+            .rev()
+            .take_while(|e| e.seq > after)
+            .take(cap)
+            .cloned()
+            .collect();
+        out.reverse();
+        (self.seq.load(Ordering::Relaxed), out)
     }
 
     /// Die letzten `n` Anfragen mit Ort, neueste zuerst.
@@ -526,4 +550,35 @@ pub async fn load_in_background(
     _: crate::config::Config,
     _: crate::upstream::HttpsClient,
 ) {
+}
+
+#[cfg(test)]
+mod seq_tests {
+    use super::*;
+
+    #[test]
+    fn events_come_with_sequence_numbers() {
+        let g = GeoHandle::new(true);
+        let loc: LocRef = Arc::new(Loc {
+            cc: *b"DE",
+            city: "Frankfurt".into(),
+            lat: 50.1,
+            lon: 8.7,
+        });
+        assert_eq!(g.since_seq(0, 10).0, 0);
+        for i in 0..5 {
+            g.record(100 + i, loc.clone(), Some("iphone"), "a.example");
+        }
+        let (seq, all) = g.since_seq(0, 10);
+        assert_eq!(seq, 5);
+        assert_eq!(
+            all.iter().map(|e| e.seq).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 5]
+        );
+        let (_, new) = g.since_seq(3, 10);
+        assert_eq!(new.iter().map(|e| e.seq).collect::<Vec<_>>(), [4, 5]);
+        // Deckel: die neuesten, älteste zuerst
+        let (_, cap) = g.since_seq(0, 2);
+        assert_eq!(cap.iter().map(|e| e.seq).collect::<Vec<_>>(), [4, 5]);
+    }
 }

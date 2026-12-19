@@ -381,6 +381,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
+        (Method::GET, "/map/events") if app.geo.enabled() => crate::views::map_events(&app, &query),
         (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query, mode),
         (Method::POST, "/settings/save") => {
             let (Some(blk), Some(m), Ok(days)) = (

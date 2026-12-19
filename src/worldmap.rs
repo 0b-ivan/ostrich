@@ -318,8 +318,9 @@ pub fn render(sc: &Scene) -> String {
             let act = c.age <= ACTIVE_SECS;
             let _ = write!(
                 arcs,
-                "<path d=\"{}\" class=\"a cl {}\"{}/>",
+                "<path d=\"{}\" data-d=\"{}\" class=\"a cl {}\"{}/>",
                 arc((c.lat, c.lon), (sla, slo), 20),
+                esc(&c.names.join("|")),
                 if act { "hot" } else { "old" },
                 if act {
                     String::new()
@@ -378,28 +379,16 @@ pub fn render(sc: &Scene) -> String {
     let mut order: Vec<&Target> = sc.targets.iter().collect();
     order.sort_by_key(|t| std::cmp::Reverse(t.n));
     let mx = order.first().map(|t| t.n).unwrap_or(1).max(1) as f32;
-    let mut swallows = 0usize;
     for t in &order {
         let p = px(t.lon, t.lat);
         pts.push(p);
         let act = t.age <= ACTIVE_SECS;
         if let Some((_, sla, slo, _)) = server {
-            // Schluck: kurzer Abschnitt wandert vom Ziel zum Server (nur aktive Ziele, höchstens 40)
-            if act && swallows < 40 {
-                let _ = write!(
-                    arcs,
-                    "<path d=\"{}\" pathLength=\"100\" class=\"sw\" stroke-width=\"{:.2}\" style=\"--d:{:.1}s;--s:-{:.1}s\"/>",
-                    arc((t.lat, t.lon), (sla, slo), 40),
-                    3.0 / k,
-                    2.4 + (swallows % 5) as f32 * 0.4,
-                    swallows as f32 * 0.7
-                );
-                swallows += 1;
-            }
             let _ = write!(
                 arcs,
-                "<path d=\"{}\" class=\"a {}\"{}/>",
+                "<path d=\"{}\" data-t=\"{}\" class=\"a {}\"{}/>",
                 arc((sla, slo), (t.lat, t.lon), 40),
+                esc(&t.key),
                 if act { "hot" } else { "old" },
                 if act {
                     String::new()
@@ -556,7 +545,11 @@ mod tests {
         assert!(s.contains("OSTRICH · FALKENSTEIN"));
         assert!(s.contains("class=\"a cl old\""));
         assert!(s.contains("class=\"a hot\""));
-        assert!(s.contains("class=\"sw\"") && s.contains("class=\"sand\""));
+        assert!(
+            s.contains("data-t=\"Ashburn|US\"")
+                && s.contains("data-d=\"mac&lt;book\"")
+                && s.contains("class=\"sand\"")
+        );
         assert!(s.contains("mac&lt;book"));
         assert!(!s.contains("mac<book"));
         assert!(s.contains("class=\"rough\""));
