@@ -21,6 +21,8 @@ pub struct Day {
     pub blocked: u64,
     pub cache_hits: u64,
     pub upstream_errors: u64,
+    /// Fehler bei Hintergrund-Erneuerungen (Prefetch, Vorwärmen): keine Anfrage ist daran gescheitert.
+    pub refresh_errors: u64,
     pub stale_served: u64,
     pub prefetches: u64,
     pub top_blocked: HashMap<String, u64>,
@@ -171,6 +173,15 @@ impl Stats {
         hour_mut(d, now).errors += 1;
     }
 
+    pub fn record_refresh_error(&self, now: u64) {
+        self.days
+            .lock()
+            .unwrap()
+            .entry(date_string(now))
+            .or_default()
+            .refresh_errors += 1;
+    }
+
     /// Antwortzeit einer beantworteten Anfrage: `cache` = aus dem Cache, sonst vom Upstream.
     pub fn record_time(&self, now: u64, cache: bool, micros: u64) {
         let mut g = self.days.lock().unwrap();
@@ -256,6 +267,7 @@ impl Stats {
                 out.blocked += d.blocked;
                 out.cache_hits += d.cache_hits;
                 out.upstream_errors += d.upstream_errors;
+                out.refresh_errors += d.refresh_errors;
                 out.stale_served += d.stale_served;
                 out.prefetches += d.prefetches;
                 merge(&mut out.top_blocked, &d.top_blocked);

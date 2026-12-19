@@ -12,6 +12,7 @@ pub mod charts;
 pub mod cloudflare;
 pub mod config;
 pub mod countries;
+pub mod ctl;
 pub mod dns53;
 pub mod filter;
 pub mod geo;

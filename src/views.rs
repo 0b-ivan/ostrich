@@ -92,7 +92,8 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         (ms_text(quantile_us(&hc, 0.5)), "Median Cache"),
         (ms_text(quantile_us(&hu, 0.5)), "Median Upstream"),
         (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
-        (num(d.upstream_errors), "Upstream-Fehler"),
+        (num(d.upstream_errors), "Upstream-Fehler (Anfragen)"),
+        (num(d.refresh_errors), "Fehler im Hintergrund"),
         (num(d.stale_served), "Veraltet geliefert"),
         (num(d.prefetches), "Vorab erneuert"),
     ] {

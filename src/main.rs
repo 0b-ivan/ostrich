@@ -16,6 +16,15 @@ use std::time::{Duration, Instant};
 
 #[tokio::main]
 async fn main() {
+    // `ostrich ctl …`: Kommandozeile für die REST-API (kein Server).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("ctl") {
+        if let Err(e) = ostrich::ctl::run(args[1..].to_vec()).await {
+            eprintln!("fehler: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(e) = run().await {
         eprintln!("fehler: {e}");
         std::process::exit(1);

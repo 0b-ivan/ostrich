@@ -90,7 +90,7 @@ pub async fn handle(
             ok(json!({
                 "today": {
                     "queries": d.total, "blocked": d.blocked, "cache_hits": d.cache_hits,
-                    "upstream_errors": d.upstream_errors, "stale_served": d.stale_served,
+                    "upstream_errors": d.upstream_errors, "refresh_errors": d.refresh_errors, "stale_served": d.stale_served,
                 },
                 "log_mode": app.log.mode().as_str(),
             }))
@@ -215,7 +215,7 @@ pub async fn handle(
             };
             ok(json!({
                 "days": days, "queries": d.total, "blocked": d.blocked, "cache_hits": d.cache_hits,
-                "upstream_errors": d.upstream_errors,
+                "upstream_errors": d.upstream_errors, "refresh_errors": d.refresh_errors,
                 "top_blocked": top(&d.top_blocked), "top_allowed": top(&d.top_allowed),
             }))
         }

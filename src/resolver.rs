@@ -394,7 +394,7 @@ impl Resolver {
                     }
                 }
             }
-            Err(_) => self.stats.record_upstream_error(now),
+            Err(_) => self.stats.record_refresh_error(now),
         }
     }
 }

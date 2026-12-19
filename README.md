@@ -43,6 +43,9 @@ Kopf in den Sand, Werbung weg. Selbst gehosteter DNS-Filter (DoH).
 - **Monitoring:** `/healthz` (DoH-Port) liefert 503, wenn kein Upstream erreichbar ist. `/metrics` (Admin-Port, Prometheus) nur mit `metrics_token` und `Authorization: Bearer`.
 - **REST-API:** `/api/v1/` auf dem Admin-Port, nur mit `api_token` (mindestens 32 Zeichen) als Bearer. `GET status|rules|lists|log?limit=|stats?days=`, `POST rules` (`{"kind":"allow|deny","pattern":"x.com"}`), `DELETE rules?pattern=`, `POST lists` (`{"name","url"}`), `DELETE lists?url=`, `POST lists/toggle` (`{"url"}`), `POST lists/reload`. Ohne gültiges Token antwortet der Pfad mit 404.
 
+- **CLI:** `ostrich ctl <befehl>` spricht die REST-API an (`status`, `stats [tage]`, `log [n]`, `rules`, `allow|deny <domain>`, `unrule <domain>`, `lists`, `list-add <name> <url>`, `list-del <url>`, `list-toggle <url>`, `list-reload`, `--json` für die rohe Antwort). Umgebung: `OSTRICH_TOKEN` (= `api_token`), `OSTRICH_URL` (Standard `http://127.0.0.1:8080`). Im Container: `docker compose exec ostrich ostrich ctl rules` mit gesetztem Token.
+- **Fehlerzähler:** „Upstream-Fehler“ zählt nur Anfragen, die wirklich scheiterten. Fehler beim Vorwärmen und Prefetch stehen getrennt als „Fehler im Hintergrund“.
+
 ## Starten
 
 ```sh
