@@ -51,6 +51,8 @@ pub fn build_filter(st: &State, list: Arc<DomainSet>) -> Filter {
             }
         }
     }
+    f.allow.finish();
+    f.deny.finish();
     f
 }
 
@@ -64,8 +66,9 @@ impl App {
     /// Listen neu laden (Download), dann Filter atomar tauschen.
     pub async fn reload_lists(&self) {
         let st = self.store.snapshot();
-        let (set, report) =
-            crate::lists::load_set(&self.cfg.data_dir, &self.client, &st.lists).await;
+        let mut all = st.lists.clone();
+        all.extend(crate::catalog::as_lists(&st.categories));
+        let (set, report) = crate::lists::load_set(&self.cfg.data_dir, &self.client, &all).await;
         *self.list_status.lock().unwrap() = report
             .into_iter()
             .map(|(name, entries, error)| ListStatus {

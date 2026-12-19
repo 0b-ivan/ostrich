@@ -38,6 +38,8 @@ pub struct DeviceKey {
 #[serde(default)]
 pub struct State {
     pub devices: Vec<DeviceKey>,
+    /// Eingeschaltete Kategorien (Kennungen aus `catalog`).
+    pub categories: Vec<String>,
     /// Der alte gemeinsame Schlüssel ist abgeschaltet.
     pub legacy_off: bool,
     pub admin_hash: Option<String>,

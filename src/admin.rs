@@ -801,6 +801,21 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             app.reload_lists().await;
             redirect("/lists", None)
         }
+        (Method::POST, "/lists/category") => {
+            let id = f("id").to_string();
+            if crate::catalog::find(&id).is_none() {
+                return redirect("/lists", None);
+            }
+            let _ = app.store.update(|s| {
+                if s.categories.contains(&id) {
+                    s.categories.retain(|c| *c != id);
+                } else {
+                    s.categories.push(id.clone());
+                }
+            });
+            app.reload_lists().await;
+            redirect("/lists", None)
+        }
         (Method::POST, "/lists/reload") => {
             app.reload_lists().await;
             redirect("/lists", None)
@@ -1186,6 +1201,38 @@ fn rules_page(app: &App, fehler: Option<&str>, mode: Mode) -> Resp {
     page("rules", "Regeln", &body, true, mode)
 }
 
+/// Kategorien als Schalter: Name, Beschreibung, Zustand und Anzahl der Einträge.
+fn categories_html(st: &crate::state::State, status: &[crate::app::ListStatus]) -> String {
+    let mut o = String::from("<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p><ul class=\"cats\">");
+    for c in &crate::catalog::CATEGORIES {
+        let on = st.categories.iter().any(|e| e == c.id);
+        let s = status
+            .iter()
+            .find(|s| s.name == crate::catalog::list_name(c));
+        let info = match (on, s) {
+            (false, _) => String::new(),
+            (true, Some(s)) => match &s.error {
+                Some(e) => format!("<span class=\"cstat err\">Fehler: {}</span>", esc(e)),
+                None => format!(
+                    "<span class=\"cstat\">{} Einträge</span>",
+                    crate::views::num(s.entries as u64)
+                ),
+            },
+            (true, None) => "<span class=\"cstat\">wird geladen</span>".to_string(),
+        };
+        o.push_str(&format!(
+            "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span></div>{info}<form method=\"post\" action=\"/lists/category\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
+            if on { " on" } else { "" },
+            esc(c.name),
+            esc(c.desc),
+            c.id,
+            if on { "[ AN ]" } else { "[ AUS ]" }
+        ));
+    }
+    o.push_str("</ul>");
+    o
+}
+
 fn lists_page(app: &App, mode: Mode) -> Resp {
     let st = app.store.snapshot();
     let status = app.list_status.lock().unwrap().clone();
@@ -1194,7 +1241,8 @@ fn lists_page(app: &App, mode: Mode) -> Resp {
         "<div class=\"row\"><h1>Listen</h1><span class=\"meta\">{total} Domains aktiv</span></div><p class=\"mute\">Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle {} Std.</p>",
         app.cfg.list_update_hours
     );
-    body.push_str("<form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    body.push_str(&categories_html(&st, &status));
+    body.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if st.lists.is_empty() {
         body.push_str(
             "<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>",
