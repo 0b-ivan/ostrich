@@ -47,6 +47,14 @@ pub struct Config {
     pub access_aud: String,
     /// Antwort-Cache: maximale Einträge (0 = aus).
     pub cache_size: usize,
+    /// Serve-Stale: abgelaufene Antworten so viele Stunden nach Ablauf noch ausliefern (0 = aus).
+    pub serve_stale_hours: u64,
+    /// Prefetch: höchstens so viele Erneuerungen im Hintergrund gleichzeitig (0 = aus).
+    pub prefetch_max: usize,
+    /// Antworten mit privaten Adressen für öffentliche Namen verwerfen (DNS-Rebinding).
+    pub rebinding_protection: bool,
+    /// Zonen, in denen private Adressen erlaubt sind.
+    pub local_zones: Vec<String>,
     /// Weltkarte (Land der Zielserver). Nur in Builds mit dem Feature `map`.
     pub map_enabled: bool,
     /// Eigene Quelle für die Standort-Datenbank (gzip-CSV). Leer = DB-IP Lite City, aktueller Monat.
@@ -97,6 +105,10 @@ impl Default for Config {
             server_name: String::new(),
             public_host: String::new(),
             cache_size: 4096,
+            serve_stale_hours: 24,
+            prefetch_max: 4,
+            rebinding_protection: true,
+            local_zones: crate::inspect::default_zones(),
             log_mode: LogMode::Alles,
             log_retention_days: 7,
             log_ring: 2000,

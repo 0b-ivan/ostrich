@@ -21,6 +21,13 @@ lists = [
   "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
 ]
 list_update_hours = 24
+
+# Cache (Einträge) und Antwortprüfung
+cache_size = 4096
+serve_stale_hours = 24            # abgelaufene Antworten so lange noch liefern (0 = aus)
+prefetch_max = 4                  # gleichzeitige Erneuerungen im Hintergrund (0 = aus)
+rebinding_protection = true       # private Adressen für öffentliche Namen verwerfen
+# local_zones = ["local", "lan", "home.arpa", "internal", "localdomain", "fritz.box"]
 allow = []
 deny  = []
 

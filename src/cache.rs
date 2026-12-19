@@ -1,28 +1,61 @@
 //! Gemeinsamer Antwort-Cache mit fester Obergrenze. Der Filter läuft davor: Geblocktes erreicht den Cache nie.
+//! Serve-Stale (RFC 8767): abgelaufene Antworten werden noch eine Weile ausgeliefert (TTL 30 s) und im
+//! Hintergrund erneuert. Prefetch: oft gefragte Einträge werden im letzten Zehntel ihrer Lebenszeit erneuert.
 use hickory_proto::op::{Message, ResponseCode};
+use hickory_proto::rr::RecordType;
 use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const MIN_TTL: u32 = 10;
+const MIN_TTL: u32 = 20;
 const MAX_TTL: u32 = 6 * 3600;
+/// Negative und leere Antworten leben höchstens so lange.
+const NEG_TTL: u32 = 60;
+/// TTL der Antworten, die aus dem Stale-Bereich kommen (RFC 8767 empfiehlt 30 s).
+const STALE_TTL: u32 = 30;
+/// Pause zwischen zwei Erneuerungsversuchen desselben Eintrags.
+const REFRESH_GAP: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
     pub name: String,
     pub qtype: u16,
     pub qclass: u16,
+    /// DO-Bit der Anfrage: DNSSEC-Antworten sind andere Antworten.
+    pub dnssec: bool,
 }
 
 struct Entry {
     wire: Vec<u8>,
     stored: Instant,
     ttl: u32,
+    /// Anfragen in dieser Lebenszeit (die, die den Eintrag gefüllt hat, zählt mit).
+    hits: u32,
+    last_used: Instant,
+    /// Solange gesetzt und in der Zukunft läuft schon eine Erneuerung.
+    refresh_until: Option<Instant>,
+}
+
+/// Ergebnis einer Suche.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Lookup {
+    Miss,
+    /// Frische Antwort; `prefetch` = jetzt im Hintergrund erneuern.
+    Fresh {
+        wire: Vec<u8>,
+        prefetch: bool,
+    },
+    /// Abgelaufen, aber noch im Stale-Fenster; `refresh` = jetzt im Hintergrund erneuern.
+    Stale {
+        wire: Vec<u8>,
+        refresh: bool,
+    },
 }
 
 pub struct Cache {
     cap: usize,
+    stale: Duration,
     map: Mutex<HashMap<Key, Entry>>,
 }
 
@@ -30,8 +63,15 @@ impl Cache {
     pub fn new(cap: usize) -> Self {
         Self {
             cap,
+            stale: Duration::ZERO,
             map: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Wie lange abgelaufene Einträge noch ausgeliefert werden dürfen (0 = nie).
+    pub fn with_stale(mut self, stale: Duration) -> Self {
+        self.stale = stale;
+        self
     }
 
     pub fn len(&self) -> usize {
@@ -42,28 +82,78 @@ impl Cache {
         self.len() == 0
     }
 
-    /// Treffer: Antwort mit der ID der Anfrage und um die Standzeit verringerten TTLs.
-    pub fn get(&self, key: &Key, id: u16, now: Instant) -> Option<Vec<u8>> {
-        let (wire, age) = {
-            let mut g = self.map.lock().unwrap();
-            let e = g.get(key)?;
-            let age = now.saturating_duration_since(e.stored);
-            if age >= Duration::from_secs(e.ttl as u64) {
-                g.remove(key);
-                return None;
-            }
-            (e.wire.clone(), age.as_secs() as u32)
-        };
-        let mut m = Message::from_bytes(&wire).ok()?;
-        m.set_id(id);
-        age_records(m.answers_mut(), age);
-        age_records(m.name_servers_mut(), age);
-        age_records(m.additionals_mut(), age);
-        m.to_bytes().ok()
+    pub fn contains(&self, key: &Key) -> bool {
+        self.map.lock().unwrap().contains_key(key)
     }
 
-    /// Nur NOERROR und NXDOMAIN werden gespeichert; TTL = kleinste Record-TTL, begrenzt auf 10 s bis 6 Std.
+    /// Eine laufende Erneuerung ohne Ergebnis freigeben (z. B. kein Prefetch-Platz frei).
+    pub fn cancel_refresh(&self, key: &Key) {
+        if let Some(e) = self.map.lock().unwrap().get_mut(key) {
+            e.refresh_until = None;
+        }
+    }
+
+    /// Antwort mit der ID der Anfrage. Frisch: TTLs um die Standzeit verringert. Stale: alle TTLs 30 s.
+    pub fn get(&self, key: &Key, id: u16, now: Instant) -> Lookup {
+        let (wire, age, stale, flag) = {
+            let mut g = self.map.lock().unwrap();
+            let Some(e) = g.get_mut(key) else {
+                return Lookup::Miss;
+            };
+            let ttl = Duration::from_secs(e.ttl as u64);
+            let age = now.saturating_duration_since(e.stored);
+            let free = e.refresh_until.is_none_or(|t| now >= t);
+            if age < ttl {
+                let before = e.hits;
+                e.hits = e.hits.saturating_add(1);
+                e.last_used = now;
+                // Letztes Zehntel der Lebenszeit und schon mindestens zweimal gefragt.
+                let last_tenth = (ttl - age) * 10 < ttl;
+                let flag = last_tenth && before >= 2 && free;
+                if flag {
+                    e.refresh_until = Some(now + REFRESH_GAP);
+                }
+                (e.wire.clone(), age.as_secs() as u32, false, flag)
+            } else if age < ttl + self.stale {
+                e.last_used = now;
+                if free {
+                    e.refresh_until = Some(now + REFRESH_GAP);
+                }
+                (e.wire.clone(), 0, true, free)
+            } else {
+                g.remove(key);
+                return Lookup::Miss;
+            }
+        };
+        let Ok(mut m) = Message::from_bytes(&wire) else {
+            return Lookup::Miss;
+        };
+        m.set_id(id);
+        set_ttls(m.answers_mut(), age, stale);
+        set_ttls(m.name_servers_mut(), age, stale);
+        set_ttls(m.additionals_mut(), age, stale);
+        let Ok(wire) = m.to_bytes() else {
+            return Lookup::Miss;
+        };
+        if stale {
+            Lookup::Stale {
+                wire,
+                refresh: flag,
+            }
+        } else {
+            Lookup::Fresh {
+                wire,
+                prefetch: flag,
+            }
+        }
+    }
+
+    /// Nur NOERROR und NXDOMAIN werden gespeichert. TTL = kleinste Record-TTL, 20 s bis 6 Std.;
+    /// NXDOMAIN und leere Antworten höchstens 60 s.
     pub fn put(&self, key: Key, wire: &[u8], now: Instant) {
+        if self.cap == 0 {
+            return;
+        }
         let Ok(m) = Message::from_bytes(wire) else {
             return;
         };
@@ -74,28 +164,38 @@ impl Cache {
         {
             return;
         }
-        let ttl = m
+        let min = m
             .answers()
             .iter()
             .chain(m.name_servers())
-            .filter(|r| r.record_type() != hickory_proto::rr::RecordType::OPT)
+            .filter(|r| r.record_type() != RecordType::OPT)
             .map(|r| r.ttl())
             .min();
-        let Some(ttl) = ttl else { return };
-        let ttl = ttl.clamp(MIN_TTL, MAX_TTL);
+        let negative = m.response_code() == ResponseCode::NXDomain || m.answers().is_empty();
+        let ttl = if negative {
+            min.unwrap_or(NEG_TTL).clamp(MIN_TTL, NEG_TTL)
+        } else {
+            min.unwrap_or(NEG_TTL).clamp(MIN_TTL, MAX_TTL)
+        };
         let mut g = self.map.lock().unwrap();
         if g.len() >= self.cap && !g.contains_key(&key) {
+            // 1. Alles, was auch im Stale-Fenster nicht mehr nutzbar ist.
             g.retain(|_, e| {
-                now.saturating_duration_since(e.stored) < Duration::from_secs(e.ttl as u64)
+                now.saturating_duration_since(e.stored)
+                    < Duration::from_secs(e.ttl as u64) + self.stale
             });
             if g.len() >= self.cap {
-                // Ältesten Eintrag verdrängen.
-                if let Some(old) = g
+                // 2. Abgelaufene (Stale) Einträge zuerst, dann der am längsten unbenutzte.
+                let victim = g
                     .iter()
-                    .min_by_key(|(_, e)| e.stored)
-                    .map(|(k, _)| k.clone())
-                {
-                    g.remove(&old);
+                    .min_by_key(|(_, e)| {
+                        let expired = now.saturating_duration_since(e.stored)
+                            >= Duration::from_secs(e.ttl as u64);
+                        (!expired, e.last_used)
+                    })
+                    .map(|(k, _)| k.clone());
+                if let Some(v) = victim {
+                    g.remove(&v);
                 }
             }
         }
@@ -105,18 +205,24 @@ impl Cache {
                 wire: wire.to_vec(),
                 stored: now,
                 ttl,
+                hits: 1,
+                last_used: now,
+                refresh_until: None,
             },
         );
     }
 }
 
-/// TTLs um die Standzeit verringern. OPT-Pseudo-Records tragen Flags statt TTL und bleiben unberührt.
-fn age_records(rs: &mut [hickory_proto::rr::Record], age: u32) {
-    for r in rs
-        .iter_mut()
-        .filter(|r| r.record_type() != hickory_proto::rr::RecordType::OPT)
-    {
-        r.set_ttl(r.ttl().saturating_sub(age));
+/// TTLs setzen: frisch um die Standzeit verringern (mindestens 1), stale auf 30 s.
+/// OPT-Pseudo-Records tragen Flags statt TTL und bleiben unberührt.
+fn set_ttls(rs: &mut [hickory_proto::rr::Record], age: u32, stale: bool) {
+    for r in rs.iter_mut().filter(|r| r.record_type() != RecordType::OPT) {
+        let t = if stale {
+            STALE_TTL
+        } else {
+            r.ttl().saturating_sub(age).max(1)
+        };
+        r.set_ttl(t);
     }
 }
 
@@ -142,7 +248,28 @@ mod tests {
             name: "a.example.com".into(),
             qtype: 1,
             qclass: 1,
+            dnssec: false,
         }
+    }
+
+    fn fresh(l: Lookup) -> (Vec<u8>, bool) {
+        match l {
+            Lookup::Fresh { wire, prefetch } => (wire, prefetch),
+            other => panic!("erwartet Fresh, bekam {other:?}"),
+        }
+    }
+
+    fn k(i: u64) -> Key {
+        Key {
+            name: format!("n{i}.example.com"),
+            qtype: 1,
+            qclass: 1,
+            dnssec: false,
+        }
+    }
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
     }
 
     #[test]
@@ -150,12 +277,61 @@ mod tests {
         let c = Cache::new(10);
         let t0 = Instant::now();
         c.put(key(), &answer(100, ResponseCode::NoError), t0);
-        let r = c.get(&key(), 0xBEEF, t0 + Duration::from_secs(30)).unwrap();
+        let (r, _) = fresh(c.get(&key(), 0xBEEF, t0 + secs(30)));
         let m = Message::from_bytes(&r).unwrap();
         assert_eq!(m.id(), 0xBEEF);
         assert_eq!(m.answers()[0].ttl(), 70);
-        assert!(c.get(&key(), 1, t0 + Duration::from_secs(100)).is_none());
+        assert_eq!(c.get(&key(), 1, t0 + secs(100)), Lookup::Miss);
         assert!(c.is_empty());
+    }
+
+    #[test]
+    fn ttl_bounds() {
+        let c = Cache::new(10);
+        let t0 = Instant::now();
+        // zu kleine TTL wird auf 20 s angehoben
+        c.put(key(), &answer(1, ResponseCode::NoError), t0);
+        assert!(matches!(
+            c.get(&key(), 1, t0 + secs(19)),
+            Lookup::Fresh { .. }
+        ));
+        assert_eq!(c.get(&key(), 1, t0 + secs(20)), Lookup::Miss);
+        // zu große auf 6 Std.
+        c.put(key(), &answer(999_999, ResponseCode::NoError), t0);
+        assert!(matches!(
+            c.get(&key(), 1, t0 + secs(6 * 3600 - 1)),
+            Lookup::Fresh { .. }
+        ));
+        assert_eq!(c.get(&key(), 1, t0 + secs(6 * 3600)), Lookup::Miss);
+        // NXDOMAIN höchstens 60 s
+        let nx = {
+            let mut m =
+                Message::error_msg(1, hickory_proto::op::OpCode::Query, ResponseCode::NXDomain);
+            m.add_query(Query::query(
+                Name::from_str("x.example.com.").unwrap(),
+                RecordType::A,
+            ));
+            m.add_name_server(Record::from_rdata(
+                Name::from_str("example.com.").unwrap(),
+                3600,
+                RData::SOA(hickory_proto::rr::rdata::SOA::new(
+                    Name::from_str("ns.example.com.").unwrap(),
+                    Name::from_str("h.example.com.").unwrap(),
+                    1,
+                    1,
+                    1,
+                    1,
+                    3600,
+                )),
+            ));
+            m.to_bytes().unwrap()
+        };
+        c.put(k(1), &nx, t0);
+        assert!(matches!(
+            c.get(&k(1), 1, t0 + secs(59)),
+            Lookup::Fresh { .. }
+        ));
+        assert_eq!(c.get(&k(1), 1, t0 + secs(60)), Lookup::Miss);
     }
 
     #[test]
@@ -165,20 +341,88 @@ mod tests {
         c.put(key(), &answer(0, ResponseCode::ServFail), t0);
         assert!(c.is_empty());
         for i in 0..5 {
-            let k = Key {
-                name: format!("n{i}.example.com"),
-                qtype: 1,
-                qclass: 1,
-            };
-            c.put(
-                k,
-                &answer(60, ResponseCode::NoError),
-                t0 + Duration::from_secs(i),
-            );
+            c.put(k(i), &answer(60, ResponseCode::NoError), t0 + secs(i));
         }
         assert_eq!(c.len(), 2);
-        // zu kleine TTL wird auf 10 s angehoben
-        c.put(key(), &answer(1, ResponseCode::NoError), t0);
-        assert!(c.get(&key(), 1, t0 + Duration::from_secs(9)).is_some());
+    }
+
+    #[test]
+    fn stale_is_served_with_30s_and_refreshes_once() {
+        let c = Cache::new(10).with_stale(secs(24 * 3600));
+        let t0 = Instant::now();
+        c.put(key(), &answer(100, ResponseCode::NoError), t0);
+        let Lookup::Stale { wire, refresh } = c.get(&key(), 5, t0 + secs(500)) else {
+            panic!("stale erwartet")
+        };
+        assert!(refresh);
+        let m = Message::from_bytes(&wire).unwrap();
+        assert_eq!((m.id(), m.answers()[0].ttl()), (5, 30));
+        // zweite Anfrage direkt danach: kein zweiter Refresh
+        let Lookup::Stale { refresh, .. } = c.get(&key(), 5, t0 + secs(501)) else {
+            panic!()
+        };
+        assert!(!refresh);
+        // nach der Pause darf es erneut versucht werden
+        let Lookup::Stale { refresh, .. } = c.get(&key(), 5, t0 + secs(540)) else {
+            panic!()
+        };
+        assert!(refresh);
+        // Frisch ersetzt den Eintrag
+        c.put(key(), &answer(100, ResponseCode::NoError), t0 + secs(541));
+        assert!(matches!(
+            c.get(&key(), 5, t0 + secs(542)),
+            Lookup::Fresh { .. }
+        ));
+        // jenseits des Fensters weg
+        assert_eq!(
+            c.get(&key(), 5, t0 + secs(541 + 100 + 24 * 3600)),
+            Lookup::Miss
+        );
+        // ohne Stale-Fenster gibt es nichts Abgelaufenes
+        let off = Cache::new(10);
+        off.put(key(), &answer(100, ResponseCode::NoError), t0);
+        assert_eq!(off.get(&key(), 5, t0 + secs(101)), Lookup::Miss);
+    }
+
+    #[test]
+    fn prefetch_needs_last_tenth_and_two_prior_queries() {
+        let c = Cache::new(10);
+        let t0 = Instant::now();
+        c.put(key(), &answer(100, ResponseCode::NoError), t0);
+        // Letztes Zehntel, aber erst eine frühere Anfrage (die füllende) -> kein Prefetch
+        let (_, p) = fresh(c.get(&key(), 1, t0 + secs(95)));
+        assert!(!p);
+        // Mitte der Lebenszeit: kein Prefetch, zählt aber als Anfrage
+        let (_, p) = fresh(c.get(&key(), 1, t0 + secs(50)));
+        assert!(!p);
+        // jetzt: letztes Zehntel und zwei frühere Treffer
+        let (_, p) = fresh(c.get(&key(), 1, t0 + secs(92)));
+        assert!(p);
+        // nur einmal gleichzeitig
+        let (_, p) = fresh(c.get(&key(), 1, t0 + secs(93)));
+        assert!(!p);
+        c.cancel_refresh(&key());
+        let (_, p) = fresh(c.get(&key(), 1, t0 + secs(94)));
+        assert!(p);
+    }
+
+    #[test]
+    fn evicts_stale_first_then_lru() {
+        let c = Cache::new(3).with_stale(secs(1000));
+        let t0 = Instant::now();
+        c.put(k(0), &answer(30, ResponseCode::NoError), t0); // läuft bei 30 ab
+        c.put(k(1), &answer(3000, ResponseCode::NoError), t0);
+        c.put(k(2), &answer(3000, ResponseCode::NoError), t0);
+        // k(1) benutzt, k(2) länger nicht -> k(2) wäre LRU; k(0) ist aber stale und geht zuerst
+        let _ = c.get(&k(1), 1, t0 + secs(40));
+        c.put(k(3), &answer(3000, ResponseCode::NoError), t0 + secs(41));
+        assert!(!c.contains(&k(0)));
+        assert!(c.contains(&k(1)) && c.contains(&k(2)) && c.contains(&k(3)));
+        // jetzt nichts Abgelaufenes: LRU fliegt raus (k(2) ist seit t0 unbenutzt)
+        let _ = c.get(&k(1), 1, t0 + secs(50));
+        let _ = c.get(&k(3), 1, t0 + secs(51));
+        c.put(k(4), &answer(3000, ResponseCode::NoError), t0 + secs(52));
+        assert!(!c.contains(&k(2)));
+        assert_eq!(c.len(), 3);
     }
 }

@@ -1,0 +1,184 @@
+//! Antwortprüfung im Resolver: HTTPS/SVCB-Alias, TargetName und Hints, in jedem Blockmodus.
+use arc_swap::ArcSwap;
+use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
+use hickory_proto::rr::rdata::svcb::{IpHint, SvcParamKey, SvcParamValue, SVCB};
+use hickory_proto::rr::rdata::{A, HTTPS};
+use hickory_proto::rr::{Name, RData, Record, RecordType};
+use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Bytes, Incoming};
+use hyper::{Request, Response};
+use hyper_util::rt::TokioIo;
+use ostrich::filter::{DomainSet, Filter};
+use ostrich::live::{BlockResponse, Live, Slugs};
+use ostrich::querylog::{LogMode, QueryLog};
+use ostrich::resolver::Resolver;
+use ostrich::upstream;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use tokio::net::TcpListener;
+
+fn n(s: &str) -> Name {
+    Name::from_str(s).unwrap()
+}
+
+fn answer_for(q: &Message) -> Message {
+    let qq = q.queries()[0].clone();
+    let mut r = Message::new();
+    r.set_id(q.id());
+    r.set_message_type(MessageType::Response);
+    r.set_op_code(OpCode::Query);
+    r.set_response_code(ResponseCode::NoError);
+    r.add_query(qq.clone());
+    let owner = qq.name().clone();
+    let https = |prio: u16, target: &str, params| {
+        Record::from_rdata(
+            owner.clone(),
+            300,
+            RData::HTTPS(HTTPS(SVCB::new(prio, n(target), params))),
+        )
+    };
+    match (owner.to_ascii().as_str(), qq.query_type()) {
+        ("alias.org.", RecordType::HTTPS) => {
+            r.add_answer(https(0, "edge.tracker.example.", vec![]))
+        }
+        ("target.org.", RecordType::HTTPS) => r.add_answer(https(1, "x.tracker.example.", vec![])),
+        ("hint.org.", RecordType::HTTPS) => r.add_answer(https(
+            1,
+            ".",
+            vec![(
+                SvcParamKey::Ipv4Hint,
+                SvcParamValue::Ipv4Hint(IpHint(vec![A::new(10, 0, 0, 7)])),
+            )],
+        )),
+        ("fine.org.", RecordType::HTTPS) => r.add_answer(https(1, ".", vec![])),
+        (_, RecordType::A) => {
+            r.add_answer(Record::from_rdata(owner, 300, RData::A(A::new(8, 8, 8, 8))))
+        }
+        _ => {
+            r.set_id(q.id());
+            &mut r
+        }
+    };
+    r
+}
+
+async fn upstream_url(calls: Arc<AtomicUsize>) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (s, _) = l.accept().await.unwrap();
+            let calls = calls.clone();
+            tokio::spawn(async move {
+                let svc = hyper::service::service_fn(move |r: Request<Incoming>| {
+                    let calls = calls.clone();
+                    async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        let body = r.into_body().collect().await.unwrap().to_bytes();
+                        let q = Message::from_bytes(&body).unwrap();
+                        let out = answer_for(&q).to_bytes().unwrap();
+                        Ok::<_, std::convert::Infallible>(Response::new(Full::new(Bytes::from(
+                            out,
+                        ))))
+                    }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(s), svc)
+                    .await;
+            });
+        }
+    });
+    format!("http://{addr}/dns-query")
+}
+
+async fn resolver(mode: BlockResponse, calls: Arc<AtomicUsize>) -> Arc<Resolver> {
+    let mut f = Filter::default();
+    let mut l = DomainSet::new();
+    l.insert("tracker.example");
+    f.list = Arc::new(l);
+    let up = upstream_url(calls).await;
+    Arc::new(Resolver {
+        log: Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into())),
+        cache: Arc::new(ostrich::cache::Cache::new(100)),
+        policy: ostrich::inspect::Policy::default(),
+        prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
+        live: Live::new(
+            mode,
+            7,
+            Slugs {
+                current: "k".into(),
+                old: None,
+            },
+        ),
+        stats: Arc::new(ostrich::stats::Stats::open(None)),
+        geo: Arc::new(ostrich::geo::GeoHandle::new(false)),
+        filter: Arc::new(ArcSwap::from_pointee(f)),
+        upstream: upstream::Upstream::new(upstream::https_client(), up),
+    })
+}
+
+async fn ask(r: &Arc<Resolver>, name: &str, t: RecordType) -> Message {
+    let mut m = Message::new();
+    m.set_id(77);
+    m.set_recursion_desired(true);
+    m.add_query(Query::query(n(name), t));
+    Message::from_bytes(&r.handle(&m.to_bytes().unwrap(), None).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn blocked_https_answers_in_every_mode() {
+    for (mode, rcode, answers) in [
+        (BlockResponse::NxDomain, ResponseCode::NXDomain, 0),
+        (BlockResponse::Refused, ResponseCode::Refused, 0),
+        (BlockResponse::Null, ResponseCode::NoError, 0), // HTTPS bekommt NODATA
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let r = resolver(mode, calls.clone()).await;
+        for bad in ["alias.org.", "target.org.", "hint.org."] {
+            let m = ask(&r, bad, RecordType::HTTPS).await;
+            assert_eq!(
+                (m.id(), m.response_code(), m.answers().len()),
+                (77, rcode, answers),
+                "{bad} {mode:?}"
+            );
+        }
+        // Sauberes geht durch
+        let m = ask(&r, "fine.org.", RecordType::HTTPS).await;
+        assert_eq!(
+            (m.response_code(), m.answers().len()),
+            (ResponseCode::NoError, 1)
+        );
+        // Geblocktes wird nie gecacht: jede Anfrage geht erneut zum Upstream, Sauberes nicht
+        let before = calls.load(Ordering::SeqCst);
+        let _ = ask(&r, "alias.org.", RecordType::HTTPS).await;
+        let _ = ask(&r, "fine.org.", RecordType::HTTPS).await;
+        assert_eq!(calls.load(Ordering::SeqCst), before + 1);
+        // Log führt den Grund der Antwortprüfung
+        let rec = r.log.recent(50);
+        assert!(rec
+            .iter()
+            .any(|e| e.qname == "alias.org" && e.blocked && e.reason == "https-ziel"));
+        assert!(rec
+            .iter()
+            .any(|e| e.qname == "hint.org" && e.blocked && e.reason == "rebinding"));
+    }
+}
+
+#[tokio::test]
+async fn allow_beats_rebinding_and_plain_a_passes() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let r = resolver(BlockResponse::NxDomain, calls).await;
+    let m = ask(&r, "plain.org.", RecordType::A).await;
+    assert_eq!(m.answers().len(), 1);
+    // hint.org mit Allow: Antwort darf durch
+    let mut f = Filter::default();
+    let mut l = DomainSet::new();
+    l.insert("tracker.example");
+    f.list = Arc::new(l);
+    f.allow.insert("hint.org");
+    r.filter.store(Arc::new(f));
+    let m = ask(&r, "hint.org.", RecordType::HTTPS).await;
+    assert_eq!(m.answers().len(), 1);
+}
