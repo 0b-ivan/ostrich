@@ -14,19 +14,21 @@ LAN ─── DNS (53) ──────┘                                  �
 
 Der Resolver (`src/resolver.rs`) kennt kein HTTP. Er bekommt Bytes und gibt Bytes zurück.
 
-1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`, `src/tls.rs`): DoH liest den Pfad `/dns-query/<schlüssel>/<gerät>`, DoT den Hostnamen (SNI) `<gerät>--<schlüssel>.<dot_domain>`. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404, kein Hinweis, ob es den Schlüssel gibt. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
-2. **Filter** (`src/filter.rs`): Reihenfolge Allow, dann Deny, dann Blocklisten. Der Treffer-Test läuft über den Namen und alle Elternnamen (`a.b.c`, `b.c`, `c`). Eine Allow-Regel gewinnt immer. Ein Block wird sofort beantwortet (NXDOMAIN, `0.0.0.0` oder REFUSED, einstellbar). Geblocktes gelangt nie in den Cache.
-3. **Cache** (`src/cache.rs`): Schlüssel ist Name, Typ, Klasse und DO-Bit. Treffer kommen ohne Upstream zurück.
-4. **Upstream** (`src/upstream.rs`): DoH per POST über eine offene Verbindung. Mehrere Upstreams in fester Reihenfolge, ein ausgefallener wird 30 Sekunden übersprungen.
-5. **Antwortprüfung** (`src/inspect.rs`): jeder Name der CNAME-Kette, das Ziel von HTTPS/SVCB-Einträgen und deren `ipv4hint`/`ipv6hint` laufen durch den Filter. Private Adressen für öffentliche Namen werden verworfen (Rebinding). Das gilt auch für Cache-Treffer. Eine verworfene Antwort wird wie ein Block beantwortet und im Log mit Grund geführt.
-6. **Log und Statistik**: jedes Ergebnis geht in den Ringpuffer und die Statistik. Die Karte bekommt, falls an, Ziel und Gerät.
+1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`). Bei DoH steht der Schlüssel unter `/dns-query/<schlüssel>`, bei DoT im Servernamen `<schlüssel>.<dot_domain>`. Für den gemeinsamen Zugang gibt es zusätzlich `/<gerät>` am Ende des Pfads oder `<gerät>--` vor dem Schlüssel im Servernamen. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
+2. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow und Kategorieausnahmen, Deny, Blocklisten und aktive Zeitfenster. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht.
+3. **Sichere Suche** (`src/safesearch.rs`). Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig greift separat auf Cache und Upstream zu und überspringt die reguläre Antwortprüfung.
+4. **Cache** (`src/cache.rs`). Der Schlüssel besteht aus Name, Typ, Klasse und DO-Bit. Bei einem Treffer muss die Anfrage nicht auf den Upstream warten.
+5. **Upstream** (`src/upstream.rs`). Ostrich fragt die DoH-Ziele per POST in der konfigurierten Reihenfolge ab. Nach einem Fehler rückt das Ziel für 30 Sekunden ans Ende. Sobald ein Ziel antwortet, endet die Suche.
+6. **Antwortprüfung** (`src/inspect.rs`). Bei regulären Antworten aus dem Cache oder vom Upstream prüft Ostrich CNAME- und HTTPS/SVCB-Ziele sowie private Adressen einschließlich `ipv4hint` und `ipv6hint`. Bei einer Allow-Regel oder einer Kategorieausnahme für den angefragten Namen entfällt diese Prüfung. Lokale Zonen dürfen private Adressen liefern.
+7. **Log und Statistik**. Das Log folgt dem eingestellten Umfang. Die Statistik zählt unabhängig davon. Die Karte bekommt bei aktiver Standortsuche Ziel und Gerät.
 
-Der Filter liegt vor dem Cache, nicht dahinter. Dadurch ändert eine neue Regel sofort die Antwort, auch für schon gecachte Namen.
+Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 
 ## Filter und Listen
 
-- Blocklisten werden heruntergeladen und in **eine** gemeinsame Menge (`DomainSet`, Hash-Menge) geparst. Formate: Hosts, AdBlock `||domain^` (ohne Pfad- und `$`-Regeln), reine Domainliste. Das Format wird je Zeile erkannt.
-- Ein Update baut eine neue Menge und tauscht sie atomar (`arc-swap`). Im Anfragepfad gibt es keine Sperre. Regeländerungen bauen nur Allow und Deny neu, die große Listenmenge bleibt dieselbe.
+- Eigene Listen und Kategorien ohne Zeitplan teilen eine Menge (`DomainSet`, sortierte 64-Bit-Hashes). Kategorien mit Zeitplan haben je eine eigene Menge. Dienste kommen aus dem eingebauten Katalog. Zeitfenster richten sich nach Ortszeit und können über Mitternacht gehen.
+- Formate je Zeile sind Hosts, reine Domain oder AdBlock. Eine reine Domainliste darf auch einzelne Endungen enthalten. Bei `||domain^` endet der Name am Zirkumflex. Danach stehende Optionen wertet Ostrich nicht aus. Pfade und Optionen direkt nach dem Namen ohne Zirkumflex überspringt der Parser.
+- Ein Update baut die Mengen neu und tauscht den Filter atomar (`arc-swap`). Das Lesen des Filters braucht keine Sperre. Regeländerungen verwenden die vorhandenen Listenmengen weiter.
 - Schlägt ein Listen-Download fehl, bleibt der Fehler in der Listenansicht sichtbar (`error` in der API).
 
 ## Cache
@@ -53,7 +55,7 @@ Der Filter liegt vor dem Cache, nicht dahinter. Dadurch ändert eine neue Regel 
 
 ## Karte
 
-Optional (Config `map_enabled`). Zu jeder erlaubten, nicht gecachten oder gecachten Antwort schlägt Ostrich das Land und die Stadt der Ziel-IP in der Standort-Datenbank nach (DB-IP Lite City, monatlich geladen nach `data/geo/`, grob 130 MB Download, geschätzt 100 bis 200 MB RAM, nicht gemessen). Geblockte Anfragen haben keinen Standort. Die Karte selbst ist serverseitig erzeugtes SVG (Natural Earth, Public Domain). Die Live-Ansicht holt neue Anfragen per `/map/events` und zeigt keine Domains, nur Gerät und Zielort. Der Pi-Zero-Build enthält die Karte nicht.
+Die Karte ist immer eingebaut und standardmäßig ausgeschaltet. Ist sie über `map_enabled` oder die Einstellungen aktiv, schlägt Ostrich bei erlaubten Antworten das Land und die Stadt der Ziel-IP in der Standort-Datenbank nach (DB-IP Lite City, monatlich geladen nach `data/geo/`, grob 130 MB Download, geschätzt 100 bis 200 MB RAM, nicht gemessen). Geblockte Anfragen haben keinen Standort. Die Karte selbst ist serverseitig erzeugtes SVG (Natural Earth, Public Domain). Die Live-Ansicht holt neue Anfragen per `/map/events` und zeigt keine Domains, nur Gerät und Zielort.
 
 ## Dateien unter `data/`
 
@@ -64,6 +66,6 @@ Optional (Config `map_enabled`). Zu jeder erlaubten, nicht gecachten oder gecach
 | `stats.json` | Statistik, 30 Tage |
 | `cache.json` | Cache-Sicherung |
 | `log/` | Tagesdateien des Query-Logs |
-| `lists/` | heruntergeladene Blocklisten |
+| `list-*.txt` | heruntergeladene Blocklisten |
 | `geo/` | Standort-Datenbank (nur mit Karte) |
 | Zertifikate | bei ACME |

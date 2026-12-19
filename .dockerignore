@@ -1,2 +1,6 @@
 target/
 data/
+.git
+**/.env
+**/data
+**/target

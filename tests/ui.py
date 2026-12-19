@@ -1,0 +1,303 @@
+import gzip
+import os
+import secrets
+import socket
+import struct
+import subprocess
+import sys
+import time
+import traceback
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
+from ipaddress import ip_address
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+TARGET = Path(os.getenv("CARGO_TARGET_DIR", "target"))
+BINARY = Path(sys.argv[1] if len(sys.argv) > 1 else TARGET / "debug/ostrich").resolve()
+SHOTS = TARGET / "ui"
+
+
+@contextmanager
+def ostrich(folder):
+    host = socket.gethostbyname("localhost")
+    if not ip_address(host).is_loopback:
+        raise ValueError("localhost")
+    with socket.socket() as a, socket.socket() as b:
+        a.bind((host, 0))
+        b.bind((host, 0))
+        admin_addr = a.getsockname()
+        admin = f"{host}:{admin_addr[1]}"
+        doh = f"{host}:{b.getsockname()[1]}"
+    (folder / "state.toml").write_text("legacy_off = true\ncategories = []\n")
+    geo = folder / "geo"
+    geo.mkdir()
+    (geo / "dbip-city-lite.csv.gz").write_bytes(gzip.compress(f"{host},{host},DE\n".encode()))
+    (folder / "ostrich.toml").write_text(f"""
+data_dir = "."
+admin_listen = "{admin}"
+listen = "{doh}"
+upstream = "https://localhost:0/dns-query"
+list_update_hours = 0
+preheat_top = 0
+map_db_url = "https://localhost:0/dbip.csv.gz"
+server_lat = 51.0
+server_lon = 10.0
+""")
+    password = secrets.token_urlsafe()
+    with subprocess.Popen(
+        [BINARY, "ostrich.toml"],
+        cwd=folder,
+        env={"OSTRICH_ADMIN_PASSWORD": password},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ) as proc:
+        try:
+            deadline = time.monotonic() + 15
+            while proc.poll() is None and time.monotonic() < deadline:
+                try:
+                    with socket.create_connection(admin_addr, timeout=1):
+                        break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                raise RuntimeError("Start fehlgeschlagen")
+            yield "http://" + admin, doh, password
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                raise
+
+
+def query(doh, path, rcode):
+    # Sichere Suche beantwortet Typ HTTPS (65) lokal, auch bei leerem Cache.
+    wire = struct.pack("!6H", 1, 256, 1, 0, 0, 0) + b"\x03www\x06google\x03com\x00"
+    wire += struct.pack("!HH", 65, 1)
+    with closing(HTTPConnection(doh, timeout=5)) as conn:
+        conn.request("POST", path, wire, {"Content-Type": "application/dns-message"})
+        response = conn.getresponse()
+        answer = response.read()
+        assert response.status == 200 and len(answer) >= 12
+        assert answer[:2] == wire[:2] and answer[2] & 128 and answer[3] & 15 == rcode
+
+
+def category(page, name, category_id, back):
+    with page.expect_request("**/lists/category") as sent:
+        page.locator("li.cat", has_text=name).get_by_role("button").click()
+    assert sent.value.method == "POST"
+    assert sent.value.post_data_json == {"id": category_id, "back": back}
+
+
+def security(page):
+    page.get_by_role("link", name="Sicherheit").click()
+    category(page, "Malware und Phishing", "malware", "/security")
+    rebinding = page.locator('form[action="/security/rebinding"] button')
+    expect(rebinding).to_have_attribute("aria-pressed", "true")
+    rebinding.click()
+    expect(rebinding).to_have_attribute("aria-pressed", "false")
+    rebinding.click()
+    expect(rebinding).to_have_attribute("aria-pressed", "true")
+    service = page.locator("li.cat", has_text="IPFS-Gateways").get_by_role("button")
+    service.click()
+    expect(page.locator("h1")).to_have_text("Sicherheit")
+    expect(service).to_have_attribute("aria-pressed", "true")
+    screenshot(page, "sicherheit")
+
+
+def lists(page, folder):
+    page.get_by_role("link", name="Listen").click()
+    category(page, "Werbung und Tracker", "werbung", "/lists")
+
+    page.locator(".sched").get_by_label("Name").fill("Abends")
+    page.locator(".sched button").click()
+    page.get_by_text("Soziale Netzwerke", exact=True).click()
+    service = page.locator("li.cat", has_text="TikTok")
+    service.get_by_role("button").click()
+    expect(service.locator(".tgl")).to_have_attribute("aria-pressed", "true")
+    service.get_by_label("Zeitplan").select_option(label="nur Abends")
+    expect(service.locator(".cstat")).to_contain_text("gesperrt nur")
+    google = page.locator("li.cat", has_text="Google").get_by_role("button")
+    google.click()
+    expect(google).to_have_attribute("aria-pressed", "true")
+    screenshot(page, "listen")
+
+    local = folder / "testliste.txt"
+    local.write_text("werbung.test\n")
+    form = page.locator('form[action="/lists/add"]')
+    form.get_by_label("Name").fill("Testliste")
+    form.get_by_label("URL").fill(str(local))
+    form.get_by_role("button").click()
+    expect(page.get_by_role("row").filter(has_text="Testliste")).to_contain_text("OK")
+
+
+def rule(page, row, action):
+    if page.viewport_size["width"] == 390:
+        row.get_by_role("link").click()
+        page.get_by_role("button", name=f"{action}: www.google.com").click()
+    else:
+        row.get_by_role("link").focus()
+        row.get_by_role("button", name=action).click()
+    expect(page.locator("h1")).to_have_text("Log")
+
+
+def log(page, doh, path):
+    page.get_by_role("link", name="Log", exact=True).click()
+    expect(page.locator(".notice")).to_contain_text("Keine Anfragen")
+    live = page.locator("#livebtn")
+    live.click()
+    expect(live).to_have_attribute("aria-pressed", "true")
+    rows = page.locator(".loglist li:not(.head)")
+    query(doh, path, 0)
+    expect(rows).to_have_count(1, timeout=10000)
+    live.click()
+    expect(live).to_have_attribute("aria-pressed", "false")
+    rule(page, rows, "Blocken")
+    query(doh, path, 3)
+    page.reload()
+    expect(rows).to_have_count(2)
+    page.get_by_label("Aktion").select_option("geblockt")
+    expect(rows).to_have_count(1)
+    page.get_by_label("Gerät", exact=True).select_option("demo")
+    search = page.get_by_label("Suche")
+    search.fill("fehlt.test")
+    expect(rows).to_have_count(0)
+    search.fill("google")
+    expect(rows).to_contain_text("GEBLOCKT")
+    screenshot(page, "log")
+    rule(page, rows, "Erlauben")
+    query(doh, path, 0)
+    page.get_by_role("link", name="Regeln").click()
+    expect(page.get_by_role("row").filter(has_text="www.google.com")).to_contain_text("Erlauben")
+    screenshot(page, "regeln")
+
+
+def screenshot(page, name):
+    width = page.viewport_size["width"]
+    page.screenshot(
+        path=SHOTS / f"{name}-{width}.png",
+        full_page=True,
+        mask=[page.locator('.radio:has(input[value="null"]), .upcustom input, td code')],
+        mask_color="#232323",
+    )
+
+
+def reset_stats(page):
+    page.get_by_role("link", name="Statistik zurücksetzen").click()
+    word = page.get_by_label("Zur Bestätigung")
+    confirm = page.get_by_role("button", name="Endgültig löschen")
+    word.fill("nein")
+    confirm.click()
+    expect(page.locator(".notice")).to_contain_text("3 Anfragen")
+    word.fill("löschen")
+    confirm.click()
+    expect(page.locator(".notice")).to_have_text("Gelöscht.")
+    page.get_by_role("link", name="Statistik", exact=True).click()
+    page.get_by_role("link", name="7 Tage").click()
+    expect(page.locator(".kpi .v").first).to_have_text("0")
+    page.get_by_role("link", name="Log", exact=True).click()
+    expect(page.locator(".loglist li:not(.head)")).to_have_count(3)
+
+
+def check_map(page, admin):
+    def set_map(value):
+        # Ohne Upstream-Felder löst das Speichern keine externe Testanfrage aus.
+        response = page.request.post(
+            admin + "/settings/save",
+            headers={"Origin": admin},
+            form={"value": "nxdomain", "mode": "alles", "days": "7", "map": value},
+            max_redirects=0,
+        )
+        assert response.status == 303 and response.headers["location"] == "/settings?m=gespeichert"
+        page.goto(admin + "/settings")
+        expect(page.locator(f'input[name="map"][value="{value}"]')).to_be_checked()
+
+    link = page.get_by_role("link", name="Karte", exact=True)
+    expect(link).to_have_count(0)
+    set_map("an")
+    link.click()
+    expect(page.locator("h1")).to_have_text("Karte")
+    expect(page.locator("#mapc svg").first).to_be_visible()
+    expect(page.locator(".notice")).to_have_text("Noch keine Anfragen mit Standort.")
+    screenshot(page, "karte")
+    set_map("aus")
+    expect(link).to_have_count(0)
+    for path in ("/map", "/map/events"):
+        assert page.request.get(admin + path, max_redirects=0).status == 404
+
+
+def check(page, folder, admin, doh, password):
+    page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(admin + "/") else r.abort())
+    # Den Formularversand prüfen, ohne den externen Listenabruf auszulösen.
+    page.route("**/lists/category", lambda route: route.fulfill(status=204))
+    page.goto(admin + "/login")
+    screenshot(page, "login")
+    page.get_by_label("Benutzer").fill("admin")
+    page.get_by_label("Passwort").fill(password)
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Log")
+    page.get_by_role("link", name="Statistik").click()
+    expect(page.locator(".kpi .v").first).to_have_text("0")
+
+    devices = page.get_by_role("link", name="Geräte")
+    devices.click()
+    page.get_by_label("Neues Gerät").fill("demo")
+    page.get_by_role("button", name="Anlegen").click()
+    page.get_by_role("link", name="Browser").click()
+    path = urlsplit(page.locator("[data-copy]").get_attribute("data-copy")).path
+    devices.click()
+    expect(page.locator("[data-copy]")).to_have_count(0)
+    expect(page.locator(".devtab")).to_contain_text("demo")
+    screenshot(page, "geraete")
+    lists(page, folder)
+    security(page)
+    log(page, doh, path)
+
+    page.get_by_role("link", name="Statistik").click()
+    page.get_by_role("link", name="7 Tage").click()
+    expect(page.locator(".kpi .v").first).to_have_text("3")
+    expect(page.locator(".kpi .v").last).to_have_text("1")
+    expect(page.locator("svg.chart:visible")).to_have_count(3)
+    screenshot(page, "statistik")
+    page.get_by_role("link", name="Einstellungen").click()
+    page.get_by_label("Nur Geblocktes").check()
+    page.locator('[name="up_url"]').fill("ungültig")
+    page.get_by_role("button", name="Speichern").click()
+    expect(page.locator(".notice")).to_contain_text("Nichts gespeichert")
+    expect(page.get_by_label("Alles")).to_be_checked()
+    screenshot(page, "einstellungen")
+    reset_stats(page)
+    check_map(page, admin)
+    page.get_by_role("button", name="Abmelden").click()
+    expect(page.locator("h1")).to_have_text("Anmelden")
+
+
+if __name__ == "__main__":
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        for width in (1280, 390):
+            page = browser.new_page(
+                viewport={"width": width, "height": 844}, has_touch=width == 390
+            )
+            try:
+                with TemporaryDirectory(dir=TARGET) as tmp:
+                    folder = Path(tmp).resolve()
+                    with ostrich(folder) as server:
+                        check(page, folder, *server)
+            except Exception as error:
+                # Browserfehler können die Einrichtungsadresse samt Schlüssel enthalten.
+                frames = traceback.extract_tb(error.__traceback__)
+                frame = next(f for f in reversed(frames) if f.filename == __file__)
+                raise SystemExit(
+                    f"UI {width} px, {frame.name}, Zeile {frame.lineno} ({type(error).__name__})"
+                ) from None
+            finally:
+                page.close()
+            print(f"UI {width} px bestanden")
+        browser.close()

@@ -1,9 +1,11 @@
 name: Sicherheitsprüfung
 
-# Prüft Cargo.lock gegen die RustSec-Datenbank: bei Änderungen an den Abhängigkeiten und täglich.
+# Prüft Cargo.lock gegen die RustSec-Datenbank (cargo audit) sowie Paketquellen und Paketverbote (cargo deny):
+# bei Änderungen an den Abhängigkeiten und täglich.
 on:
+  workflow_dispatch:
   pull_request:
-    paths: [Cargo.toml, Cargo.lock]
+    paths: [Cargo.toml, Cargo.lock, .github/workflows/audit.yml]
   push:
     branches: [main, staging]
     paths: [Cargo.toml, Cargo.lock]
@@ -15,10 +17,13 @@ permissions:
 
 jobs:
   audit:
+    name: RustSec und Paketquellen
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-audit
+          tool: cargo-audit,cargo-deny
       - run: cargo audit --deny warnings
+      - if: "!cancelled()"
+        run: cargo deny --locked check advisories bans sources

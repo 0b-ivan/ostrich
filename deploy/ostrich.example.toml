@@ -44,7 +44,7 @@ admin_user = "admin"
 # access_team = "meinteam.cloudflareaccess.com"
 # access_aud = "<Application Audience Tag>"
 
-# Weltkarte (Standort der Zielserver, braucht ein Build mit Feature "map"); auch in den Einstellungen schaltbar
+# Weltkarte für die Standorte der Zielserver, auch in den Einstellungen schaltbar
 # map_enabled = true
 # public_port = 443                  # Port in der angezeigten DoH-Adresse. 0/leer = automatisch (Port von listen nur bei 0.0.0.0, sonst 443)
 # public_host = "dns.example.com"   # für die angezeigte DoH-Adresse und den Server-Standort auf der Karte

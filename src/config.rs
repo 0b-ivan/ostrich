@@ -71,7 +71,7 @@ pub struct Config {
     pub rebinding_protection: bool,
     /// Zonen, in denen private Adressen erlaubt sind.
     pub local_zones: Vec<String>,
-    /// Weltkarte (Land der Zielserver). Nur in Builds mit dem Feature `map`.
+    /// Weltkarte für die Standorte der Zielserver einschalten.
     pub map_enabled: bool,
     /// Eigene Quelle für die Standort-Datenbank (gzip-CSV). Leer = DB-IP Lite City, aktueller Monat.
     pub map_db_url: String,

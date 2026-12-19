@@ -1,5 +1,7 @@
-//! Ende-zu-Ende: DoH-Listener + Fake-Upstream (Klartext-HTTP) auf localhost.
+//! DoH und DoT mit einem lokalen HTTP-Upstream.
 use arc_swap::ArcSwap;
+use hickory_proto::op::{Message, ResponseCode};
+use hickory_proto::serialize::binary::BinDecodable;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response};
@@ -24,15 +26,28 @@ fn query(name: &str) -> Vec<u8> {
     v
 }
 
+async fn listener() -> TcpListener {
+    TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap()
+}
+
 async fn spawn_fake_upstream() -> String {
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let l = listener().await;
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
             let (s, _) = l.accept().await.unwrap();
             tokio::spawn(async move {
                 let svc = hyper::service::service_fn(|r: Request<Incoming>| async move {
+                    let down = r.uri().path() == "/down";
                     let body = r.into_body().collect().await.unwrap().to_bytes();
+                    if down || body == query("ausfall.test") {
+                        return Ok(Response::builder()
+                            .status(503)
+                            .body(Full::new(Bytes::new()))
+                            .unwrap());
+                    }
                     let mut out = body.to_vec();
                     out[2] |= 0x80; // QR=1, Antwort = Echo der Frage
                     Ok::<_, std::convert::Infallible>(Response::new(Full::new(Bytes::from(out))))
@@ -46,12 +61,12 @@ async fn spawn_fake_upstream() -> String {
     format!("http://{addr}/dns-query")
 }
 
-async fn start(filter: Filter) -> (String, reqwest_free::Client, Arc<QueryLog>) {
+async fn resolver(filter: Filter) -> Arc<Resolver> {
     let up = spawn_fake_upstream().await;
     let client = upstream::https_client();
     let log = Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into()));
-    let res = Arc::new(Resolver {
-        log: log.clone(),
+    Arc::new(Resolver {
+        log,
         cache: Arc::new(ostrich::cache::Cache::new(100)),
         policy: ostrich::inspect::Policy::default(),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
@@ -60,19 +75,31 @@ async fn start(filter: Filter) -> (String, reqwest_free::Client, Arc<QueryLog>) 
             ostrich::live::BlockResponse::NxDomain,
             7,
             ostrich::live::Slugs {
-                current: "k3y".into(),
+                current: ostrich::live::new_slug(),
                 old: None,
             },
         ),
         stats: Arc::new(ostrich::stats::Stats::open(None)),
         geo: Arc::new(ostrich::geo::GeoHandle::new(false)),
         filter: Arc::new(ArcSwap::from_pointee(filter)),
-        upstream: upstream::Upstream::new(client.clone(), up),
-    });
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        upstream: upstream::Upstream::new(client, up),
+    })
+}
+
+async fn start(filter: Filter) -> (String, String, reqwest_free::Client, Arc<QueryLog>) {
+    let res = resolver(filter).await;
+    let slug = res.live.slugs().current.clone();
+    let log = res.log.clone();
+    let client = upstream::https_client();
+    let l = listener().await;
     let addr = l.local_addr().unwrap();
     tokio::spawn(net::serve(l, None, res));
-    (format!("http://{addr}"), reqwest_free::Client(client), log)
+    (
+        format!("http://{addr}"),
+        slug,
+        reqwest_free::Client(client),
+        log,
+    )
 }
 
 mod reqwest_free {
@@ -114,12 +141,12 @@ async fn blocks_and_passes() {
     let mut l = ostrich::filter::DomainSet::new();
     l.insert("ads.example.com");
     f.list = Arc::new(l);
-    let (base, c, log) = start(f).await;
+    let (base, slug, c, log) = start(f).await;
 
     // geblockt -> NXDOMAIN (RCODE 3), ID bleibt
     let (s, b) = c
         .post(
-            &format!("{base}/dns-query/k3y/pixel-8"),
+            &format!("{base}/dns-query/{slug}/pixel-8"),
             query("x.ads.example.com"),
         )
         .await;
@@ -129,7 +156,7 @@ async fn blocks_and_passes() {
 
     // erlaubt -> Upstream-Antwort (Echo mit QR-Bit)
     let (s, b) = c
-        .post(&format!("{base}/dns-query/k3y"), query("example.org"))
+        .post(&format!("{base}/dns-query/{slug}"), query("example.org"))
         .await;
     assert_eq!(s, 200);
     assert_eq!(b[2] & 0x80, 0x80);
@@ -138,13 +165,13 @@ async fn blocks_and_passes() {
     // GET mit ?dns=
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     let d = URL_SAFE_NO_PAD.encode(query("ads.example.com"));
-    let (s, b) = c.get(&format!("{base}/dns-query/k3y/tv?dns={d}")).await;
+    let (s, b) = c.get(&format!("{base}/dns-query/{slug}/tv?dns={d}")).await;
     assert_eq!(s, 200);
     assert_eq!(b[3] & 0x0f, 3);
 
     // Fehlerfälle
     assert_eq!(c.get(&format!("{base}/nope")).await.0, 404);
-    assert_eq!(c.get(&format!("{base}/dns-query/k3y")).await.0, 400);
+    assert_eq!(c.get(&format!("{base}/dns-query/{slug}")).await.0, 400);
     assert_eq!(c.get(&format!("{base}/healthz")).await.0, 200);
 
     // Log: 3 Anfragen, davon 2 geblockt
@@ -154,4 +181,189 @@ async fn blocks_and_passes() {
     assert!(r
         .iter()
         .any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked));
+}
+
+fn tls() -> (Arc<ostrich::tls::TlsSet>, tokio_rustls::TlsConnector) {
+    use std::os::unix::fs::DirBuilderExt;
+
+    let pair = rcgen::KeyPair::generate().unwrap();
+    let cert = rcgen::CertificateParams::new(vec!["dns.test".into(), "*.dns.test".into()])
+        .unwrap()
+        .self_signed(&pair)
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("ostrich-net-{}", ostrich::auth::random_hex(8)));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let pem = dir.join("cert.pem");
+    let key = dir.join("key.pem");
+    std::fs::write(&pem, cert.pem()).unwrap();
+    std::fs::write(&key, pair.serialize_pem()).unwrap();
+    let server = ostrich::tls::TlsSet::load(&pem, &key);
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert.der().clone()).unwrap();
+    let server = Arc::new(server.unwrap());
+    let client =
+        rustls::ClientConfig::builder_with_provider(server.doh.load().crypto_provider().clone())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    (server, tokio_rustls::TlsConnector::from(Arc::new(client)))
+}
+
+#[tokio::test]
+async fn doh_und_dot_nutzen_denselben_geraetezugang() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use hickory_proto::rr::RData;
+    use ostrich::live::{hash_key, new_device_key};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    let mut f = Filter::default();
+    f.deny.insert("block.test");
+    f.allow.insert("frei.block.test");
+    let res = resolver(f).await;
+    let key = new_device_key();
+    res.live.set_legacy(false);
+    res.live.set_keys(vec![(hash_key(&key), "radio".into())]);
+    res.live.set_safe(ostrich::safesearch::SafeSearch {
+        google: true,
+        ..Default::default()
+    });
+    let (server, client) = tls();
+    let doh = listener().await;
+    let dot = listener().await;
+    let http_addr = doh.local_addr().unwrap();
+    let dot_addr = dot.local_addr().unwrap();
+    tokio::spawn(net::serve(doh, Some(server.clone()), res.clone()));
+    tokio::spawn(net::serve_dot(dot, server, res.clone(), "dns.test".into()));
+
+    let tcp = TcpStream::connect(http_addr).await.unwrap();
+    let tls = client
+        .connect("dns.test".try_into().unwrap(), tcp)
+        .await
+        .unwrap();
+    let (mut http, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+        .await
+        .unwrap();
+    tokio::spawn(conn);
+    let path = format!("/dns-query/{key}/anderer-name");
+    let get = |path: &str| {
+        let dns = URL_SAFE_NO_PAD.encode(query("block.test"));
+        Request::get(format!("{path}?dns={dns}"))
+            .header("host", "dns.test")
+            .body(Full::new(Bytes::new()))
+            .unwrap()
+    };
+    let unknown = format!("/dns-query/{}", new_device_key());
+    let r = http.send_request(get(&unknown)).await.unwrap();
+    assert_eq!(r.status(), 404);
+    r.into_body().collect().await.unwrap();
+    assert!(res.log.recent(1).is_empty());
+
+    let r = http.send_request(get(&path)).await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "application/dns-message");
+    let msg = Message::from_bytes(&r.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(
+        (msg.id(), msg.response_code()),
+        (0x1234, ResponseCode::NXDomain)
+    );
+
+    let post = Request::post(&path)
+        .header("host", "dns.test")
+        .header("content-type", "application/dns-message")
+        .body(Full::new(Bytes::from(query("frei.block.test"))))
+        .unwrap();
+    let r = http.send_request(post).await.unwrap();
+    assert_eq!(r.status(), 200);
+    let msg = Message::from_bytes(&r.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(msg.response_code(), ResponseCode::NoError);
+    assert_eq!(msg.queries()[0].name().to_ascii(), "frei.block.test.");
+
+    let sni = format!("tv--{key}.dns.test");
+    let tcp = TcpStream::connect(dot_addr).await.unwrap();
+    let mut dot = client.connect(sni.try_into().unwrap(), tcp).await.unwrap();
+    for name in ["block.test", "www.google.com"] {
+        let wire = query(name);
+        dot.write_u16(wire.len() as u16).await.unwrap();
+        dot.write_all(&wire).await.unwrap();
+        let reply = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let mut reply = vec![0; dot.read_u16().await.unwrap() as usize];
+            dot.read_exact(&mut reply).await.unwrap();
+            reply
+        })
+        .await
+        .expect("DoT-Antwort fehlt");
+        let msg = Message::from_bytes(&reply).unwrap();
+        assert_eq!(msg.id(), 0x1234);
+        if name == "block.test" {
+            assert_eq!(msg.response_code(), ResponseCode::NXDomain);
+        } else {
+            assert_eq!(msg.response_code(), ResponseCode::NoError);
+            let RData::CNAME(target) = msg.answers()[0].data() else {
+                panic!("CNAME fehlt")
+            };
+            assert_eq!(target.0.to_ascii(), "forcesafesearch.google.com.");
+        }
+    }
+    let log = res.log.recent(10);
+    assert_eq!(log.len(), 4);
+    assert!(log.iter().all(|e| e.device.as_deref() == Some("radio")));
+    assert_eq!(log[0].detail.proto, "DoT");
+    assert_eq!(log[2].reason, "regel-allow");
+}
+
+#[tokio::test]
+async fn healthz_meldet_ausfall_erst_nach_anfrage() {
+    let (base, slug, c, _) = start(Filter::default()).await;
+    let health = format!("{base}/healthz");
+    assert_eq!(c.get(&health).await.0, 200);
+    let (status, _) = c
+        .post(&format!("{base}/dns-query/{slug}"), query("ausfall.test"))
+        .await;
+    assert_eq!(status, 502);
+    assert_eq!(c.get(&health).await.0, 503);
+}
+
+#[tokio::test]
+async fn ausweichziel_uebernimmt_die_anfrage() {
+    let res = resolver(Filter::default()).await;
+    let url = res.upstream.status().remove(0).0;
+    res.upstream
+        .set(url.replace("/dns-query", "/down"), vec![url.clone()]);
+    let wire = res.handle(&query("frei.test"), None).await.unwrap();
+    let msg = Message::from_bytes(&wire).unwrap();
+    assert_eq!(
+        (msg.id(), msg.response_code()),
+        (0x1234, ResponseCode::NoError)
+    );
+    let state = res.upstream.status_full();
+    assert!(!state[0].ok);
+    assert!(state[1].active);
+    assert_eq!(state[1].url, url);
+}
+
+#[tokio::test]
+async fn doh_prueft_parameter_und_groesse() {
+    use base64::{engine::general_purpose::URL_SAFE, Engine};
+
+    let mut f = Filter::default();
+    f.deny.insert("block.test");
+    let (base, slug, c, log) = start(f).await;
+    let url = format!("{base}/dns-query/{slug}");
+    let dns = URL_SAFE.encode(query("block.test"));
+    let (status, reply) = c.get(&format!("{url}?x&dns={dns}&dns=invalid")).await;
+    assert_eq!(status, 200);
+    assert_eq!(reply[3] & 15, 3);
+
+    for invalid in ["dns=%", "dns=&dns=AA", "dns=AA", "name=block.test"] {
+        assert_eq!(c.get(&format!("{url}?{invalid}")).await.0, 400);
+    }
+    let large = vec![0; 4097];
+    let encoded = URL_SAFE.encode(&large);
+    assert_eq!(c.get(&format!("{url}?dns={encoded}")).await.0, 400);
+    assert_eq!(c.post(&url, large).await.0, 413);
+    assert_eq!(log.recent(10).len(), 1);
 }

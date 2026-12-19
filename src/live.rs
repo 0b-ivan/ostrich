@@ -66,7 +66,7 @@ pub enum Access {
 /// SHA-256 eines Schlüssels als Hex. Nur der Hash wird gespeichert.
 pub fn hash_key(key: &str) -> String {
     let d = ring::digest::digest(&ring::digest::SHA256, key.as_bytes());
-    d.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+    crate::auth::hex(d.as_ref())
 }
 
 /// Neuer Gerätschlüssel: 16 Zeichen Base32 (a-z, 2-7) = 80 Bit.
@@ -223,5 +223,23 @@ mod tests {
             BlockResponse::parse("nxdomain"),
             Some(BlockResponse::NxDomain)
         );
+    }
+
+    #[test]
+    fn geraet_neu_anmelden_und_entziehen() {
+        let live = Live::new(BlockResponse::NxDomain, 7, Slugs::default());
+        live.set_legacy(false);
+        let alt = new_device_key();
+        let neu = new_device_key();
+        let zugang = Some(Access::Device("radio".into()));
+        live.set_keys(vec![(hash_key(&alt), "radio".into())]);
+        assert_eq!(live.authorize(&alt, 1), zugang);
+        assert_eq!(live.authorize(&hash_key(&alt), 1), None);
+
+        live.set_keys(vec![(hash_key(&neu), "radio".into())]);
+        assert_eq!(live.authorize(&alt, 2), None);
+        assert_eq!(live.authorize(&neu, 2), zugang);
+        live.set_keys(vec![]);
+        assert_eq!(live.authorize(&neu, 3), None);
     }
 }

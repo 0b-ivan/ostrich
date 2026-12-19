@@ -15,8 +15,14 @@ pub fn random_hex(n: usize) -> String {
     hex(&b)
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(2 * bytes.len());
+    for &byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 15) as usize] as char);
+    }
+    out
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -101,6 +107,14 @@ impl Sessions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hex_ist_klein_und_zweistellig() {
+        let bytes: Vec<_> = (0..=u8::MAX).collect();
+        let text = hex(&bytes);
+        assert!(text.bytes().all(|b| !b.is_ascii_uppercase()));
+        assert_eq!(unhex(&text), Some(bytes));
+    }
+
     #[test]
     fn password_and_sessions() {
         let h = hash_password("geheim");

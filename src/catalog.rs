@@ -55,7 +55,7 @@ pub const CATEGORIES: [Category; 9] = [
     Category {
         id: "nrd7",
         name: "Neu registrierte Domains",
-        desc: "Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download, nicht für den Pi Zero.",
+        desc: "Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.",
         url: "https://raw.githubusercontent.com/hagezi/nrd/main/domains/nrd7.txt",
         allow_url: None,
         group: Group::Sicherheit,

@@ -51,6 +51,9 @@ impl DomainSet {
     }
     /// Trifft `name` selbst oder einen Elterneintrag (a.b.c -> a.b.c, b.c, c).
     pub fn matches(&self, name: &str) -> bool {
+        if self.is_empty() {
+            return false;
+        }
         let mut s = name;
         loop {
             if self.has(s) {
@@ -131,16 +134,23 @@ impl Filter {
 
     /// Wie `check`, mit der Ortszeit als Eingabe (testbar).
     pub fn check_at(&self, qname: &str, local: u64) -> Verdict {
-        let q = qname.trim_end_matches('.').to_ascii_lowercase();
-        if self.allow.matches(&q) || self.allow_lists.matches(&q) {
+        let q = qname.trim_end_matches('.');
+        let lower;
+        let q = if q.bytes().any(|b| b.is_ascii_uppercase()) {
+            lower = q.to_ascii_lowercase();
+            &lower
+        } else {
+            q
+        };
+        if self.allow.matches(q) || self.allow_lists.matches(q) {
             Verdict::Allowed
-        } else if self.deny.matches(&q) {
+        } else if self.deny.matches(q) {
             Verdict::Denied
-        } else if self.list.matches(&q)
+        } else if self.list.matches(q)
             || self
                 .timed
                 .iter()
-                .any(|t| t.active(local) && t.set.matches(&q))
+                .any(|t| t.active(local) && t.set.matches(q))
         {
             Verdict::Listed
         } else {

@@ -566,4 +566,36 @@ mod tests {
             t0
         ));
     }
+
+    #[test]
+    fn erneuerung_an_den_zeitgrenzen() {
+        let c = Cache::new(1).with_stale(secs(60));
+        let t = Instant::now();
+        c.put(key(), &answer(100, ResponseCode::NoError), t);
+        let get = |s| c.get(&key(), 1, t + secs(s));
+        assert!(!fresh(get(1)).1);
+        assert!(!fresh(get(90)).1);
+        assert!(fresh(get(91)).1);
+        assert!(matches!(get(100), Lookup::Stale { refresh: false, .. }));
+        assert!(matches!(get(121), Lookup::Stale { refresh: true, .. }));
+        assert_eq!(get(160), Lookup::Miss);
+    }
+
+    #[test]
+    fn typ_klasse_und_do_bit_trennen_eintraege() {
+        let c = Cache::new(4);
+        let t = Instant::now();
+        c.put(key(), &answer(300, ResponseCode::NoError), t);
+        for other in [
+            Key { qtype: 28, ..key() },
+            Key { qclass: 3, ..key() },
+            Key {
+                dnssec: true,
+                ..key()
+            },
+        ] {
+            assert_eq!(c.get(&other, 1, t), Lookup::Miss);
+        }
+        assert!(matches!(c.get(&key(), 1, t), Lookup::Fresh { .. }));
+    }
 }

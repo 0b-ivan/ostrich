@@ -71,6 +71,14 @@ Wichtig:
 - Sicherung: `data/state.toml` (Regeln, Listen, Passwort, Einstellungen) und `ostrich.toml`. Stats, Cache und Log sind verzichtbar.
 - Rollback: zurück auf den vorherigen Commit und neu bauen. `state.toml` ist abwärtskompatibel, neue Felder fehlen dann einfach.
 
+## Rauchtest nach einem Update
+
+`scripts/smoke.sh <DoH-URL> [Admin-Ursprung]` braucht Python 3 und die vollständige HTTPS-Adresse eines Testgeräts. Die Adresse vertraulich behandeln. Das Skript braucht keinen API- oder Metrikzugang. Es ändert keine Einstellungen. Anfragen erscheinen wie üblich in Statistik und gegebenenfalls Log.
+
+Voraussetzung ist eine bestehende Sperre für `blocked.test` mit NXDOMAIN. Der Test erwartet 200 auf `/healthz`, einen A-Eintrag für `example.com`, NXDOMAIN für `blocked.test` und 404 auf `/metrics` ohne Anmeldung. NXDOMAIN allein belegt bei einer reservierten Domain keine Filterwirkung. Der [Container-Test](entwicklung.md#testen) verwendet deshalb einen eigenen Upstream, der nur die erlaubte Anfrage beantwortet.
+
+Bei getrennten Ports den Admin-Ursprung mit Schema und Port als zweites Argument angeben. Sonst prüft das Skript `/metrics` am DoH-Ursprung. Ein reiner DoH-Listener liefert dort unabhängig vom Admin-Zugang 404.
+
 ## Fehlersuche
 
 | Beobachtung | Mögliche Ursache |
