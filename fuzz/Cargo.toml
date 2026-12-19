@@ -1,0 +1,28 @@
+[package]
+name = "ostrich-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+base64 = "0.22"
+hickory-proto = { version = "0.25", default-features = false, features = ["std"] }
+libfuzzer-sys = "0.4"
+ostrich = { path = "..", default-features = false }
+
+[[bin]]
+name = "dns"
+path = "fuzz_targets/dns.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "doh"
+path = "fuzz_targets/doh.rs"
+test = false
+doc = false
+bench = false
