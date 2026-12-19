@@ -863,6 +863,21 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             }
             redirect("/lists", None)
         }
+        (Method::POST, "/safesearch") => {
+            let (id, value) = (f("id").to_string(), f("value").to_string());
+            let _ = app.store.update(|s| {
+                let ss = &mut s.safesearch;
+                match id.as_str() {
+                    "google" => ss.google = !ss.google,
+                    "bing" => ss.bing = !ss.bing,
+                    "duckduckgo" => ss.duckduckgo = !ss.duckduckgo,
+                    "youtube" => ss.youtube = value.parse::<u8>().unwrap_or(0).min(2),
+                    _ => {}
+                }
+            });
+            app.live.set_safe(app.store.snapshot().safesearch);
+            redirect("/lists", None)
+        }
         (Method::POST, "/schedules/add") => {
             let name: String = f("name").trim().chars().take(30).collect();
             let mut days = 0u8;
@@ -1442,6 +1457,37 @@ fn services_html(st: &crate::state::State) -> String {
     o
 }
 
+/// Sichere Suche: ein Schalter je Suchmaschine, YouTube dreistufig.
+fn safesearch_html(st: &crate::state::State) -> String {
+    let ss = st.safesearch;
+    let mut o = String::from("<h2>Sichere Suche</h2><p class=\"mute\">Erzwingt die gefilterte Suche bei der Suchmaschine, für alle Geräte. Ostrich schreibt dazu die Adresse der Suche auf deren Filteradresse um. Browser mit eigenem DNS-über-HTTPS umgehen das.</p><ul class=\"cats\">");
+    for (id, name, on) in [
+        ("google", "Google", ss.google),
+        ("bing", "Bing", ss.bing),
+        ("duckduckgo", "DuckDuckGo", ss.duckduckgo),
+    ] {
+        o.push_str(&format!(
+            "<li class=\"cat{}\"><div class=\"ct\"><b>{name}</b></div><form method=\"post\" action=\"/safesearch\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
+            if on { " on" } else { "" },
+            if on { "[ AN ]" } else { "[ AUS ]" }
+        ));
+    }
+    let opt = |v: u8, t: &str| {
+        format!(
+            "<option value=\"{v}\"{}>{t}</option>",
+            if ss.youtube == v { " selected" } else { "" }
+        )
+    };
+    o.push_str(&format!(
+        "<li class=\"cat{}\"><div class=\"ct\"><b>YouTube</b><span class=\"mute\">Eingeschränkter Modus. Moderat blendet viel Unpassendes aus, streng noch mehr.</span><form method=\"post\" action=\"/safesearch\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"youtube\"><select name=\"value\" data-auto aria-label=\"YouTube\">{}{}{}</select><button class=\"mini\">OK</button></form></div></li></ul>",
+        if ss.youtube > 0 { " on" } else { "" },
+        opt(0, "aus"),
+        opt(1, "moderat"),
+        opt(2, "streng")
+    ));
+    o
+}
+
 /// Zeitpläne anlegen und löschen.
 fn schedules_html(st: &crate::state::State, bad: bool) -> String {
     let mut o = String::from("<h2>Zeitpläne</h2><p class=\"mute\">Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.</p>");
@@ -1479,6 +1525,7 @@ fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
     );
     body.push_str(&categories_html(&st, &status));
     body.push_str(&services_html(&st));
+    body.push_str(&safesearch_html(&st));
     body.push_str(&schedules_html(&st, bad_time));
     body.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if st.lists.is_empty() {

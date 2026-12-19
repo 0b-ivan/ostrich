@@ -121,6 +121,7 @@ async fn run() -> Result<(), String> {
             .collect(),
     );
     live.set_legacy(!st.legacy_off);
+    live.set_safe(st.safesearch);
     let geo = Arc::new(ostrich::geo::GeoHandle::new(
         st.map_enabled.unwrap_or(cfg.map_enabled),
     ));

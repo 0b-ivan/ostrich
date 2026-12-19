@@ -60,6 +60,7 @@ pub struct State {
     pub categories: Vec<String>,
     /// Gesperrte Dienste (Kennungen aus `catalog::SERVICES`).
     pub services: Vec<String>,
+    pub safesearch: crate::safesearch::SafeSearch,
     pub schedules: Vec<Schedule>,
     pub timings: Vec<Timing>,
     /// Der alte gemeinsame Schlüssel ist abgeschaltet.

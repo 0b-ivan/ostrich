@@ -27,6 +27,7 @@ pub mod mapdata_fine;
 pub mod net;
 pub mod querylog;
 pub mod resolver;
+pub mod safesearch;
 pub mod setup;
 pub mod state;
 pub mod stats;

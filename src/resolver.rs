@@ -223,6 +223,20 @@ impl Resolver {
             self.stats.record(now, device, proto, &name, true, false);
             return block_message(&msg, q, self.live.block_response());
         }
+        if matches!(qt, RecordType::A | RecordType::AAAA | RecordType::HTTPS) {
+            if let Some(target) = crate::safesearch::target(&name, &self.live.safe()) {
+                let out = self.safe_answer(&msg, q, target, qt).await;
+                let detail = Detail {
+                    proto,
+                    src: "sichere suche",
+                    answer: format!("→ {target}"),
+                    ..Default::default()
+                };
+                self.log_event(now, device, &name, qt, false, "sichere-suche", detail);
+                self.stats.record(now, device, proto, &name, false, true);
+                return out;
+            }
+        }
         let ok_reason = if verdict == Verdict::Allowed {
             "regel-allow"
         } else {
@@ -311,6 +325,54 @@ impl Resolver {
                 Err(e)
             }
         }
+    }
+
+    /// Sichere Suche: Antwort mit CNAME auf `target` und dessen Adressen. HTTPS-Anfragen bekommen eine leere
+    /// Antwort, damit der Client die Adressen aus der CNAME-Kette nimmt.
+    async fn safe_answer(
+        &self,
+        msg: &Message,
+        q: &Query,
+        target: &str,
+        qt: RecordType,
+    ) -> Result<Vec<u8>, String> {
+        let mut resp = Message::error_msg(msg.id(), msg.op_code(), ResponseCode::NoError);
+        resp.set_recursion_desired(msg.recursion_desired());
+        resp.set_recursion_available(true);
+        resp.add_query(q.clone());
+        if qt != RecordType::HTTPS {
+            let tname = Name::from_ascii(target).map_err(|e| e.to_string())?;
+            let key = Key {
+                name: target.to_string(),
+                qtype: u16::from(qt),
+                qclass: 1,
+                dnssec: false,
+            };
+            let wire = match self.cache.get(&key, msg.id(), std::time::Instant::now()) {
+                Lookup::Fresh { wire, .. } | Lookup::Stale { wire, .. } => wire,
+                Lookup::Miss => {
+                    let mut tq = Message::new();
+                    tq.set_id(msg.id());
+                    tq.set_recursion_desired(true);
+                    tq.add_query(Query::query(tname.clone(), qt));
+                    let bytes = tq.to_bytes().map_err(|e| e.to_string())?;
+                    let out = self.upstream.query(bytes).await?;
+                    self.cache.put(key, &out, std::time::Instant::now());
+                    out
+                }
+            };
+            let t = Message::from_bytes(&wire).map_err(|e| e.to_string())?;
+            resp.set_response_code(t.response_code());
+            resp.add_answer(Record::from_rdata(
+                q.name().clone(),
+                300,
+                RData::CNAME(hickory_proto::rr::rdata::CNAME(tname)),
+            ));
+            for r in t.answers() {
+                resp.add_answer(r.clone());
+            }
+        }
+        resp.to_bytes().map_err(|e| e.to_string())
     }
 
     /// Beliebte Namen vorab auflösen (A, AAAA, HTTPS), gedrosselt: höchstens 4 Anfragen gleichzeitig und

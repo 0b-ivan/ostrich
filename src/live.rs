@@ -90,6 +90,7 @@ pub struct Live {
     /// Schlüssel-Hash -> Gerätename.
     keys: ArcSwap<std::collections::HashMap<String, String>>,
     legacy_on: std::sync::atomic::AtomicBool,
+    safe: ArcSwap<crate::safesearch::SafeSearch>,
 }
 
 impl Live {
@@ -100,6 +101,7 @@ impl Live {
             slugs: ArcSwap::from_pointee(slugs),
             keys: ArcSwap::from_pointee(Default::default()),
             legacy_on: std::sync::atomic::AtomicBool::new(true),
+            safe: ArcSwap::from_pointee(Default::default()),
         })
     }
 
@@ -134,6 +136,14 @@ impl Live {
     /// Gerätschlüssel (Hash -> Name) austauschen; gilt sofort.
     pub fn set_keys(&self, keys: Vec<(String, String)>) {
         self.keys.store(Arc::new(keys.into_iter().collect()));
+    }
+
+    pub fn safe(&self) -> crate::safesearch::SafeSearch {
+        **self.safe.load()
+    }
+
+    pub fn set_safe(&self, s: crate::safesearch::SafeSearch) {
+        self.safe.store(Arc::new(s));
     }
 
     pub fn set_legacy(&self, on: bool) {
