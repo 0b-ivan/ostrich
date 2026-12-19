@@ -15,18 +15,20 @@ LAN ─── DNS (53) ──────┘                                  �
 Der Resolver (`src/resolver.rs`) kennt kein HTTP. Er bekommt Bytes und gibt Bytes zurück.
 
 1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`, `src/tls.rs`): DoH liest den Pfad `/dns-query/<schlüssel>/<gerät>`, DoT den Hostnamen (SNI) `<gerät>--<schlüssel>.<dot_domain>`. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404, kein Hinweis, ob es den Schlüssel gibt. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
-2. **Filter** (`src/filter.rs`): Reihenfolge Allow, dann Deny, dann Blocklisten. Der Treffer-Test läuft über den Namen und alle Elternnamen (`a.b.c`, `b.c`, `c`). Eine Allow-Regel gewinnt immer. Ein Block wird sofort beantwortet (NXDOMAIN, `0.0.0.0` oder REFUSED, einstellbar). Geblocktes gelangt nie in den Cache.
-3. **Cache** (`src/cache.rs`): Schlüssel ist Name, Typ, Klasse und DO-Bit. Treffer kommen ohne Upstream zurück.
-4. **Upstream** (`src/upstream.rs`): DoH per POST über eine offene Verbindung. Mehrere Upstreams in fester Reihenfolge, ein ausgefallener wird 30 Sekunden übersprungen.
-5. **Antwortprüfung** (`src/inspect.rs`): jeder Name der CNAME-Kette, das Ziel von HTTPS/SVCB-Einträgen und deren `ipv4hint`/`ipv6hint` laufen durch den Filter. Private Adressen für öffentliche Namen werden verworfen (Rebinding). Das gilt auch für Cache-Treffer. Eine verworfene Antwort wird wie ein Block beantwortet und im Log mit Grund geführt.
-6. **Log und Statistik**: jedes Ergebnis geht in den Ringpuffer und die Statistik. Die Karte bekommt, falls an, Ziel und Gerät.
+2. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow, Deny, Blocklisten und aktive Zeitfenster. Eine Allow-Regel gewinnt immer. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht.
+3. **Sichere Suche** (`src/safesearch.rs`): Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig hat einen eigenen Zugriff auf Cache und Upstream.
+4. **Cache** (`src/cache.rs`): Schlüssel ist Name, Typ, Klasse und DO-Bit. Treffer kommen ohne Upstream zurück.
+5. **Upstream** (`src/upstream.rs`): DoH per POST über eine offene Verbindung. Mehrere Upstreams in fester Reihenfolge, ein ausgefallener wird 30 Sekunden übersprungen.
+6. **Antwortprüfung** (`src/inspect.rs`): jeder Name der CNAME-Kette, das Ziel von HTTPS/SVCB-Einträgen und deren `ipv4hint`/`ipv6hint` laufen durch den Filter. Private Adressen für öffentliche Namen werden verworfen (Rebinding). Das gilt auch für Cache-Treffer. Eine verworfene Antwort wird wie ein Block beantwortet und im Log mit Grund geführt.
+7. **Log und Statistik**: jedes Ergebnis geht in den Ringpuffer und die Statistik. Die Karte bekommt, falls an, Ziel und Gerät.
 
 Der Filter liegt vor dem Cache, nicht dahinter. Dadurch ändert eine neue Regel sofort die Antwort, auch für schon gecachte Namen.
 
 ## Filter und Listen
 
-- Blocklisten werden heruntergeladen und in **eine** gemeinsame Menge (`DomainSet`, Hash-Menge) geparst. Formate: Hosts, AdBlock `||domain^` (ohne Pfad- und `$`-Regeln), reine Domainliste. Das Format wird je Zeile erkannt.
-- Ein Update baut eine neue Menge und tauscht sie atomar (`arc-swap`). Im Anfragepfad gibt es keine Sperre. Regeländerungen bauen nur Allow und Deny neu, die große Listenmenge bleibt dieselbe.
+- Eigene Listen und Kategorien ohne Zeitplan teilen eine Menge (`DomainSet`, sortierte 64-Bit-Hashes). Kategorien mit Zeitplan haben je eine eigene Menge. Dienste kommen aus dem eingebauten Katalog. Zeitfenster richten sich nach Ortszeit und können über Mitternacht gehen.
+- Formate je Zeile sind Hosts, reine Domain oder AdBlock. Bei `||domain^` endet der Name am Zirkumflex. Danach stehende Optionen wertet Ostrich nicht aus. Pfade und Optionen direkt nach dem Namen ohne Zirkumflex überspringt der Parser.
+- Ein Update baut die Mengen neu und tauscht den Filter atomar (`arc-swap`). Das Lesen des Filters braucht keine Sperre. Regeländerungen verwenden die vorhandenen Listenmengen weiter.
 - Schlägt ein Listen-Download fehl, bleibt der Fehler in der Listenansicht sichtbar (`error` in der API).
 
 ## Cache
@@ -64,6 +66,6 @@ Optional (Cargo-Feature `map`, Config `map_enabled`). Zu jeder erlaubten, nicht 
 | `stats.json` | Statistik, 30 Tage |
 | `cache.json` | Cache-Sicherung |
 | `log/` | Tagesdateien des Query-Logs |
-| `lists/` | heruntergeladene Blocklisten |
+| `list-*.txt` | heruntergeladene Blocklisten |
 | `geo/` | Standort-Datenbank (nur mit Karte) |
 | Zertifikate | bei ACME |

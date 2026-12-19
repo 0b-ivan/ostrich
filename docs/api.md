@@ -33,8 +33,9 @@ Im Container: `docker compose exec -e OSTRICH_TOKEN=... ostrich ostrich ctl rule
 
 ## Monitoring
 
-- `GET /healthz` auf dem DoH-Port: 200 `ok`, oder 503 `upstream down`, wenn kein Upstream erreichbar ist. Das ist die Adresse für externe Überwachung (UptimeRobot, Uptime Kuma, Blackbox-Exporter).
-- `GET /metrics` auf dem Admin-Port im Prometheus-Format, nur mit `metrics_token` als Bearer (sonst 404). Enthält Tageszähler (Anfragen, Blocks, Cache-Treffer, Upstream-Fehler, veraltet gelieferte, vorab erneuerte) und die Einträge je Liste.
+- `GET /healthz` auf dem DoH-Port: 200 `ok`, oder 503 `upstream down`, solange alle Upstreams nach Fehlern zurückgestellt sind. Die Abfrage selbst testet keinen Upstream. Auf dem Admin-Port meldet `/healthz` nur, ob der Prozess antwortet. Das ist die Adresse für externe Überwachung (UptimeRobot, Uptime Kuma, Blackbox-Exporter).
+- `GET /metrics` auf dem Admin-Port im Prometheus-Format, nur mit `metrics_token` als Bearer (sonst 404). Enthält Tageszähler (Anfragen, Blocks, Cache-Treffer, Upstream-Fehler, veraltet gelieferte, vorab erneuerte, Fehler im Hintergrund) und die Einträge je Liste.
+- `ostrich_response_duration_seconds` zeigt die heutigen Antwortzeiten getrennt nach `source="cache"` und `source="upstream"`. Die Eimer sind kumulativ, der letzte (`+Inf`) entspricht `_count`. Die Statistik speichert keine exakte Summe, deshalb fehlt `_sum`. Tageswechsel gemäß `timezone`.
 - Die Statistik-Seite zeigt Upstream-Zustand und Antwortzeiten.
 
 ## Upstream
