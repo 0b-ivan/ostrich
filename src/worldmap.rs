@@ -2,7 +2,11 @@
 //! Eigene Projektion (Plattkarte, Breite 84 bis -58 Grad). Einheit der Karte: 0,2 Grad.
 //! Alles Dynamische (Zoom, Auswahl) kommt als Link-Parameter; JavaScript ist nur eine Zugabe.
 use crate::admin::esc;
-use crate::mapdata::{BORDERS, CITIES, LAND};
+use crate::mapdata::{CITIES, LAND};
+use crate::mapdata_fine::TILES as FINE_TILES;
+
+/// Ab dieser Ausschnittbreite (Karteneinheiten, ganze Welt = 1800) kommen die feinen Kacheln dran.
+const FINE_MAX_W: f32 = 700.0;
 use std::fmt::Write;
 
 pub const W: f32 = 1800.0;
@@ -229,26 +233,63 @@ pub fn render(sc: &Scene) -> String {
         "<svg viewBox=\"{:.1} {:.1} {:.1} {:.1}\" class=\"map\" role=\"img\" aria-label=\"Weltkarte: Ostrich-Server, Verbindungen von den Geräten zum Server und vom Server zu den erreichten Servern. Die Zahlen stehen in der Tabelle darunter.\">",
         v.x, v.y, v.w, vh
     );
-    // Land: Punktraster, auf die Küsten zugeschnitten. Dreimal verschoben wegen der Datumsgrenze.
+    // Land: Punktraster als Füllung des Küstenpfads, Strichstärken in Kartenmaßen (ohne non-scaling-stroke,
+    // das macht den Browser beim Zoomen langsam). Nahe Ansichten nehmen die feinen Kacheln (50m).
+    let fine = v.w <= FINE_MAX_W;
+    let zoomed = v.w <= 700.0;
+    let sw = if zoomed { 0.7 } else { 1.0 } / k;
     let _ = write!(
         svg,
-        "<defs><path id=\"ld\" class=\"ve\" d=\"{LAND}\"/><clipPath id=\"lc\"><use href=\"#ld\" x=\"-{W}\"/><use href=\"#ld\"/><use href=\"#ld\" x=\"{W}\"/></clipPath><pattern id=\"dp\" width=\"{pitch:.2}\" height=\"{pitch:.2}\" patternUnits=\"userSpaceOnUse\"><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"#6f6f6f\"/></pattern></defs>",
+        "<defs><pattern id=\"dp\" width=\"{pitch:.2}\" height=\"{pitch:.2}\" patternUnits=\"userSpaceOnUse\"><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"#6f6f6f\"/></pattern>",
         pitch / 2.0,
         pitch / 2.0,
         1.1 / k
     );
-    let _ = write!(
-        svg,
-        "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{vh:.1}\" fill=\"url(#dp)\" clip-path=\"url(#lc)\"/>",
-        v.x, v.y, v.w
-    );
-    let _ = write!(
-        svg,
-        "<g class=\"coast{}\"><use href=\"#ld\" x=\"-{W}\"/><use href=\"#ld\"/><use href=\"#ld\" x=\"{W}\"/></g>",
-        if v.w <= 700.0 { " z" } else { "" }
-    );
-    if v.w <= 700.0 {
-        let _ = write!(svg, "<path d=\"{BORDERS}\" class=\"bord\"/>");
+    if fine {
+        let _ = write!(
+            svg,
+            "<pattern id=\"dp4\" width=\"{:.2}\" height=\"{:.2}\" patternUnits=\"userSpaceOnUse\"><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"#6f6f6f\"/></pattern></defs>",
+            pitch * 4.0,
+            pitch * 4.0,
+            pitch * 2.0,
+            pitch * 2.0,
+            4.4 / k
+        );
+        let vh = v.h();
+        for sx in [-W, 0.0, W] {
+            let (x0, x1) = (v.x - sx, v.x - sx + v.w);
+            if x1 <= 0.0 || x0 >= W {
+                continue;
+            }
+            let (mut fill, mut coast, mut bord) = (String::new(), String::new(), String::new());
+            for (tx, ty, f, c, b) in FINE_TILES {
+                let (tx0, ty0) = (*tx as f32 * 50.0, *ty as f32 * 50.0);
+                if tx0 + 50.0 < x0 || tx0 > x1 || ty0 + 50.0 < v.y || ty0 > v.y + vh {
+                    continue;
+                }
+                fill.push_str(f);
+                coast.push_str(c);
+                bord.push_str(b);
+            }
+            let _ = write!(
+                svg,
+                "<g transform=\"translate({sx} 0) scale(.25)\"><path d=\"{fill}\" fill=\"url(#dp4)\"/><path d=\"{coast}\" fill=\"none\" stroke=\"#666\" stroke-width=\"{:.3}\"/><path d=\"{bord}\" fill=\"none\" stroke=\"#444\" stroke-width=\"{:.3}\"/></g>",
+                sw * 4.0,
+                0.6 / k * 4.0
+            );
+        }
+    } else {
+        let _ = write!(
+            svg,
+            "<path id=\"ld\" d=\"{LAND}\" fill=\"url(#dp)\" stroke=\"#666\" stroke-width=\"{sw:.3}\"/></defs>"
+        );
+        // Der Pfad ist über die Datumsgrenze hinweg aufgerollt (x von -988 bis 1794): jede Kopie,
+        // die den Ausschnitt trifft, wird gezeichnet, alle anderen nicht.
+        for sx in [-W, 0.0, W] {
+            if -988.0 + sx < v.x + v.w && 1794.0 + sx > v.x {
+                let _ = write!(svg, "<use href=\"#ld\" x=\"{sx}\"/>");
+            }
+        }
     }
 
     let mut pl = Placer {
@@ -494,5 +535,27 @@ mod tests {
         assert!(s.contains("mac&lt;book"));
         assert!(!s.contains("mac<book"));
         assert!(s.contains("class=\"rough\""));
+    }
+
+    #[test]
+    fn detail_follows_zoom_and_stays_small() {
+        let scene = |view: View| Scene {
+            view,
+            bw: 980.0,
+            server: None,
+            targets: &[],
+            clients: &[],
+            sel_dev: None,
+            sel_target: None,
+            link: "/map?h=24",
+        };
+        let world = render(&scene(View::world()));
+        assert!(world.contains("id=\"ld\"") && !world.contains("dp4"));
+        // Welt: Küstenpfad nur einmal im Dokument, Kopien per <use>; keine non-scaling-stroke-Last
+        assert_eq!(world.matches("M561 689").count(), 1);
+        assert!(!world.contains("vector-effect"));
+        let near = render(&scene(View::centered(13.0, 52.0, 180.0)));
+        assert!(near.contains("dp4") && !near.contains("id=\"ld\""));
+        assert!(near.len() < 60_000, "{}", near.len());
     }
 }

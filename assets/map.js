@@ -99,6 +99,19 @@
   }, true);
   box.style.touchAction = 'none';
 
+  // Live: Karte alle 5 s neu zeichnen lassen, ohne die Seite neu zu laden (Zoom und Scroll bleiben).
+  if (box.getAttribute('data-live') === '1') {
+    setInterval(function () {
+      if (document.hidden) return;
+      var q = new URLSearchParams(location.search);
+      q.set('frag', '1');
+      fetch('/map?' + q.toString(), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (t) { if (t) box.innerHTML = t; })
+        .catch(function () {});
+    }, 5000);
+  }
+
   // Echte Breite mitgeben, damit Schrift und Punkte in Pixeln stimmen.
   var q = new URLSearchParams(location.search), bw = Math.round(box.clientWidth);
   if (bw && Math.abs((+q.get('bw') || 980) - bw) > 40) refresh();

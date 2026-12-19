@@ -58,6 +58,9 @@ async fn run() -> Result<(), String> {
         .nth(1)
         .unwrap_or_else(|| "/data/ostrich.toml".into());
     let cfg = Config::load(&path)?;
+    if let Some(w) = ostrich::tz::init(&cfg.timezone) {
+        eprintln!("{w}");
+    }
     let client = upstream::https_client();
 
     let store = Store::open(cfg.data_dir.join("state.toml"), seed(&cfg))?;

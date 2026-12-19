@@ -1,5 +1,11 @@
-//! Statistik: Zähler und Top-Listen je Tag (UTC), alle 5 Minuten als JSON gesichert. Keine Datenbank.
-use crate::querylog::date_string;
+//! Statistik: Zähler und Top-Listen je Tag (in der konfigurierten Zeitzone, Standard UTC), alle 5 Minuten als JSON gesichert. Keine Datenbank.
+use crate::querylog::date_string as utc_date;
+use crate::tz::local;
+
+/// Tag in der konfigurierten Zeitzone.
+fn date_string(ts: u64) -> String {
+    utc_date(local(ts))
+}
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;

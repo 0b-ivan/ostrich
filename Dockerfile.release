@@ -1,6 +1,7 @@
 # Release-Image aus fertigen Binaries (siehe .github/workflows/release.yml).
 # Erwartet dist/linux-amd64/ostrich, dist/linux-arm64/ostrich, dist/linux-arm-v6/ostrich.
 FROM alpine:3
+RUN apk add --no-cache tzdata
 ARG TARGETARCH
 ARG TARGETVARIANT
 COPY dist/linux-${TARGETARCH}${TARGETVARIANT:+-$TARGETVARIANT}/ostrich /usr/local/bin/ostrich

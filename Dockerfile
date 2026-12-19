@@ -8,6 +8,7 @@ COPY assets ./assets
 RUN cargo build --release --locked
 
 FROM alpine:3
+RUN apk add --no-cache tzdata
 COPY --from=build /src/target/release/ostrich /usr/local/bin/ostrich
 USER 65534:65534
 VOLUME /data

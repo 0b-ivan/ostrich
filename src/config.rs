@@ -47,6 +47,9 @@ pub struct Config {
     pub access_aud: String,
     /// Antwort-Cache: maximale Einträge (0 = aus).
     pub cache_size: usize,
+    /// Zeitzone für die Anzeige, z. B. `Europe/Berlin` (Datei aus tzdata) oder ein POSIX-String wie
+    /// `CET-1CEST,M3.5.0,M10.5.0/3`. Leer = Umgebungsvariable TZ, sonst UTC. Gespeichert wird immer UTC.
+    pub timezone: String,
     /// Serve-Stale: abgelaufene Antworten so viele Stunden nach Ablauf noch ausliefern (0 = aus).
     pub serve_stale_hours: u64,
     /// Prefetch: höchstens so viele Erneuerungen im Hintergrund gleichzeitig (0 = aus).
@@ -105,6 +108,7 @@ impl Default for Config {
             server_name: String::new(),
             public_host: String::new(),
             cache_size: 4096,
+            timezone: String::new(),
             serve_stale_hours: 24,
             prefetch_max: 4,
             rebinding_protection: true,

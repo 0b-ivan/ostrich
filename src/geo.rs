@@ -60,6 +60,8 @@ pub struct Ev {
 
 #[derive(Debug, Clone)]
 pub struct ServerLoc {
+    /// Woher der Standort kommt: "aus der Konfiguration" oder "aus der IP deines Hostnamens".
+    pub source: &'static str,
     pub name: String,
     pub lat: f32,
     pub lon: f32,
@@ -479,7 +481,9 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
         }
     };
     if let (Some(lat), Some(lon)) = (cfg.server_lat, cfg.server_lon) {
+        eprintln!("karte: Server-Standort aus server_lat/server_lon ({lat}, {lon})");
         handle.set_server(Some(ServerLoc {
+            source: "aus der Konfiguration",
             name: named("Server".into()),
             lat,
             lon,
@@ -503,11 +507,15 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
         .filter(|ip| is_public(*ip))
         .find_map(|ip| handle.lookup(ip));
     match loc {
-        Some(l) if l.lat != 0.0 || l.lon != 0.0 => handle.set_server(Some(ServerLoc {
-            name: named(l.label()),
-            lat: l.lat,
-            lon: l.lon,
-        })),
+        Some(l) if l.lat != 0.0 || l.lon != 0.0 => {
+            eprintln!("karte: Server-Standort {} aus der IP von {host}", l.label());
+            handle.set_server(Some(ServerLoc {
+                source: "aus der IP deines Hostnamens",
+                name: named(l.label()),
+                lat: l.lat,
+                lon: l.lon,
+            }))
+        }
         _ => eprintln!("karte: kein Standort für {host} gefunden"),
     }
 }

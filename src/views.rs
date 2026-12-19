@@ -61,9 +61,10 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         }
     };
     let mut body = format!(
-        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a></span></div><p class=\"mute\">Zahlen nach UTC-Tagen, alle 5 Minuten gesichert.</p>",
+        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a></span></div><p class=\"mute\">Zahlen nach Tagen in der Zeitzone {tz}, alle 5 Minuten gesichert.</p>",
         sel(1),
-        sel(7)
+        sel(7),
+        tz = crate::admin::esc(&crate::tz::name())
     );
     body.push_str("<div class=\"counters\">");
     for (n, l) in [
@@ -315,7 +316,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         u8::from(live),
         render(&scene)
     ));
-    body.push_str("<p class=\"meta legend\">● Ostrich-Server (Standort aus der IP deines Hostnamens) &nbsp;■ Gerät &nbsp;Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>");
+    body.push_str(&format!("<p class=\"meta legend\">● Ostrich-Server (Standort {}) &nbsp;■ Gerät &nbsp;Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
     if server.is_none() && app.geo.loaded() {
         body.push_str("<p class=\"notice\">Der Server-Standort ist unbekannt. Setze <code>public_host</code> oder <code>server_lat</code> und <code>server_lon</code> in der Konfiguration.</p>");
     }
@@ -481,7 +482,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     body.push_str("<p class=\"mute\">Standortdaten: <a href=\"https://db-ip.com\">IP Geolocation by DB-IP</a> (CC BY 4.0). Karte: Natural Earth (Public Domain).</p>");
     body.push_str("<script src=\"/static/map.js\" defer></script>");
     let head = if live {
-        "<meta http-equiv=\"refresh\" content=\"5\">"
+        "<noscript><meta http-equiv=\"refresh\" content=\"5\"></noscript>"
     } else {
         ""
     };
