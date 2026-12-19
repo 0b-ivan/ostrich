@@ -8,6 +8,7 @@ pub mod api;
 pub mod app;
 pub mod auth;
 pub mod cache;
+pub mod charts;
 pub mod cloudflare;
 pub mod config;
 pub mod countries;

@@ -189,6 +189,7 @@ impl Resolver {
         client: Option<IpAddr>,
         proto: &'static str,
     ) -> Result<Vec<u8>, String> {
+        let t0 = std::time::Instant::now();
         let msg = Message::from_bytes(wire).map_err(|e| format!("bad query: {e}"))?;
         if msg.message_type() != MessageType::Query || msg.op_code() != OpCode::Query {
             return Err("not a query".into());
@@ -268,6 +269,8 @@ impl Resolver {
             if bg {
                 self.spawn_refresh(key, !stale);
             }
+            self.stats
+                .record_time(now, true, t0.elapsed().as_micros() as u64);
             return Ok(hit);
         }
         let started = std::time::Instant::now();
@@ -289,6 +292,8 @@ impl Resolver {
                 let detail = self.answer_detail(proto, "upstream", ms, &out);
                 self.log_event(now, device, &name, qt, false, ok_reason, detail);
                 self.stats.record(now, device, &name, false, false);
+                self.stats
+                    .record_time(now, false, started.elapsed().as_micros() as u64);
                 self.geo_record(now, &out, &name, device, false);
                 self.cache.put(key, &out, std::time::Instant::now());
                 Ok(out)
