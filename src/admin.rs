@@ -267,6 +267,62 @@ pub async fn handle(
     Ok(route(req, app, mode).await)
 }
 
+fn latency_metrics(out: &mut String, cache: &[u32], upstream: &[u32]) {
+    use crate::stats::BOUNDS_US;
+    use std::fmt::Write;
+
+    const NAME: &str = "ostrich_response_duration_seconds";
+    let _ = writeln!(out, "# HELP {NAME} Antwortzeiten heute nach Quelle");
+    let _ = writeln!(out, "# TYPE {NAME} histogram");
+    for (source, hist) in [("cache", cache), ("upstream", upstream)] {
+        let mut count = 0u64;
+        for (i, &limit) in BOUNDS_US.iter().enumerate() {
+            count += u64::from(hist.get(i).copied().unwrap_or(0));
+            let seconds = limit as f64 / 1_000_000.0;
+            let _ = writeln!(
+                out,
+                "{NAME}_bucket{{source=\"{source}\",le=\"{seconds}\"}} {count}"
+            );
+        }
+        // Die Statistik speichert Häufigkeiten, keine exakte Summe der Laufzeiten.
+        count += hist
+            .iter()
+            .skip(BOUNDS_US.len())
+            .map(|&n| u64::from(n))
+            .sum::<u64>();
+        let _ = writeln!(
+            out,
+            "{NAME}_bucket{{source=\"{source}\",le=\"+Inf\"}} {count}"
+        );
+        let _ = writeln!(out, "{NAME}_count{{source=\"{source}\"}} {count}");
+    }
+}
+
+#[cfg(test)]
+mod metrics_tests {
+    use super::*;
+
+    #[test]
+    fn zeitmessungen_kumulieren_je_quelle() {
+        let mut out = String::new();
+        let mut cache = [0; crate::stats::BUCKETS];
+        cache[0] = 2;
+        cache[1] = 1;
+        *cache.last_mut().unwrap() = 4;
+        latency_metrics(&mut out, &cache, &[]);
+        for sample in [
+            r#"bucket{source="cache",le="0.0001"} 2"#,
+            r#"bucket{source="cache",le="0.00025"} 3"#,
+            r#"bucket{source="cache",le="1"} 3"#,
+            r#"bucket{source="cache",le="+Inf"} 7"#,
+            r#"count{source="cache"} 7"#,
+            r#"count{source="upstream"} 0"#,
+        ] {
+            assert!(out.lines().any(|line| line.ends_with(sample)), "{sample}");
+        }
+    }
+}
+
 /// Prometheus-Text. Nur mit gesetztem `metrics_token` und passendem `Authorization: Bearer`,
 /// weil der Admin-Port hinter einem öffentlichen Proxy hängen kann. Die Tageszähler fallen um
 /// Mitternacht (Zeitzone der Statistik) auf 0.
@@ -288,7 +344,8 @@ fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
     {
         return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n");
     }
-    let d = app.stats.summary(now_secs(), 1);
+    let now = now_secs();
+    let d = app.stats.summary(now, 1);
     let mut o = String::new();
     for (name, help, v) in [
         ("queries", "Anfragen heute", d.total),
@@ -304,12 +361,19 @@ fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
             "Veraltet gelieferte Antworten heute",
             d.stale_served,
         ),
+        (
+            "refresh_errors",
+            "Fehler im Hintergrund heute",
+            d.refresh_errors,
+        ),
         ("prefetches", "Vorab erneuerte Einträge heute", d.prefetches),
     ] {
         o.push_str(&format!(
             "# HELP ostrich_{name}_today {help}\n# TYPE ostrich_{name}_today gauge\nostrich_{name}_today {v}\n"
         ));
     }
+    let (cache, upstream) = app.stats.latency_hists(now, 1);
+    latency_metrics(&mut o, &cache, &upstream);
     o.push_str("# HELP ostrich_list_entries Einträge je Blockliste (0 = Fehler)\n# TYPE ostrich_list_entries gauge\n");
     for l in app.list_status.lock().unwrap().iter() {
         let n = if l.error.is_some() { 0 } else { l.entries };
