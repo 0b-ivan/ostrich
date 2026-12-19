@@ -18,3 +18,9 @@
 - Für ein Release: Version in `Cargo.toml` (und `Cargo.lock`) erhöhen und den Abschnitt im Changelog anlegen, dann nach `main`.
 - Der Workflow `release-tag.yml` legt bei jedem Push auf `main` automatisch den Tag `vX.Y.Z` und das GitHub-Release mit den Notizen aus dem Changelog an, falls es den Tag noch nicht gibt. Das Image bekommt zusätzlich das Tag `vX.Y.Z`.
 - `ostrich --version` und die Fußzeile der Oberfläche zeigen Version und Commit.
+
+## Abhängigkeiten
+
+- Dependabot (`.github/dependabot.yml`) öffnet Pull-Requests gegen `staging`: Cargo wöchentlich (Minor/Patch gesammelt, höchstens 3 offen), GitHub Actions und Docker-Images monatlich.
+- `Sicherheitsprüfung` (`audit.yml`) läuft `cargo audit` bei Änderungen an `Cargo.lock` und täglich. Bekannte Lücken oder nicht mehr gepflegte Pakete lassen den Lauf rot werden.
+- In den Repo-Einstellungen (Settings > Advanced Security) müssen „Dependabot alerts“ und „Dependabot security updates“ eingeschaltet sein. Security-Updates kommen dann sofort und unabhängig vom Wochenplan.
