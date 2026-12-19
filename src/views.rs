@@ -495,7 +495,7 @@ fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
         .collect()
 }
 
-fn doh_address(app: &App, slug: &str) -> String {
+pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
     let c = &app.cfg;
     let host = [&c.public_host, &c.acme_domain, &c.dot_domain]
         .into_iter()
@@ -511,9 +511,80 @@ fn doh_address(app: &App, slug: &str) -> String {
         format!(":{port}")
     };
     format!(
-        "{}://{host}{port}/dns-query/{slug}",
+        "{}://{host}{port}/dns-query/{slug}/{device}",
         if tls { "https" } else { "http" }
     )
+}
+
+/// DoT-Hostname `<gerät>--<schlüssel>.<dot_domain>`, nur wenn DoT konfiguriert ist.
+pub(crate) fn dot_hostname(app: &App, slug: &str, device: &str) -> Option<String> {
+    let c = &app.cfg;
+    (!c.dot_listen.is_empty() && !c.dot_domain.is_empty())
+        .then(|| format!("{device}--{slug}.{}", c.dot_domain))
+}
+
+/// iOS-Konfigurationsprofil (verschlüsseltes DNS über HTTPS) für ein Gerät. `None` ohne TLS oder bei
+/// ungültigem Gerätenamen: iOS nimmt nur HTTPS.
+pub fn mobileconfig(app: &App, device: &str) -> Option<String> {
+    let tls = app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty();
+    if !tls || !crate::ident::valid_label(device, 32) {
+        return None;
+    }
+    let url = doh_address(app, &app.live.slugs().current, device);
+    let uuid = |tag: &str| {
+        let d = ring::digest::digest(
+            &ring::digest::SHA256,
+            format!("ostrich|{tag}|{device}|{url}").as_bytes(),
+        );
+        let h: String = d.as_ref()[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!(
+            "{}-{}-{}-{}-{}",
+            &h[0..8],
+            &h[8..12],
+            &h[12..16],
+            &h[16..20],
+            &h[20..32]
+        )
+    };
+    let id = format!("org.ostrich.dns.{device}");
+    Some(format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadIdentifier</key><string>{id}</string>
+  <key>PayloadUUID</key><string>{u1}</string>
+  <key>PayloadDisplayName</key><string>Ostrich DNS ({dev})</string>
+  <key>PayloadDescription</key><string>Verschlüsseltes DNS mit Werbefilter</string>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>PayloadIdentifier</key><string>{id}.dns</string>
+      <key>PayloadUUID</key><string>{u2}</string>
+      <key>PayloadDisplayName</key><string>Ostrich DNS</string>
+      <key>DNSSettings</key>
+      <dict>
+        <key>DNSProtocol</key><string>HTTPS</string>
+        <key>ServerURL</key><string>{url}</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>
+"#,
+        id = esc(&id),
+        u1 = uuid("a"),
+        u2 = uuid("b"),
+        dev = esc(device),
+        url = esc(&url),
+    ))
 }
 
 pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
@@ -558,18 +629,21 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         esc(&app.cfg.upstream)
     ));
 
+    if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
+        b.push_str("<h2>iPhone einrichten</h2><p class=\"mute\">Auf dem iPhone in Safari öffnen, Profil laden, dann in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen. Der Gerätename erscheint im Log.</p><form method=\"get\" action=\"/setup/iphone\" class=\"fields\"><label>Gerätename<input name=\"name\" value=\"iphone\" maxlength=\"32\" pattern=\"[A-Za-z0-9_-]+\" required></label><button class=\"btn\">[ iPhone-Profil laden ]</button><button class=\"btn\" formmethod=\"post\" formaction=\"/setup/iphone/qr\">[ QR-Code zeigen ]</button></form>");
+    }
     let slug = app.live.slugs().current.clone();
     b.push_str(&format!(
-        "<h2 class=\"danger\">Zugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}/&lt;gerät&gt;</code></td></tr>",
-        esc(&doh_address(app, &slug))
+        "<h2 class=\"danger\">Zugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}</code></td></tr>",
+        esc(&doh_address(app, &slug, "handy"))
     ));
-    if !app.cfg.dot_listen.is_empty() && !app.cfg.dot_domain.is_empty() {
+    if let Some(h) = dot_hostname(app, &slug, "handy") {
         b.push_str(&format!(
-            "<tr><td>DoT-Hostname</td><td><code>&lt;gerät&gt;--{}.{}</code></td></tr>",
-            esc(&slug),
-            esc(&app.cfg.dot_domain)
+            "<tr><td>DoT-Hostname</td><td><code>{}</code></td></tr>",
+            esc(&h)
         ));
     }
+    b.push_str("<tr><td colspan=\"2\" class=\"mute\">Beispiele für das Gerät „handy“. Den Namen ersetzt du pro Gerät.</td></tr>");
     b.push_str("</table>");
     if q.get("rotate").map(String::as_str) == Some("1") {
         b.push_str("<p class=\"notice\"><strong>Achtung:</strong> Neuen Pfad erzeugen? Alle Geräte brauchen danach die neue Adresse. Das Internet auf Geräten mit dem alten Pfad geht nach 7 Tagen nicht mehr.</p><form method=\"post\" action=\"/settings/rotate\" class=\"fields\"><button class=\"btn\">[ Pfad rotieren ]</button> <a href=\"/settings\">Abbrechen</a></form>");

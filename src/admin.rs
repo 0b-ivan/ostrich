@@ -318,6 +318,20 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     if mode == Mode::Local && path == "/login" {
         return login(&app, &method, &form, &login_ctx).await;
     }
+    if mode == Mode::Local && method == Method::GET {
+        if let Some(tok) = path.strip_prefix("/s/") {
+            return match crate::setup::take(tok, now_secs())
+                .and_then(|dev| crate::views::mobileconfig(&app, &dev).map(|x| (dev, x)))
+            {
+                Some((dev, xml)) => profile_response(&dev, xml),
+                None => resp(
+                    StatusCode::NOT_FOUND,
+                    "text/plain",
+                    "Link abgelaufen oder schon benutzt\n",
+                ),
+            };
+        }
+    }
     if !authed {
         return redirect("/login", None);
     }
@@ -338,6 +352,33 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
         (Method::GET, "/lists") => lists_page(&app, mode),
         (Method::GET, "/devices") => devices_page(&app, mode),
+        (Method::GET, "/setup/iphone") => {
+            let name = query.get("name").map(String::as_str).unwrap_or("iphone");
+            match crate::views::mobileconfig(&app, name) {
+                Some(xml) => profile_response(name, xml),
+                None => resp(
+                    StatusCode::BAD_REQUEST,
+                    "text/plain",
+                    "Gerätename ungültig oder kein HTTPS konfiguriert\n",
+                ),
+            }
+        }
+        (Method::GET, "/log/entry") => entry_page(&app, &query, mode),
+        (Method::POST, "/setup/iphone/qr") => {
+            let name = f("name");
+            if crate::views::mobileconfig(&app, name).is_none() {
+                return redirect("/settings?m=eingabe", None);
+            }
+            let tok = crate::setup::create(name, now_secs());
+            let url = format!("{}/s/{tok}", login_ctx.base_url);
+            let qr = crate::setup::qr_svg(&url).unwrap_or_default();
+            let body = format!(
+                "<div class=\"row\"><h1>iPhone einrichten</h1></div><p>Mit der Kamera des iPhones scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.</p><div class=\"qr\">{qr}</div><p class=\"mute\">Gerät: <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/settings\">[ Zurück ]</a></p>",
+                esc(name),
+                esc(&url)
+            );
+            page("settings", "iPhone einrichten", &body, true, mode)
+        }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
         (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query, mode),
@@ -517,11 +558,27 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     }
 }
 
+fn profile_response(device: &str, xml: String) -> Resp {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", "application/x-apple-aspen-config")
+        .header(
+            "content-disposition",
+            format!("attachment; filename=\"ostrich-{device}.mobileconfig\""),
+        )
+        .header("cache-control", "no-store")
+        .header("x-content-type-options", "nosniff")
+        .body(Full::new(Bytes::from(xml)))
+        .unwrap()
+}
+
 /// Was die Anmeldung vom Request braucht: Gegenstelle (hinter einem Proxy aus X-Forwarded-For,
 /// letzter Eintrag = vom eigenen Proxy gesetzt) und ob die Verbindung außen HTTPS ist.
 struct LoginCtx {
     client: String,
     secure: bool,
+    /// Adresse, unter der der Browser Ostrich erreicht (aus Host und X-Forwarded-Proto).
+    base_url: String,
 }
 
 impl LoginCtx {
@@ -534,6 +591,15 @@ impl LoginCtx {
         LoginCtx {
             client,
             secure: h("x-forwarded-proto") == Some("https"),
+            base_url: format!(
+                "{}://{}",
+                if h("x-forwarded-proto") == Some("https") {
+                    "https"
+                } else {
+                    "http"
+                },
+                h("host").unwrap_or("localhost")
+            ),
         }
     }
 }
@@ -637,6 +703,106 @@ fn reason_text(e: &Event) -> &'static str {
     }
 }
 
+fn entry_href(e: &Event) -> String {
+    format!(
+        "/log/entry?ts={}&q={}&t={}&d={}",
+        e.ts,
+        enc(&e.qname),
+        enc(&e.qtype),
+        enc(e.device.as_deref().unwrap_or(""))
+    )
+}
+
+fn src_text(s: &str) -> &'static str {
+    match s {
+        "filter" => "Filter (nicht weitergefragt)",
+        "antwortprüfung" => "Antwortprüfung (Antwort verworfen)",
+        "cache" => "Cache",
+        "cache-veraltet" => "Cache (veraltet geliefert)",
+        "upstream" => "Upstream",
+        "upstream-fehler" => "Upstream (Fehler)",
+        _ => "–",
+    }
+}
+
+fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+    let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
+    let ts: u64 = get("ts").parse().unwrap_or(0);
+    let dev = get("d");
+    let found = app.log.recent(usize::MAX).into_iter().find(|e| {
+        e.ts == ts
+            && e.qname == get("q")
+            && e.qtype == get("t")
+            && e.device.as_deref().unwrap_or("") == dev
+    });
+    let Some(e) = found else {
+        let body = "<div class=\"row\"><h1>Anfrage</h1></div><p class=\"notice\">Diese Anfrage ist nicht mehr im Log.</p><p><a class=\"btn\" href=\"/log\">[ Zurück zum Log ]</a></p>";
+        return page("log", "Anfrage", body, true, mode);
+    };
+    let dash = |s: &str| {
+        if s.is_empty() {
+            "–".to_string()
+        } else {
+            esc(s)
+        }
+    };
+    let d = &e.detail;
+    let row = |k: &str, v: String| format!("<tr><td>{k}</td><td>{v}</td></tr>");
+    let mut t = String::new();
+    t.push_str(&row("Domain", format!("<code>{}</code>", esc(&e.qname))));
+    t.push_str(&row("Typ", esc(&e.qtype)));
+    t.push_str(&row("Gerät", dash(e.device.as_deref().unwrap_or(""))));
+    t.push_str(&row(
+        "Zeit",
+        format!(
+            "{} (Uhrzeit in {})",
+            time_string(e.ts),
+            esc(&crate::tz::name())
+        ),
+    ));
+    t.push_str(&row("Ergebnis", tag(e.blocked).to_string()));
+    t.push_str(&row("Grund", reason_text(&e).to_string()));
+    t.push_str(&row("Protokoll", dash(d.proto)));
+    t.push_str(&row("Quelle", src_text(d.src).to_string()));
+    if d.ms > 0 {
+        t.push_str(&row("Upstream-Zeit", format!("{} ms", d.ms)));
+    }
+    if !d.rcode.is_empty() {
+        t.push_str(&row(
+            "Antwort",
+            format!("{} {}", esc(d.rcode), dash(&d.answer)),
+        ));
+        t.push_str(&row("TTL", format!("{} s", d.ttl)));
+    }
+    if !d.place.is_empty() {
+        t.push_str(&row("Zielstandort", esc(&d.place)));
+    }
+    let mut body = format!(
+        "<div class=\"row\"><h1>Anfrage</h1><a href=\"/log\">Zurück zum Log</a></div><table>{t}</table>"
+    );
+    let (label, kind) = if e.blocked {
+        ("Erlauben", "allow")
+    } else {
+        ("Blocken", "deny")
+    };
+    let labels: Vec<&str> = e.qname.split('.').collect();
+    let mut targets = vec![e.qname.clone()];
+    if labels.len() > 2 {
+        targets.push(labels[1..].join("."));
+    }
+    body.push_str(
+        "<h2>Regel anlegen</h2><p class=\"mute\">Eine Regel gilt auch für alle Subdomains.</p>",
+    );
+    for dom in targets {
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><input type=\"hidden\" name=\"domain\" value=\"{0}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn\">[ {label}: {0} ]</button></form>",
+            esc(&dom)
+        ));
+    }
+    body.push_str("<p class=\"mute\">Nicht erfasst: welche Liste genau geblockt hat.</p>");
+    page("log", "Anfrage", &body, true, mode)
+}
+
 fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let aktion = q.get("aktion").map(String::as_str).unwrap_or("alle");
     let geraet = q.get("geraet").map(String::as_str).unwrap_or("");
@@ -693,18 +859,22 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         c.total, c.blocked, pct
     );
     if rows.is_empty() {
-        inner.push_str("<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>/dns-query/&lt;gerätename&gt;</code> um oder lockere den Filter.</p>");
+        inner.push_str(&format!(
+            "<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>{}</code> um oder lockere den Filter.</p>",
+            esc(&crate::views::doh_address(app, &app.live.slugs().current, "gerätename"))
+        ));
     } else {
         inner.push_str("<table><tr><th>Zeit</th><th>Domain</th><th class=\"hide-s\">Gerät</th><th>Aktion</th><th class=\"hide-s\">Grund</th><th></th></tr>");
         for e in rows {
             let d = esc(&e.qname);
+            let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
                 ("Erlauben", "allow")
             } else {
                 ("Blocken", "deny")
             };
             inner.push_str(&format!(
-                "<tr><td>{}</td><td>{d}<br><span class=\"mute\">{}</span></td><td class=\"hide-s\">{}</td><td>{}</td><td class=\"hide-s\">{}</td><td><form method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn small\">{label}</button></form></td></tr>",
+                "<tr><td>{}</td><td><a href=\"{href}\">{d}</a><br><span class=\"mute\">{}</span></td><td class=\"hide-s\">{}</td><td>{}</td><td class=\"hide-s\">{}</td><td><form method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn small\">{label}</button></form></td></tr>",
                 time_string(e.ts), esc(&e.qtype), esc(e.device.as_deref().unwrap_or("–")), tag(e.blocked), reason_text(e)
             ));
         }
@@ -804,7 +974,15 @@ fn devices_page(app: &App, mode: Mode) -> Resp {
     }
     let mut v: Vec<_> = m.into_iter().collect();
     v.sort_by_key(|(_, d)| std::cmp::Reverse(d.last));
-    let mut body = String::from("<div class=\"row\"><h1>Geräte</h1></div><p class=\"mute\">Ein Gerät ist der letzte Teil der DoH-Adresse: <code>https://dein.host/dns-query/handy</code>. Hier stehen die Geräte aus dem aktuellen Log.</p>");
+    let slug = app.live.slugs().current.clone();
+    let mut body = format!(
+        "<div class=\"row\"><h1>Geräte</h1></div><p class=\"mute\">Ein Gerät ist der letzte Teil der Adresse. DoH: <code>{}</code>{}. Hier stehen die Geräte aus dem aktuellen Log.</p>",
+        esc(&crate::views::doh_address(app, &slug, "handy")),
+        match crate::views::dot_hostname(app, &slug, "handy") {
+            Some(h) => format!(", DoT: <code>{}</code>", esc(&h)),
+            None => String::new(),
+        }
+    );
     if v.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Anfragen im Log.</p>");
     } else {

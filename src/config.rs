@@ -24,6 +24,10 @@ pub struct Config {
     pub dns_listen: String,
     /// Erlaubte Clients für Port 53 (CIDR). Leer = Loopback und private Netze.
     pub dns_allow: Vec<String>,
+    /// Reverse-Proxys (CIDR), deren `X-Forwarded-For` für die Adresse des Clients gilt. Leer = Loopback und
+    /// private Netze (Caddy, nginx, Traefik im selben Host oder Docker-Netz). Von allen anderen Adressen
+    /// zählt immer die echte Verbindungsadresse.
+    pub trusted_proxies: Vec<String>,
     /// DoH-Upstream.
     pub upstream: String,
     /// Verzeichnis für heruntergeladene Listen.
@@ -88,6 +92,7 @@ impl Default for Config {
             acme_directory: String::new(),
             dns_listen: String::new(),
             dns_allow: vec![],
+            trusted_proxies: vec![],
             dot_listen: String::new(),
             dot_domain: String::new(),
             upstream: "https://dns.quad9.net/dns-query".into(),

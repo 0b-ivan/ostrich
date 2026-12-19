@@ -104,6 +104,7 @@ async fn resolver(mode: BlockResponse, calls: Arc<AtomicUsize>) -> Arc<Resolver>
         cache: Arc::new(ostrich::cache::Cache::new(100)),
         policy: ostrich::inspect::Policy::default(),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
+        trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: Live::new(
             mode,
             7,

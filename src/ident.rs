@@ -2,7 +2,7 @@
 
 pub const BASE: &str = "/dns-query";
 
-fn valid_label(s: &str, max: usize) -> bool {
+pub(crate) fn valid_label(s: &str, max: usize) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.bytes()

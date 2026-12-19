@@ -199,6 +199,12 @@ async fn run() -> Result<(), String> {
             zones: cfg.local_zones.clone(),
         },
         prefetch: Arc::new(tokio::sync::Semaphore::new(cfg.prefetch_max)),
+        trusted_proxies: ostrich::acl::Acl::parse(&if cfg.trusted_proxies.is_empty() {
+            ostrich::acl::default_nets()
+        } else {
+            cfg.trusted_proxies.clone()
+        })
+        .map_err(|e| format!("trusted_proxies: {e}"))?,
         filter,
         upstream: upstream::Upstream::new(client.clone(), cfg.upstream.clone()),
     });

@@ -55,6 +55,7 @@ async fn start(filter: Filter) -> (String, reqwest_free::Client, Arc<QueryLog>) 
         cache: Arc::new(ostrich::cache::Cache::new(100)),
         policy: ostrich::inspect::Policy::default(),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
+        trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: ostrich::live::Live::new(
             ostrich::live::BlockResponse::NxDomain,
             7,

@@ -34,7 +34,7 @@ impl LogMode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Event {
     pub ts: u64, // Unix-Sekunden UTC
     pub device: Option<String>,
@@ -42,6 +42,26 @@ pub struct Event {
     pub qtype: String,
     pub blocked: bool,
     pub reason: &'static str,
+    pub detail: Detail,
+}
+
+/// Zusatzangaben zu einer Anfrage für die Detailansicht. Nur im Speicher-Ring und in der Tagesdatei.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Detail {
+    /// DoH, DoT oder DNS (Port 53).
+    pub proto: &'static str,
+    /// filter, cache, cache-veraltet oder upstream.
+    pub src: &'static str,
+    /// Dauer der Upstream-Anfrage in Millisekunden (0 = keine).
+    pub ms: u32,
+    /// Kleinste TTL der Antwort in Sekunden.
+    pub ttl: u32,
+    /// Antwortcode, z. B. NOERROR.
+    pub rcode: &'static str,
+    /// Kurzfassung der Antwort (Adressen, CNAME), gekürzt.
+    pub answer: String,
+    /// Ort der ersten Adresse (Stadt, Land), wenn die Karte an ist.
+    pub place: String,
 }
 
 struct Inner {
@@ -210,7 +230,7 @@ fn esc(s: &str) -> String {
 
 pub fn to_json(e: &Event) -> String {
     format!(
-        "{{\"ts\":{},\"device\":{},\"qname\":\"{}\",\"qtype\":\"{}\",\"action\":\"{}\",\"reason\":\"{}\"}}",
+        "{{\"ts\":{},\"device\":{},\"qname\":\"{}\",\"qtype\":\"{}\",\"action\":\"{}\",\"reason\":\"{}\",\"proto\":\"{}\",\"src\":\"{}\",\"ms\":{},\"ttl\":{},\"rcode\":\"{}\",\"answer\":\"{}\"}}",
         e.ts,
         match &e.device {
             Some(d) => format!("\"{}\"", esc(d)),
@@ -219,7 +239,13 @@ pub fn to_json(e: &Event) -> String {
         esc(&e.qname),
         esc(&e.qtype),
         if e.blocked { "block" } else { "allow" },
-        e.reason
+        e.reason,
+        e.detail.proto,
+        e.detail.src,
+        e.detail.ms,
+        e.detail.ttl,
+        e.detail.rcode,
+        esc(&e.detail.answer)
     )
 }
 
@@ -236,6 +262,7 @@ mod tests {
             qtype: "A".into(),
             blocked,
             reason: if blocked { "liste" } else { "" },
+            ..Default::default()
         }
     }
 
