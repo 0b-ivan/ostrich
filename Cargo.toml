@@ -1,0 +1,38 @@
+[package]
+name = "ostrich"
+version = "0.0.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Ostrich: selbst gehosteter DNS-Filter (Phase 0 Spike)"
+
+[lib]
+name = "ostrich"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ostrich"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "signal", "fs", "io-util"] }
+hyper = { version = "1", features = ["server", "client", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "client-legacy", "http1", "http2"] }
+http-body-util = "0.1"
+hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "http2", "webpki-tokio", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-pemfile = "2"
+hickory-proto = { version = "0.25", default-features = false, features = ["std"] }
+arc-swap = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+base64 = "0.22"
+
+[dev-dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

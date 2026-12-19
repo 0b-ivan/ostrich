@@ -1,0 +1,9 @@
+services:
+  ostrich:
+    build: ..
+    restart: unless-stopped
+    network_mode: host        # DoH direkt auf dem Host-Port, keine NAT-Schicht
+    volumes:
+      - ./data:/data          # ostrich.toml, Zertifikate, Listen-Cache
+    read_only: true
+    cap_drop: [ALL]

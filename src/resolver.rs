@@ -1,0 +1,43 @@
+//! Pipeline: parsen -> filtern -> Upstream. Kennt kein HTTP.
+use crate::filter::{Filter, Verdict};
+use crate::upstream::Upstream;
+use arc_swap::ArcSwap;
+use hickory_proto::op::{Message, MessageType, OpCode, ResponseCode};
+use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
+use std::sync::Arc;
+
+pub struct Resolver {
+    pub filter: Arc<ArcSwap<Filter>>,
+    pub upstream: Upstream,
+}
+
+impl Resolver {
+    /// Wire-Bytes rein, Wire-Bytes raus. `Err` = Anfrage unbrauchbar (-> HTTP 400/502).
+    pub async fn handle(&self, wire: &[u8], device: Option<&str>) -> Result<Vec<u8>, String> {
+        let msg = Message::from_bytes(wire).map_err(|e| format!("bad query: {e}"))?;
+        if msg.message_type() != MessageType::Query || msg.op_code() != OpCode::Query {
+            return Err("not a query".into());
+        }
+        let Some(q) = msg.queries().first() else {
+            return Err("no question".into());
+        };
+        let name = q.name().to_ascii();
+        let verdict = self.filter.load().check(&name);
+        let blocked = matches!(verdict, Verdict::Denied | Verdict::Listed);
+        eprintln!(
+            "q dev={} {} {:?} {}",
+            device.unwrap_or("-"),
+            name,
+            q.query_type(),
+            if blocked { "BLOCK" } else { "ok" }
+        );
+        if blocked {
+            let mut resp = Message::error_msg(msg.id(), msg.op_code(), ResponseCode::NXDomain);
+            resp.set_recursion_desired(msg.recursion_desired());
+            resp.set_recursion_available(true);
+            resp.add_query(q.clone());
+            return resp.to_bytes().map_err(|e| e.to_string());
+        }
+        self.upstream.query(wire.to_vec()).await
+    }
+}

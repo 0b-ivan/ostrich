@@ -1,0 +1,70 @@
+//! DoH-Upstream (RFC 8484, POST) mit offener Verbindung (Keep-Alive).
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::{Method, Request};
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_util::client::legacy::{connect::HttpConnector, Client};
+use hyper_util::rt::TokioExecutor;
+
+pub type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+
+#[allow(deprecated)]
+pub fn https_client() -> HttpsClient {
+    let https = HttpsConnectorBuilder::new()
+        .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+        .expect("tls provider")
+        .https_or_http()
+        .enable_http1()
+        .enable_http2()
+        .build();
+    Client::builder(TokioExecutor::new()).build(https)
+}
+
+pub struct Upstream {
+    client: HttpsClient,
+    url: String,
+}
+
+impl Upstream {
+    pub fn new(client: HttpsClient, url: String) -> Self {
+        Self { client, url }
+    }
+
+    pub async fn query(&self, wire: Vec<u8>) -> Result<Vec<u8>, String> {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(&self.url)
+            .header("content-type", "application/dns-message")
+            .header("accept", "application/dns-message")
+            .body(Full::new(Bytes::from(wire)))
+            .map_err(|e| e.to_string())?;
+        let fut = self.client.request(req);
+        let resp = tokio::time::timeout(std::time::Duration::from_secs(5), fut)
+            .await
+            .map_err(|_| "upstream timeout".to_string())?
+            .map_err(|e| format!("upstream: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("upstream status {}", resp.status()));
+        }
+        let body = resp.into_body().collect().await.map_err(|e| e.to_string())?;
+        Ok(body.to_bytes().to_vec())
+    }
+}
+
+/// Einfaches Laden einer URL (Listen-Download).
+pub async fn fetch_text(client: &HttpsClient, url: &str) -> Result<String, String> {
+    let req = Request::builder()
+        .uri(url)
+        .header("user-agent", "ostrich/0.0.1")
+        .body(Full::new(Bytes::new()))
+        .map_err(|e| e.to_string())?;
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(60), client.request(req))
+        .await
+        .map_err(|_| "timeout".to_string())?
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("status {}", resp.status()));
+    }
+    let body = resp.into_body().collect().await.map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&body.to_bytes()).into_owned())
+}
