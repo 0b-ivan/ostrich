@@ -59,7 +59,6 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .map .a.cl:not(.hot){stroke-dasharray:5 5}
 .map .t{cursor:pointer;fill:#c4c4c4;stroke:#141414;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .t.hot{fill:#fff}
-.map .sand{fill:none;stroke:#a0a0a0}
 .map .a.cl{stroke-width:2.4}
 .map .pl{fill:#fff;pointer-events:none}
 .map .t.sel{stroke:#fff;stroke-width:3}

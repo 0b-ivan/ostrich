@@ -534,7 +534,11 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
         Some(l) if l.lat != 0.0 || l.lon != 0.0 => {
             eprintln!("karte: Server-Standort {} aus der IP von {host}", l.label());
             handle.set_server(Some(ServerLoc {
-                source: "aus der IP deines Hostnamens",
+                source: if cfg.server_name.is_empty() {
+                    "aus der IP deines Hostnamens"
+                } else {
+                    "aus der IP deines Hostnamens, Name aus der Konfiguration"
+                },
                 name: named(l.label()),
                 lat: l.lat,
                 lon: l.lon,
