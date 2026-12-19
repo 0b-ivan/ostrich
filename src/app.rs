@@ -29,6 +29,8 @@ pub struct App {
     pub client: HttpsClient,
     /// Derselbe Upstream wie im Resolver (Klon mit gemeinsamer Liste).
     pub upstream: crate::upstream::Upstream,
+    /// Derselbe Cache wie im Resolver (für die Server-Infos auf der Karte).
+    pub cache: Arc<crate::cache::Cache>,
     pub sessions: Sessions,
     pub list_status: Mutex<Vec<ListStatus>>,
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)

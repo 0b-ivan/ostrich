@@ -170,8 +170,14 @@ async fn run() -> Result<(), String> {
             .clone()
             .unwrap_or_else(|| cfg.upstream_fallback.clone()),
     );
+    let cache = Arc::new(
+        ostrich::cache::Cache::new(cfg.cache_size)
+            .with_stale(Duration::from_secs(cfg.serve_stale_hours * 3600)),
+    );
+    ostrich::sysinfo::start();
     let app = Arc::new(App {
         upstream: upstream.clone(),
+        cache: cache.clone(),
         cfg: cfg.clone(),
         store,
         filter: filter.clone(),
@@ -209,10 +215,7 @@ async fn run() -> Result<(), String> {
         live: live.clone(),
         stats: stats.clone(),
         geo: geo.clone(),
-        cache: Arc::new(
-            ostrich::cache::Cache::new(cfg.cache_size)
-                .with_stale(Duration::from_secs(cfg.serve_stale_hours * 3600)),
-        ),
+        cache,
         policy: ostrich::inspect::Policy {
             rebinding: cfg.rebinding_protection,
             zones: cfg.local_zones.clone(),
@@ -259,6 +262,7 @@ async fn run() -> Result<(), String> {
                     .collect();
             let total = names.len();
             let started = res.preheat(names).await;
+            res.cache.note_preheat(started, total);
             eprintln!("cache: {started} Anfragen für {total} beliebte Domains vorab gestellt");
         });
     }

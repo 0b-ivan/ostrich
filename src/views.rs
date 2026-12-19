@@ -155,6 +155,156 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     page("stats", "Statistik", &body, true, mode)
 }
 
+fn bytes_text(b: u64) -> String {
+    match b {
+        0..=1023 => format!("{b} B"),
+        1024..=1_048_575 => format!("{} KiB", b / 1024),
+        1_048_576..=1_073_741_823 => format!("{:.1} MiB", b as f64 / 1_048_576.0).replace('.', ","),
+        _ => format!("{:.1} GiB", b as f64 / 1_073_741_824.0).replace('.', ","),
+    }
+}
+
+fn duration_text(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs} s"),
+        60..=3599 => format!("{} Min", secs / 60),
+        3600..=86399 => format!("{} Std {} Min", secs / 3600, secs % 3600 / 60),
+        _ => format!("{} Tage {} Std", secs / 86400, secs % 86400 / 3600),
+    }
+}
+
+/// Infofeld zum Server-Punkt auf der Karte: Cache, Ressourcen des Prozesses, Upstream, Listen.
+fn server_panel(app: &App, now: u64, close: &str) -> String {
+    let dash = || "–".to_string();
+    let d = app.stats.summary(now, 1);
+    let answered = d.total.saturating_sub(d.blocked);
+    let mut o = format!(
+        "<div class=\"panel\"><div class=\"row\"><h2>Ostrich-Server</h2><a class=\"btn sm\" href=\"{close}\">[ Schließen ]</a></div>"
+    );
+
+    // Cache
+    let c = &app.cache;
+    o.push_str("<h3>Cache</h3>");
+    o.push_str(&kv(&[
+        (
+            format!("{} / {}", num(c.len() as u64), num(c.capacity() as u64)),
+            "Einträge",
+        ),
+        (pct(d.cache_hits.min(answered), answered), "Treffer heute"),
+        (num(d.stale_served), "Veraltet geliefert"),
+        (num(d.prefetches), "Vorab erneuert"),
+        (
+            c.preheated()
+                .map(|(q, n)| format!("{} / {}", num(q as u64), num(n as u64)))
+                .unwrap_or_else(dash),
+            "Vorgewärmt (Anfr. / Dom.)",
+        ),
+    ]));
+
+    // Ressourcen
+    let (cpu_min, cpu_all) = crate::sysinfo::cpu_percent();
+    let pc = |v: Option<f64>| {
+        v.map(|v| format!("{v:.1} %").replace('.', ","))
+            .unwrap_or_else(dash)
+    };
+    o.push_str("<h3>Ressourcen (Ostrich-Prozess)</h3>");
+    o.push_str(&kv(&[
+        (
+            crate::sysinfo::rss_bytes()
+                .map(bytes_text)
+                .unwrap_or_else(dash),
+            "RAM",
+        ),
+        (pc(cpu_min), "CPU, letzte Minute"),
+        (pc(cpu_all), "CPU, seit Start"),
+        (
+            duration_text(crate::sysinfo::uptime().as_secs()),
+            "Laufzeit",
+        ),
+        (
+            crate::sysinfo::threads().map(num).unwrap_or_else(dash),
+            "Threads",
+        ),
+        (
+            bytes_text(crate::sysinfo::dir_size(&app.cfg.data_dir)),
+            "Daten auf der Platte",
+        ),
+    ]));
+    o.push_str(
+        "<p class=\"meta\">CPU in Prozent eines Kerns. RAM und Threads nur unter Linux.</p>",
+    );
+
+    // Upstream
+    let pts = app.stats.series(now, 1);
+    let hu = crate::charts::up_hist(&pts);
+    let ms = |p: f64| {
+        crate::stats::quantile_us(&hu, p)
+            .map(|us| format!("≈ {} ms", num(us / 1000).replace('.', "")))
+            .unwrap_or_else(dash)
+    };
+    o.push_str("<h3>Upstream</h3>");
+    o.push_str(&kv(&[
+        (ms(0.5), "Median heute"),
+        (ms(0.95), "p95 heute"),
+        (num(d.upstream_errors), "Fehler (Anfragen)"),
+        (num(d.refresh_errors), "Fehler im Hintergrund"),
+    ]));
+    let mut rows: Vec<(String, String)> = vec![];
+    for (i, t) in app.upstream.status_full().iter().enumerate() {
+        let mut state = vec![match (t.ok, t.active) {
+            (true, true) => "aktiv",
+            (true, false) => "bereit",
+            _ => "ausgefallen",
+        }
+        .to_string()];
+        if let Some(m) = t.ms {
+            state.push(format!("{m} ms"));
+        }
+        let host = t.url.split('/').nth(2).unwrap_or(&t.url);
+        rows.push((state.join(" · "), format!("{}. {host}", i + 1)));
+    }
+    o.push_str(&kv(&rows));
+
+    // Listen
+    let ls = app.list_status.lock().unwrap().clone();
+    let total: usize = ls.iter().map(|l| l.entries).sum();
+    o.push_str("<h3>Blocklisten</h3>");
+    o.push_str(&kv(&[
+        (num(total as u64), "Einträge gesamt"),
+        (num(ls.len() as u64), "Listen"),
+    ]));
+    if !ls.is_empty() {
+        o.push_str("<table>");
+        for l in &ls {
+            o.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td></tr>",
+                esc(&l.name),
+                match &l.error {
+                    Some(e) => format!("Fehler: {}", esc(e)),
+                    None => num(l.entries as u64),
+                }
+            ));
+        }
+        o.push_str("</table>");
+    }
+    o.push_str("<p><a class=\"btn\" href=\"/stats\">[ Zur Statistik ]</a></p></div>");
+    o
+}
+
+/// Zwei Spalten: Bezeichnung, Wert. Kompakter als Kacheln, am Handy lesbar.
+fn kv<S: AsRef<str>, T: AsRef<str>>(rows: &[(S, T)]) -> String {
+    let mut t = String::from("<table class=\"kv\">");
+    for (v, l) in rows {
+        t.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td></tr>",
+            esc(l.as_ref()),
+            esc(v.as_ref())
+        ));
+    }
+    t.push_str("</table>");
+    t
+}
+
 /// Kleine Zähler-Kacheln wie in der Statistik.
 fn counters(items: &[(String, &str)]) -> String {
     let mut s = String::from("<div class=\"counters\">");
@@ -237,6 +387,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     };
     let sel_dev = q.get("dev").filter(|d| !d.is_empty()).map(String::as_str);
     let sel_tgt = q.get("ort").filter(|d| !d.is_empty()).map(String::as_str);
+    let sel_server = q.get("server").map(String::as_str) == Some("1");
 
     let mut body = String::from("<div class=\"row\"><h1>Karte</h1></div>");
     body.push_str("<p class=\"mute\">Von deinen Geräten über den Ostrich-Server zu den Servern, die sie erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.</p>");
@@ -295,6 +446,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let sel = match (sel_dev, sel_tgt) {
         (Some(d), _) => format!("&amp;dev={}", crate::worldmap::urlenc(d)),
         (_, Some(o)) => format!("&amp;ort={}", crate::worldmap::urlenc(o)),
+        _ if sel_server => "&amp;server=1".to_string(),
         _ => String::new(),
     };
     let lv = if live { "&amp;live=1" } else { "" };
@@ -481,6 +633,8 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             "<p><a class=\"btn\" href=\"/log?geraet={}\">[ Im Log zeigen ]</a></p></div>",
             crate::worldmap::urlenc(dev)
         ));
+    } else if sel_server {
+        body.push_str(&server_panel(app, now, &mk(view, false)));
     } else if let Some(key) = sel_tgt {
         let mine: Vec<_> = ev.iter().filter(|e| e.target.key() == key).collect();
         let label = mine

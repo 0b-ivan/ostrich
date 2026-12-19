@@ -28,6 +28,7 @@ pub mod resolver;
 pub mod setup;
 pub mod state;
 pub mod stats;
+pub mod sysinfo;
 pub mod tls;
 pub mod tz;
 pub mod upstream;

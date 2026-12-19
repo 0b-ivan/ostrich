@@ -88,3 +88,4 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .uprow:has(select option[value=eigen]:checked) .upcustom{display:flex!important}
 @supports not selector(:has(*)){.upcustom{display:flex!important}}
 @media(max-width:700px){.uprow{grid-template-columns:1fr}.upstate{min-height:0}}
+.kv{margin:4px 0 16px}.kv td:last-child{text-align:right;white-space:nowrap}
