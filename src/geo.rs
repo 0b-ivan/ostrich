@@ -57,6 +57,8 @@ pub struct Ev {
     /// Zeitpunkt in Millisekunden (Unix), für die Reihenfolge der Pulse.
     pub ms: u64,
     pub t: u64,
+    /// Aus dem Cache beantwortet: der Zielserver wurde nicht gefragt.
+    pub cached: bool,
     pub target: LocRef,
     pub device: Option<Arc<str>>,
     pub domain: Arc<str>,
@@ -126,7 +128,14 @@ impl GeoHandle {
         }
     }
 
-    pub fn record(&self, now: u64, target: LocRef, device: Option<&str>, domain: &str) {
+    pub fn record(
+        &self,
+        now: u64,
+        target: LocRef,
+        device: Option<&str>,
+        domain: &str,
+        cached: bool,
+    ) {
         let mut g = self.events.lock().unwrap();
         if g.len() == EVENT_CAP {
             g.pop_front();
@@ -138,6 +147,7 @@ impl GeoHandle {
             seq: self.seq.fetch_add(1, Ordering::Relaxed) + 1,
             ms,
             t: now,
+            cached,
             target,
             device: device.map(Arc::from),
             domain: Arc::from(domain),
@@ -571,7 +581,13 @@ mod seq_tests {
         });
         assert_eq!(g.since_seq(0, 10).0, 0);
         for i in 0..5 {
-            g.record(100 + i, loc.clone(), Some("iphone"), "a.example");
+            g.record(
+                100 + i,
+                loc.clone(),
+                Some("iphone"),
+                "a.example",
+                i % 2 == 0,
+            );
         }
         let (seq, all) = g.since_seq(0, 10);
         assert_eq!(seq, 5);

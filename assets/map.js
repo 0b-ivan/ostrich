@@ -100,7 +100,7 @@
 
   // Live: Karte alle 5 s neu zeichnen (neue Ziele, Alterung) und jede echte Anfrage als Puls zeigen.
   // Pulse kommen vom Server (/map/events, Abfrage jede Sekunde): ein Puls je erlaubter Anfrage,
-  // Gerät -> Ostrich-Server (ein Strang je Gerät/Ort) -> Zielort. Geblockte Anfragen haben keinen Zielort.
+  // Hin (Ring): Gerät -> Ostrich-Server -> Zielort, zurück (gefüllt): die Antwort. Aus dem Cache beantwortete Anfragen laufen nur bis zum Server und zurück. Geblockte Anfragen haben keinen Zielort.
   if (box.getAttribute('data-live') === '1') {
     var NS = 'http://www.w3.org/2000/svg';
     var MAXP = 20, MAXFAT = 8, WIN = 900;
@@ -134,24 +134,28 @@
       var tp = tmap[e.k];
       if (!tp) { redraw(false); return; }          // neues Ziel: Karte neu zeichnen lassen
       var sp = e.d ? dmap[e.d] : null;
-      var l1 = sp ? sp.getTotalLength() : 0, l2 = tp.getTotalLength();
+      if (e.c && !sp) return;                       // aus dem Cache und Gerät ohne Strang: nichts zu zeigen
+      var l1 = sp ? sp.getTotalLength() : 0, l2 = e.c ? 0 : tp.getTotalLength();
       var v = svg().viewBox.baseVal, k = box.clientWidth / v.width;
       var c = document.createElementNS(NS, 'circle');
       c.setAttribute('r', ((fat ? 5.5 : 3.2) / k).toFixed(2));
-      c.setAttribute('class', 'pl');
+      c.setAttribute('class', 'pl rq');             // Hin: Ring (Anfrage), zurück: gefüllt (Antwort)
       c.style.display = 'none';
       layer.appendChild(c);
-      active.push({ c: c, sp: sp, tp: tp, l1: l1, l2: l2, at: performance.now() + delay,
-        dur: Math.max(600, Math.min(2200, 400 + (l1 + l2) * k * 1.5)) });
+      var leg = Math.max(400, Math.min(1600, 300 + (l1 + l2) * k * 1.2));
+      active.push({ c: c, sp: sp, tp: tp, l1: l1, l2: l2, at: performance.now() + delay, leg: leg, back: false });
       if (!raf) raf = requestAnimationFrame(frame);
     }
     function frame(now) {
       raf = 0;
       active = active.filter(function (p) {
-        var t = (now - p.at) / p.dur;
+        var t = (now - p.at) / p.leg;                // 0..1 Hin, 1..2 zurück
         if (t < 0) return true;
-        if (t >= 1 || !p.c.parentNode || !p.tp.ownerSVGElement) { if (p.c.parentNode) p.c.parentNode.removeChild(p.c); return false; }
-        var d = t * (p.l1 + p.l2), path = p.tp;
+        if (t >= 2 || !p.c.parentNode || (p.tp && !p.tp.ownerSVGElement)) { if (p.c.parentNode) p.c.parentNode.removeChild(p.c); return false; }
+        var back = t >= 1;
+        if (back && !p.back) { p.back = true; p.c.setAttribute('class', 'pl'); }
+        var f = back ? 2 - t : t;                    // Weg entlang Gerät -> Server -> Ziel, zurück rückwärts
+        var d = f * (p.l1 + p.l2), path = p.tp;
         if (d < p.l1) path = p.sp; else d -= p.l1;
         var pt = path.getPointAtLength(d);
         p.c.setAttribute('cx', pt.x.toFixed(1)); p.c.setAttribute('cy', pt.y.toFixed(1));

@@ -61,6 +61,7 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .map .t.hot{fill:#fff}
 .map .a.cl{stroke-width:2.4}
 .map .pl{fill:#fff;pointer-events:none}
+.map .pl.rq{fill:#141414;stroke:#fff;stroke-width:1.4;vector-effect:non-scaling-stroke}
 .map .t.sel{stroke:#fff;stroke-width:3}
 .map .c{cursor:pointer;fill:#141414;stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .c.sel{fill:#fff}

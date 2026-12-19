@@ -107,10 +107,10 @@ fn describe(wire: &[u8]) -> (&'static str, u32, String) {
 }
 
 impl Resolver {
-    fn geo_record(&self, now: u64, answer: &[u8], name: &str, device: Option<&str>) {
+    fn geo_record(&self, now: u64, answer: &[u8], name: &str, device: Option<&str>, cached: bool) {
         if self.geo.enabled() {
             if let Some(loc) = first_ip(answer).and_then(|ip| self.geo.lookup(ip)) {
-                self.geo.record(now, loc, device, name);
+                self.geo.record(now, loc, device, name, cached);
             }
         }
     }
@@ -264,7 +264,7 @@ impl Resolver {
             if stale {
                 self.stats.record_stale(now);
             }
-            self.geo_record(now, &hit, &name, device);
+            self.geo_record(now, &hit, &name, device, true);
             if bg {
                 self.spawn_refresh(key, !stale);
             }
@@ -289,7 +289,7 @@ impl Resolver {
                 let detail = self.answer_detail(proto, "upstream", ms, &out);
                 self.log_event(now, device, &name, qt, false, ok_reason, detail);
                 self.stats.record(now, device, &name, false, false);
-                self.geo_record(now, &out, &name, device);
+                self.geo_record(now, &out, &name, device, false);
                 self.cache.put(key, &out, std::time::Instant::now());
                 Ok(out)
             }

@@ -147,7 +147,7 @@ pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
     let list: Vec<serde_json::Value> = ev
         .iter()
         .map(|e| {
-            serde_json::json!({"s": e.seq, "m": e.ms, "d": e.device.as_deref(), "k": e.target.key()})
+            serde_json::json!({"s": e.seq, "m": e.ms, "d": e.device.as_deref(), "k": e.target.key(), "c": e.cached})
         })
         .collect();
     crate::admin::resp(
@@ -337,7 +337,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         u8::from(live),
         render(&scene)
     ));
-    body.push_str(&format!("<p class=\"meta legend\">● Ostrich-Server (Standort {}) &nbsp;■ Gerät &nbsp;Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
+    body.push_str(&format!("<p class=\"meta legend\">● Ostrich-Server (Standort {}) &nbsp;■ Gerät &nbsp;Live: Ring = Anfrage auf dem Weg zum Ziel, gefüllter Punkt = Antwort auf dem Rückweg (aus dem Cache: nur bis zum Server). Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
     if server.is_none() && app.geo.loaded() {
         body.push_str("<p class=\"notice\">Der Server-Standort ist unbekannt. Setze <code>public_host</code> oder <code>server_lat</code> und <code>server_lon</code> in der Konfiguration.</p>");
     }
