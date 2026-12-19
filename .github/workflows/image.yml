@@ -26,6 +26,8 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64
+          build-args: |
+            LTO=${{ github.ref_name == 'main' && 'thin' || 'off' }}
           # main = Prod (Tags main, latest), staging = Test (Tag staging); dazu immer die SHA
           tags: |
             ghcr.io/0b-ivan/ostrich:${{ github.ref_name }}

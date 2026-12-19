@@ -31,7 +31,7 @@ def ostrich(folder):
         admin_addr = a.getsockname()
         admin = f"{host}:{admin_addr[1]}"
         doh = f"{host}:{b.getsockname()[1]}"
-    (folder / "state.toml").write_text("legacy_off = true\n")
+    (folder / "state.toml").write_text("legacy_off = true\ncategories = []\n")
     (folder / "ostrich.toml").write_text(f"""
 data_dir = "."
 admin_listen = "{admin}"
@@ -81,13 +81,32 @@ def query(doh, path, rcode):
         assert answer[:2] == wire[:2] and answer[2] & 128 and answer[3] & 15 == rcode
 
 
+def category(page, name, category_id, back):
+    with page.expect_request("**/lists/category") as sent:
+        page.locator("li.cat", has_text=name).get_by_role("button").click()
+    assert sent.value.method == "POST"
+    assert sent.value.post_data_json == {"id": category_id, "back": back}
+
+
+def security(page):
+    page.get_by_role("link", name="Sicherheit").click()
+    category(page, "Malware und Phishing", "malware", "/security")
+    rebinding = page.locator('form[action="/security/rebinding"] button')
+    expect(rebinding).to_have_attribute("aria-pressed", "true")
+    rebinding.click()
+    expect(rebinding).to_have_attribute("aria-pressed", "false")
+    rebinding.click()
+    expect(rebinding).to_have_attribute("aria-pressed", "true")
+    service = page.locator("li.cat", has_text="IPFS-Gateways").get_by_role("button")
+    service.click()
+    expect(page.locator("h1")).to_have_text("Sicherheit")
+    expect(service).to_have_attribute("aria-pressed", "true")
+    screenshot(page, "sicherheit")
+
+
 def lists(page, folder):
     page.get_by_role("link", name="Listen").click()
-    # Den Formularversand prüfen, ohne den externen Listenabruf auszulösen.
-    page.route("**/lists/category", lambda route: route.fulfill(status=204))
-    with page.expect_request("**/lists/category") as sent:
-        page.locator("li.cat", has_text="Werbung und Tracker").get_by_role("button").click()
-    assert sent.value.method == "POST" and sent.value.post_data == "id=werbung"
+    category(page, "Werbung und Tracker", "werbung", "/lists")
 
     page.locator(".sched").get_by_label("Name").fill("Abends")
     page.locator(".sched button").click()
@@ -162,8 +181,27 @@ def screenshot(page, name):
     )
 
 
+def reset_stats(page):
+    page.get_by_role("link", name="Statistik zurücksetzen").click()
+    word = page.get_by_label("Zur Bestätigung")
+    confirm = page.get_by_role("button", name="Endgültig löschen")
+    word.fill("nein")
+    confirm.click()
+    expect(page.locator(".notice")).to_contain_text("3 Anfragen")
+    word.fill("löschen")
+    confirm.click()
+    expect(page.locator(".notice")).to_have_text("Gelöscht.")
+    page.get_by_role("link", name="Statistik", exact=True).click()
+    page.get_by_role("link", name="7 Tage").click()
+    expect(page.locator(".kpi .v").first).to_have_text("0")
+    page.get_by_role("link", name="Log", exact=True).click()
+    expect(page.locator(".loglist li:not(.head)")).to_have_count(3)
+
+
 def check(page, folder, admin, doh, password):
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(admin + "/") else r.abort())
+    # Den Formularversand prüfen, ohne den externen Listenabruf auszulösen.
+    page.route("**/lists/category", lambda route: route.fulfill(status=204))
     page.goto(admin + "/login")
     screenshot(page, "login")
     page.get_by_label("Benutzer").fill("admin")
@@ -184,6 +222,7 @@ def check(page, folder, admin, doh, password):
     expect(page.locator(".devtab")).to_contain_text("demo")
     screenshot(page, "geraete")
     lists(page, folder)
+    security(page)
     log(page, doh, path)
 
     page.get_by_role("link", name="Statistik").click()
@@ -199,6 +238,7 @@ def check(page, folder, admin, doh, password):
     expect(page.locator(".notice")).to_contain_text("Nichts gespeichert")
     expect(page.get_by_label("Alles")).to_be_checked()
     screenshot(page, "einstellungen")
+    reset_stats(page)
     page.get_by_role("button", name="Abmelden").click()
     expect(page.locator("h1")).to_have_text("Anmelden")
 

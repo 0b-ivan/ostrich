@@ -15,11 +15,11 @@ LAN ─── DNS (53) ──────┘                                  �
 Der Resolver (`src/resolver.rs`) kennt kein HTTP. Er bekommt Bytes und gibt Bytes zurück.
 
 1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`). Bei DoH steht der Schlüssel unter `/dns-query/<schlüssel>`, bei DoT im Servernamen `<schlüssel>.<dot_domain>`. Für den gemeinsamen Zugang gibt es zusätzlich `/<gerät>` am Ende des Pfads oder `<gerät>--` vor dem Schlüssel im Servernamen. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
-2. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow, Deny, Blocklisten und aktive Zeitfenster. Eine Allow-Regel gewinnt immer. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht.
+2. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow und Kategorieausnahmen, Deny, Blocklisten und aktive Zeitfenster. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht.
 3. **Sichere Suche** (`src/safesearch.rs`). Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig greift separat auf Cache und Upstream zu und überspringt die reguläre Antwortprüfung.
 4. **Cache** (`src/cache.rs`). Der Schlüssel besteht aus Name, Typ, Klasse und DO-Bit. Bei einem Treffer muss die Anfrage nicht auf den Upstream warten.
 5. **Upstream** (`src/upstream.rs`). Ostrich fragt die DoH-Ziele per POST in der konfigurierten Reihenfolge ab. Nach einem Fehler rückt das Ziel für 30 Sekunden ans Ende. Sobald ein Ziel antwortet, endet die Suche.
-6. **Antwortprüfung** (`src/inspect.rs`). Bei regulären Antworten aus dem Cache oder vom Upstream prüft Ostrich CNAME- und HTTPS/SVCB-Ziele sowie private Adressen einschließlich `ipv4hint` und `ipv6hint`. Eine Allow-Regel für den angefragten Namen überspringt diese Prüfung. Lokale Zonen dürfen private Adressen liefern.
+6. **Antwortprüfung** (`src/inspect.rs`). Bei regulären Antworten aus dem Cache oder vom Upstream prüft Ostrich CNAME- und HTTPS/SVCB-Ziele sowie private Adressen einschließlich `ipv4hint` und `ipv6hint`. Bei einer Allow-Regel oder einer Kategorieausnahme für den angefragten Namen entfällt diese Prüfung. Lokale Zonen dürfen private Adressen liefern.
 7. **Log und Statistik**. Das Log folgt dem eingestellten Umfang. Die Statistik zählt unabhängig davon. Die Karte bekommt bei aktiver Standortsuche Ziel und Gerät.
 
 Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
@@ -27,7 +27,7 @@ Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 ## Filter und Listen
 
 - Eigene Listen und Kategorien ohne Zeitplan teilen eine Menge (`DomainSet`, sortierte 64-Bit-Hashes). Kategorien mit Zeitplan haben je eine eigene Menge. Dienste kommen aus dem eingebauten Katalog. Zeitfenster richten sich nach Ortszeit und können über Mitternacht gehen.
-- Formate je Zeile sind Hosts, reine Domain oder AdBlock. Bei `||domain^` endet der Name am Zirkumflex. Danach stehende Optionen wertet Ostrich nicht aus. Pfade und Optionen direkt nach dem Namen ohne Zirkumflex überspringt der Parser.
+- Formate je Zeile sind Hosts, reine Domain oder AdBlock. Eine reine Domainliste darf auch einzelne Endungen enthalten. Bei `||domain^` endet der Name am Zirkumflex. Danach stehende Optionen wertet Ostrich nicht aus. Pfade und Optionen direkt nach dem Namen ohne Zirkumflex überspringt der Parser.
 - Ein Update baut die Mengen neu und tauscht den Filter atomar (`arc-swap`). Das Lesen des Filters braucht keine Sperre. Regeländerungen verwenden die vorhandenen Listenmengen weiter.
 - Schlägt ein Listen-Download fehl, bleibt der Fehler in der Listenansicht sichtbar (`error` in der API).
 
@@ -55,7 +55,7 @@ Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 
 ## Karte
 
-Optional (Cargo-Feature `map`, Config `map_enabled`). Zu jeder erlaubten, nicht gecachten oder gecachten Antwort schlägt Ostrich das Land und die Stadt der Ziel-IP in der Standort-Datenbank nach (DB-IP Lite City, monatlich geladen nach `data/geo/`, grob 130 MB Download, geschätzt 100 bis 200 MB RAM, nicht gemessen). Geblockte Anfragen haben keinen Standort. Die Karte selbst ist serverseitig erzeugtes SVG (Natural Earth, Public Domain). Die Live-Ansicht holt neue Anfragen per `/map/events` und zeigt keine Domains, nur Gerät und Zielort. Der Pi-Zero-Build enthält die Karte nicht.
+Die Karte ist immer eingebaut und standardmäßig ausgeschaltet. Ist sie über `map_enabled` oder die Einstellungen aktiv, schlägt Ostrich bei erlaubten Antworten das Land und die Stadt der Ziel-IP in der Standort-Datenbank nach (DB-IP Lite City, monatlich geladen nach `data/geo/`, grob 130 MB Download, geschätzt 100 bis 200 MB RAM, nicht gemessen). Geblockte Anfragen haben keinen Standort. Die Karte selbst ist serverseitig erzeugtes SVG (Natural Earth, Public Domain). Die Live-Ansicht holt neue Anfragen per `/map/events` und zeigt keine Domains, nur Gerät und Zielort.
 
 ## Dateien unter `data/`
 

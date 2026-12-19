@@ -34,6 +34,8 @@ async fn main() {
 /// Erststart: Zustand aus der Config übernehmen.
 fn seed(cfg: &Config) -> State {
     let mut st = State::default();
+    // Neue Installation: Bedrohungsfeeds an (Malware, Phishing, Betrug).
+    st.categories.push("malware".into());
     for (i, url) in cfg.lists.iter().enumerate() {
         let name = url
             .split('/')
@@ -122,6 +124,7 @@ async fn run() -> Result<(), String> {
     );
     live.set_legacy(!st.legacy_off);
     live.set_safe(st.safesearch);
+    live.set_rebinding(st.rebinding.unwrap_or(cfg.rebinding_protection));
     let geo = Arc::new(ostrich::geo::GeoHandle::new(
         st.map_enabled.unwrap_or(cfg.map_enabled),
     ));
@@ -169,6 +172,7 @@ async fn run() -> Result<(), String> {
         &store.snapshot(),
         Arc::new(DomainSet::new()),
         &Default::default(),
+        Default::default(),
     )));
     // Upstream: Wert aus der Oberfläche (state.toml) vor Wert aus der Config.
     let st = store.snapshot();
@@ -198,6 +202,7 @@ async fn run() -> Result<(), String> {
         sessions: Sessions::default(),
         list_status: Mutex::new(vec![]),
         cat_sets: Mutex::new(Default::default()),
+        cat_allow: Mutex::new(Default::default()),
         jwks: Mutex::new((0, String::new())),
     });
     app.reload_lists().await;

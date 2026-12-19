@@ -259,17 +259,18 @@ pub async fn fetch_text(client: &HttpsClient, url: &str) -> Result<String, Strin
         .header("user-agent", "ostrich/0.0.1")
         .body(Full::new(Bytes::new()))
         .map_err(|e| e.to_string())?;
-    let resp = tokio::time::timeout(std::time::Duration::from_secs(60), client.request(req))
+    // Große Listen (neu registrierte Domains: 65 MB) brauchen länger als ein Probe-Aufruf.
+    let limit = std::time::Duration::from_secs(300);
+    let resp = tokio::time::timeout(limit, client.request(req))
         .await
         .map_err(|_| "timeout".to_string())?
         .map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("status {}", resp.status()));
     }
-    let body = resp
-        .into_body()
-        .collect()
+    let body = tokio::time::timeout(limit, resp.into_body().collect())
         .await
+        .map_err(|_| "timeout".to_string())?
         .map_err(|e| e.to_string())?;
     Ok(String::from_utf8_lossy(&body.to_bytes()).into_owned())
 }

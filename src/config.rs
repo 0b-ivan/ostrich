@@ -71,7 +71,7 @@ pub struct Config {
     pub rebinding_protection: bool,
     /// Zonen, in denen private Adressen erlaubt sind.
     pub local_zones: Vec<String>,
-    /// Weltkarte (Land der Zielserver). Nur in Builds mit dem Feature `map`.
+    /// Weltkarte für die Standorte der Zielserver einschalten.
     pub map_enabled: bool,
     /// Eigene Quelle für die Standort-Datenbank (gzip-CSV). Leer = DB-IP Lite City, aktueller Monat.
     pub map_db_url: String,
@@ -82,6 +82,9 @@ pub struct Config {
     pub server_name: String,
     /// Öffentlicher Hostname für die angezeigte DoH-Adresse, z. B. `dns.example.com`.
     pub public_host: String,
+    /// Öffentlicher Port der DoH-Adresse. 0 = automatisch: der Port von `listen`, wenn Ostrich auf allen
+    /// Adressen lauscht (direkt erreichbar), sonst 443/80 (hinter einem Reverse-Proxy).
+    pub public_port: u16,
     /// Query-Log: aus / geblockt / alles.
     pub log_mode: LogMode,
     /// Aufbewahrung der Tagesdateien in Tagen.
@@ -124,6 +127,7 @@ impl Default for Config {
             server_lon: None,
             server_name: String::new(),
             public_host: String::new(),
+            public_port: 0,
             cache_size: 4096,
             timezone: String::new(),
             serve_stale_hours: 24,

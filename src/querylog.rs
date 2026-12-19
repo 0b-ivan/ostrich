@@ -158,6 +158,29 @@ impl QueryLog {
         Ok(pending.len())
     }
 
+    /// Alles löschen: RAM-Puffer, noch nicht geschriebene Einträge und alle Tagesdateien.
+    /// Gibt die Zahl der gelöschten Dateien zurück.
+    pub fn clear(&self) -> usize {
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.ring.clear();
+            g.pending.clear();
+        }
+        let mut n = 0;
+        if let Ok(rd) = std::fs::read_dir(&self.dir) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with("log-")
+                    && name.ends_with(".ndjson.gz")
+                    && std::fs::remove_file(e.path()).is_ok()
+                {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
     /// Löscht Tagesdateien, die älter als `days` Tage sind.
     pub fn prune(&self, now: u64, days: u64) -> usize {
         prune_dir(&self.dir, now, days)

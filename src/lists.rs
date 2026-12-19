@@ -41,8 +41,23 @@ pub fn parse_into(text: &str, set: &mut DomainSet) {
                     }
                 }
             }
-            _ => push(first, set),
+            _ => push_plain(first, set),
         }
+    }
+}
+
+/// Reine Domainliste: zusätzlich sind einzelne Endungen erlaubt (`icu`), wie in der Liste der Missbrauchs-Endungen.
+fn push_plain(d: &str, set: &mut DomainSet) {
+    let t = d.trim().trim_start_matches("*.");
+    let tld = (2..=63).contains(&t.len())
+        && t.as_bytes()[0].is_ascii_lowercase()
+        && t.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !matches!(t, "local" | "localhost" | "localdomain" | "broadcasthost");
+    if tld {
+        set.insert(t);
+    } else {
+        push(d, set);
     }
 }
 
@@ -167,5 +182,17 @@ mod tests {
         ] {
             assert!(!set.matches(name), "{name}");
         }
+    }
+
+    #[test]
+    fn endungen_in_reiner_liste() {
+        let mut s = DomainSet::new();
+        parse_into("icu\ncfd\nxn--p1ai\nlocalhost\nA.ICU\n", &mut s);
+        s.finish();
+        assert!(s.matches("evil.icu"));
+        assert!(s.matches("cfd"));
+        assert!(s.matches("beispiel.xn--p1ai"));
+        assert!(!s.matches("localhost"));
+        assert!(!s.matches("example.com"));
     }
 }

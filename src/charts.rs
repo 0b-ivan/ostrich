@@ -323,6 +323,11 @@ mod tests {
     }
 
     #[test]
+    fn histogramm_ohne_daten() {
+        assert!(histogram(&[], &[], "t", 600.0).contains("<svg"));
+    }
+
+    #[test]
     fn nice() {
         assert_eq!(nice_max(0), 1);
         assert_eq!(nice_max(7), 10);

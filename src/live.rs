@@ -91,6 +91,7 @@ pub struct Live {
     keys: ArcSwap<std::collections::HashMap<String, String>>,
     legacy_on: std::sync::atomic::AtomicBool,
     safe: ArcSwap<crate::safesearch::SafeSearch>,
+    rebinding: std::sync::atomic::AtomicBool,
 }
 
 impl Live {
@@ -102,6 +103,7 @@ impl Live {
             keys: ArcSwap::from_pointee(Default::default()),
             legacy_on: std::sync::atomic::AtomicBool::new(true),
             safe: ArcSwap::from_pointee(Default::default()),
+            rebinding: std::sync::atomic::AtomicBool::new(true),
         })
     }
 
@@ -144,6 +146,14 @@ impl Live {
 
     pub fn set_safe(&self, s: crate::safesearch::SafeSearch) {
         self.safe.store(Arc::new(s));
+    }
+
+    pub fn rebinding(&self) -> bool {
+        self.rebinding.load(Ordering::Relaxed)
+    }
+
+    pub fn set_rebinding(&self, on: bool) {
+        self.rebinding.store(on, Ordering::Relaxed);
     }
 
     pub fn set_legacy(&self, on: bool) {

@@ -6,12 +6,11 @@ Stand 20. Dezember 2026. Befunde und Fundstellen stehen im [Review](review-2026-
 
 | Aufgabe | Nutzen und Prüfkriterium | Aufwand | Risiko |
 |---|---|---|---|
-| Zielstand vor der Übernahme festlegen | Auf main entfällt ARMv6. Die Karte ist dort immer enthalten. Entscheiden, welche Ziele weiter unterstützt werden. Die [fünf Konflikte](review-2026-12-20.md#abgleich-mit-main) einzeln auflösen. Filterreihenfolge, Listen, Geräteadressen, alte Zustandsdateien und alle vorgesehenen Builds erneut prüfen. | M | hoch |
-| Hickory aktualisieren | Speicherbedarf und Laufzeit des DNS-Parsers begrenzen. Vor dem Wechsel auf eine Version ab 0.26.2 dieselben synthetischen Nachrichten mit beiden Versionen vergleichen. Alte Cache-Dateien, EDNS, HTTPS/SVCB und ARMv6 prüfen. Beide RustSec-Prüfungen müssen bestehen. | L | hoch |
+| Hickory aktualisieren | Speicherbedarf und Laufzeit des DNS-Parsers begrenzen. Vor dem Wechsel auf eine Version ab 0.26.2 dieselben synthetischen Nachrichten mit beiden Versionen vergleichen. Alte Cache-Dateien, EDNS und HTTPS/SVCB auf amd64 und arm64 prüfen. Beide RustSec-Prüfungen müssen bestehen. | L | hoch |
 | Upstream-Antworten einheitlich prüfen | Nur passende DNS-Antworten übernehmen. Länge, Antwortbit, ID und Frage prüfen. Für SafeSearch, Erneuerungen und normale Antworten dieselben Filter und Rebinding-Regeln anwenden. Fehlerfall und Ausweichziel mit lokalem Upstream testen. | M | hoch |
 | Entzug eines Gerätezugangs durchsetzen | Bei Schreibfehlern in der Oberfläche und API keinen Erfolg melden. Nach erfolgreichem Entzug auch eine schon offene DoT-Verbindung vor der nächsten Anfrage prüfen. Altzugang und Ablaufzeit einbeziehen. | M | hoch |
-| Zugangsdaten aus dem Betriebslog nehmen | Erstzugang, Schnellstart und Pi-Rauchtest zusammen umstellen. Den gemeinsamen Pfad nicht mehr ausgeben. Für `tracing` nur Ereignis, Protokoll und Fehlerklasse zulassen. Testlauf auf Namen, Domains, Adressen und Zugangsdaten im Betriebslog prüfen. Query-Log getrennt behandeln. | M | mittel |
-| Start und Listenabruf begrenzen | Fehlende explizite Konfiguration melden. Aus letzter gültiger Kopie starten. Download samt Inhalt zeitlich und nach Größe begrenzen. Bei Fehler die alte Kopie und den wirksamen Filter erhalten. | M | hoch |
+| Zugangsdaten aus dem Betriebslog nehmen | Erstzugang und Schnellstart zusammen umstellen. Den gemeinsamen Pfad nicht mehr ausgeben. Für `tracing` nur Ereignis, Protokoll und Fehlerklasse zulassen. Testlauf auf Namen, Domains, Adressen und Zugangsdaten im Betriebslog prüfen. Query-Log getrennt behandeln. | M | mittel |
+| Start und Listenabruf begrenzen | Fehlende explizite Konfiguration melden. Aus letzter gültiger Kopie starten. Gesamtdauer und Größe jedes Downloads begrenzen. Bei Fehler die alte Kopie und den wirksamen Filter erhalten. | M | hoch |
 | Speichergrenzen einhalten | Verhalten bei `log_ring = 0` festlegen. Pro Tag nur eine begrenzte Zahl frei benannter Geräte führen. Obergrenzen bei langem Testlauf und ohne Query-Log überprüfen. | S | mittel |
 | Ziele für Listen und Upstream-Tests begrenzen | Beim Upstream-Test aufgelöste Ziele vor dem Verbinden prüfen. Für eigene Listen erlaubte Protokolle und lokale Pfade getrennt festlegen. Bestehende interne Quellen vorab erfassen. | M | hoch |
 | Ausweichziele beim Speichern erhalten | Bei einer Änderung der Log-Einstellung bleiben alle Ziele erhalten. Nur geänderte Ziele prüfen. Drei Ziele und einen Ausfall im Test abdecken. | S | mittel |
@@ -37,7 +36,7 @@ Stand 20. Dezember 2026. Befunde und Fundstellen stehen im [Review](review-2026-
 
 | Aufgabe | Nutzen und Prüfkriterium | Aufwand | Risiko |
 |---|---|---|---|
-| Cache und Statistik unter Last messen | p50, p95 und Speicher bei voller Belegung, Verdrängung, Export und parallelem Zugriff auf dem Pi Zero messen. Erst danach Sperrdauer oder Datenhaltung ändern. | M | niedrig |
+| Cache und Statistik unter Last messen | p50, p95 und Speicher bei voller Belegung, Verdrängung, Export und parallelem Zugriff auf amd64 und arm64 messen. Erst danach Sperrdauer oder Datenhaltung ändern. | M | niedrig |
 | Oberfläche mit lokalen Testquellen prüfen | Kategorie wirklich abrufen, gültige Einstellungen speichern und die Karte mit kleinen lokalen Standortdaten betreiben. Tastaturwege, Zeittexte und Tabellen für Diagramme prüfen. | M | niedrig |
 | Container ohne Root im Betrieb prüfen | Hohe interne Ports und getrennte Netze mit den vorhandenen Proxys erproben. DoT, Client-Zuordnung und Schreibrechte des Datenverzeichnisses prüfen. | M | hoch |
 | Ausfall und Erholung länger beobachten | Externe Auflösung getrennt von Prozesszustand und Rückstellzeit überwachen. Neustart, abgelaufenen Cache, Wiederanlauf und zweiten Knoten im Testnetz vergleichen. | L | mittel |

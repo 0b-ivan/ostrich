@@ -214,7 +214,7 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     page("stats", "Statistik", &body, true, mode)
 }
 
-fn bytes_text(b: u64) -> String {
+pub(crate) fn bytes_text(b: u64) -> String {
     match b {
         0..=1023 => format!("{b} B"),
         1024..=1_048_575 => format!("{} KiB", b / 1024),
@@ -787,6 +787,29 @@ fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
         .collect()
 }
 
+/// Port-Teil (`:8443` oder leer) der öffentlichen DoH-Adresse. Standardports entfallen.
+pub(crate) fn public_port_part(listen: &str, public_port: u16, tls: bool) -> String {
+    let default_port: u16 = if tls { 443 } else { 80 };
+    let port = if public_port != 0 {
+        public_port
+    } else {
+        // Automatisch: Der interne Port zählt nur, wenn Ostrich auf allen Adressen lauscht. Bei einer
+        // bestimmten Adresse (z. B. 127.0.0.1 oder dem Docker-Netz) sitzt ein Reverse-Proxy davor.
+        let (ip, p) = listen.rsplit_once(':').unwrap_or(("", ""));
+        let open = matches!(ip.trim_matches(['[', ']']), "0.0.0.0" | "::" | "");
+        if open {
+            p.parse().unwrap_or(default_port)
+        } else {
+            default_port
+        }
+    };
+    if port == default_port {
+        String::new()
+    } else {
+        format!(":{port}")
+    }
+}
+
 pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
     let c = &app.cfg;
     let host = [&c.public_host, &c.acme_domain, &c.dot_domain]
@@ -795,13 +818,7 @@ pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
         .map(String::as_str)
         .unwrap_or("dein.host");
     let tls = c.tls_cert.is_some() || !c.acme_domain.is_empty();
-    let port = c.listen.rsplit(':').next().unwrap_or("");
-    let default_port = if tls { "443" } else { "80" };
-    let port = if port.is_empty() || port == default_port {
-        String::new()
-    } else {
-        format!(":{port}")
-    };
+    let port = public_port_part(&c.listen, c.public_port, tls);
     format!(
         "{}://{host}{port}/dns-query/{slug}/{device}",
         if tls { "https" } else { "http" }
@@ -888,6 +905,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
         Some("eingabe") => "Ungültige Eingabe.",
         Some("gespeichert") => "Gespeichert.",
+        Some("geloescht") => "Gelöscht.",
         Some("up_url") => "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host).",
         Some("up_test") => "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen.",
         Some("up_test_fb") => "Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
@@ -909,14 +927,10 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         radios("mode", app.log.mode().as_str(), &[("alles", "Alles"), ("geblockt", "Nur Geblocktes"), ("aus", "Aus")]),
         radios("days", &app.live.retention_days().to_string(), &[("1", "1 Tag"), ("7", "7 Tage"), ("30", "30 Tage")])
     ));
-    if crate::geo::AVAILABLE {
-        f.push_str(&format!(
-            "<h2>Karte</h2><div class=\"fields\">{}</div><p class=\"mute\">An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.</p>",
-            radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", "An"), ("aus", "Aus")])
-        ));
-    } else {
-        f.push_str("<h2>Karte</h2><p class=\"mute\">Dieser Build enthält das Karten-Modul nicht (kleiner Build für den Pi Zero).</p>");
-    }
+    f.push_str(&format!(
+        "<h2>Karte</h2><div class=\"fields\">{}</div><p class=\"mute\">An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.</p>",
+        radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", "An"), ("aus", "Aus")])
+    ));
     f.push_str(&upstream_fields(app));
     f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
     b.push_str(&f);
@@ -945,6 +959,8 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         }
         b.push_str("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>");
     }
+
+    b.push_str("<h2 class=\"danger\">Daten</h2><p class=\"mute\">Statistik und Verlauf löschen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben. Das ist kein Werksreset.</p><div class=\"actions\"><a class=\"btn\" href=\"/data/confirm?action=stats\">[ Statistik zurücksetzen ]</a><a class=\"btn\" href=\"/data/confirm?action=all\">[ Alle meine Daten löschen ]</a></div>");
 
     if mode == Mode::Local {
         b.push_str("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
@@ -1057,5 +1073,25 @@ mod tests {
         assert_eq!(num(1234567), "1.234.567");
         assert_eq!(pct(1, 4), "25,0 %");
         assert_eq!(pct(0, 0), "0 %");
+    }
+}
+
+#[cfg(test)]
+mod adress_tests {
+    use super::public_port_part;
+
+    #[test]
+    fn oeffentlicher_port() {
+        // hinter Reverse-Proxy: gebundene Adresse ist nicht offen, Port entfällt
+        assert_eq!(public_port_part("172.27.0.1:9453", 0, true), "");
+        assert_eq!(public_port_part("127.0.0.1:8443", 0, true), "");
+        // direkt erreichbar
+        assert_eq!(public_port_part("0.0.0.0:8443", 0, true), ":8443");
+        assert_eq!(public_port_part("[::]:8443", 0, true), ":8443");
+        assert_eq!(public_port_part("0.0.0.0:443", 0, true), "");
+        assert_eq!(public_port_part("0.0.0.0:80", 0, false), "");
+        // ausdrücklich gesetzt gewinnt immer
+        assert_eq!(public_port_part("0.0.0.0:9453", 443, true), "");
+        assert_eq!(public_port_part("127.0.0.1:9453", 8443, true), ":8443");
     }
 }

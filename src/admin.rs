@@ -140,6 +140,7 @@ fn nav_items() -> Vec<(&'static str, &'static str)> {
     v.extend([
         ("rules", "Regeln"),
         ("lists", "Listen"),
+        ("security", "Sicherheit"),
         ("devices", "Geräte"),
         ("stats", "Statistik"),
         ("settings", "Einstellungen"),
@@ -624,6 +625,45 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             sync_keys(&app);
             redirect("/setup", None)
         }
+        (Method::GET, "/data/confirm") => {
+            let all = query.get("action").map(String::as_str) == Some("all");
+            let n = app.stats.summary(now_secs(), 365).total;
+            let (files, size) = log_files(&app.cfg.data_dir);
+            let what = if all {
+                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} im Speicher, {} Dateien mit {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(app.log.recent(usize::MAX).len() as u64), files, crate::views::bytes_text(size))
+            } else {
+                format!("Statistik ({} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte", crate::views::num(n))
+            };
+            let (title, url) = if all {
+                ("Alle meine Daten löschen", "/data/all")
+            } else {
+                ("Statistik zurücksetzen", "/data/stats")
+            };
+            let body = format!(
+                "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>Achtung:</strong> Gelöscht wird: {what}. Das lässt sich nicht rückgängig machen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben.</p><form method=\"post\" action=\"{url}\" class=\"fields\"><label>Zur Bestätigung „löschen“ eintippen<input name=\"word\" autocomplete=\"off\" required></label><button class=\"btn\">[ Endgültig löschen ]</button><a href=\"/settings\">Abbrechen</a></form>"
+            );
+            page("settings", title, &body, true, mode)
+        }
+        (Method::POST, p @ ("/data/stats" | "/data/all")) => {
+            let w = f("word").trim().to_lowercase();
+            if w != "löschen" && w != "loeschen" {
+                return redirect(
+                    &format!(
+                        "/data/confirm?action={}",
+                        if p == "/data/all" { "all" } else { "stats" }
+                    ),
+                    None,
+                );
+            }
+            let _ = app.stats.clear();
+            app.geo.clear_history();
+            if p == "/data/all" {
+                app.log.clear();
+                app.cache.clear();
+                let _ = std::fs::remove_file(app.cfg.data_dir.join("cache.json"));
+            }
+            redirect("/settings?m=geloescht", None)
+        }
         (Method::POST, "/setup/legacy-off") => {
             if app.store.update(|s| s.legacy_off = true).is_ok() {
                 app.live.set_legacy(false);
@@ -716,10 +756,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                         s.upstream = Some(u.clone());
                         s.upstream_fallback = Some(fbs.clone());
                     }
-                    if crate::geo::AVAILABLE {
-                        if let Some(on) = map {
-                            s.map_enabled = Some(on);
-                        }
+                    if let Some(on) = map {
+                        s.map_enabled = Some(on);
                     }
                 })
                 .is_err()
@@ -737,7 +775,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             app.log.set_mode(m);
             app.live.set_retention_days(days);
             app.log.prune(now_secs(), days);
-            #[cfg(feature = "map")]
             if let Some(on) = map {
                 let was = app.geo.enabled();
                 app.geo.set_enabled(on);
@@ -871,8 +908,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         }
         (Method::POST, "/lists/category") => {
             let id = f("id").to_string();
+            let back = if f("back") == "/security" {
+                "/security"
+            } else {
+                "/lists"
+            };
             if crate::catalog::find(&id).is_none() {
-                return redirect("/lists", None);
+                return redirect(back, None);
             }
             let _ = app.store.update(|s| {
                 if s.categories.contains(&id) {
@@ -882,12 +924,17 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 }
             });
             app.reload_lists().await;
-            redirect("/lists", None)
+            redirect(back, None)
         }
         (Method::POST, "/lists/service") => {
             let id = f("id").to_string();
+            let back = if f("back") == "/security" {
+                "/security"
+            } else {
+                "/lists"
+            };
             if crate::catalog::service(&id).is_none() {
-                return redirect("/lists", None);
+                return redirect(back, None);
             }
             let _ = app.store.update(|s| {
                 if s.services.contains(&id) {
@@ -897,8 +944,16 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 }
             });
             app.apply_rules();
-            redirect("/lists", None)
+            redirect(back, None)
         }
+        (Method::POST, "/security/rebinding") => {
+            let now_on = !app.live.rebinding();
+            if app.store.update(|s| s.rebinding = Some(now_on)).is_ok() {
+                app.live.set_rebinding(now_on);
+            }
+            redirect("/security", None)
+        }
+        (Method::GET, "/security") => security_page(&app, mode),
         (Method::POST, "/lists/timing") => {
             let id = f("id").to_string();
             let is_cat = crate::catalog::find(&id).is_some();
@@ -1446,35 +1501,59 @@ fn timing_note(st: &crate::state::State, id: &str) -> String {
 }
 
 /// Kategorien als Schalter: Name, Beschreibung, Zustand und Anzahl der Einträge.
-fn categories_html(st: &crate::state::State, status: &[crate::app::ListStatus]) -> String {
-    let mut o = String::from("<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p><ul class=\"cats\">");
-    for c in &crate::catalog::CATEGORIES {
+fn categories_html(
+    st: &crate::state::State,
+    status: &[crate::app::ListStatus],
+    group: crate::catalog::Group,
+    head: &str,
+    back: &str,
+) -> String {
+    let mut o = format!("{head}<ul class=\"cats\">");
+    for c in crate::catalog::categories(group) {
         let on = st.categories.iter().any(|e| e == c.id);
         let s = status
             .iter()
             .find(|s| s.name == crate::catalog::list_name(c));
         let info = match (on, s) {
             (false, _) => String::new(),
-            (true, Some(s)) => match &s.error {
-                Some(e) => format!("<span class=\"cstat err\">Fehler: {}</span>", esc(e)),
-                None => format!(
-                    "<span class=\"cstat\">{} Einträge</span>",
-                    crate::views::num(s.entries as u64)
-                ),
-            },
+            (true, Some(s)) if s.entries == 0 && s.error.is_some() => format!(
+                "<span class=\"cstat err\">Fehler: {}</span>",
+                esc(s.error.as_deref().unwrap_or(""))
+            ),
+            (true, Some(s)) => format!(
+                "<span class=\"cstat\"{}>{} Einträge · {} MB RAM{}</span>",
+                s.error
+                    .as_deref()
+                    .map(|e| format!(" title=\"{}\"", esc(e)))
+                    .unwrap_or_default(),
+                crate::views::num(s.entries as u64),
+                {
+                    let mb = s.entries as f64 * 8.0 / 1_048_576.0;
+                    if mb < 0.05 {
+                        "unter 0,1".to_string()
+                    } else {
+                        format!("{mb:.1}").replace('.', ",")
+                    }
+                },
+                if s.error.is_some() {
+                    " · alte Kopie"
+                } else {
+                    ""
+                }
+            ),
             (true, None) => "<span class=\"cstat\">wird geladen</span>".to_string(),
         };
-        let timing = if on {
+        let timing = if on && group == crate::catalog::Group::Inhalt {
             timing_select(st, c.id)
         } else {
             String::new()
         };
         o.push_str(&format!(
-            "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span>{}{timing}</div>{info}<form method=\"post\" action=\"/lists/category\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
+            "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span>{}{timing}</div>{info}<form method=\"post\" action=\"/lists/category\"><input type=\"hidden\" name=\"back\" value=\"{back}\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
             esc(c.name),
             esc(c.desc),
-            if on { timing_note(st, c.id) } else { String::new() },
+            if on && group == crate::catalog::Group::Inhalt { timing_note(st, c.id) } else { String::new() },
             c.id,
             if on { "[ AN ]" } else { "[ AUS ]" }
         ));
@@ -1487,7 +1566,10 @@ fn categories_html(st: &crate::state::State, status: &[crate::app::ListStatus]) 
 fn services_html(st: &crate::state::State) -> String {
     let mut o = String::from("<h2>Dienste sperren</h2><p class=\"mute\">Sperrt die bekannten Adressen eines Dienstes samt Unteradressen. Die Listen pflege ich von Hand, sie sind nicht vollständig. Apps mit eigenen Servern oder fest eingebauten Adressen kann DNS nicht aufhalten.</p>");
     let mut group = "";
-    for sv in &crate::catalog::SERVICES {
+    for sv in crate::catalog::SERVICES
+        .iter()
+        .filter(|s| s.group != "Sicherheit")
+    {
         if sv.group != group {
             if !group.is_empty() {
                 o.push_str("</ul></details>");
@@ -1519,6 +1601,50 @@ fn services_html(st: &crate::state::State) -> String {
     }
     o.push_str("</ul></details>");
     o
+}
+
+/// Seite „Sicherheit“: Schutz vor Schadseiten und Missbrauch, alles über gepflegte Listen und eingebaute Mengen.
+fn security_page(app: &App, mode: Mode) -> Resp {
+    let st = app.store.snapshot();
+    let status = app.list_status.lock().unwrap().clone();
+    let total = app.filter.load().list.len();
+    let rb = app.live.rebinding();
+    let mut body = format!(
+        "<div class=\"row\"><h1>Sicherheit</h1><span class=\"meta\">{} Domains aktiv</span></div><p class=\"mute\">Schutz vor Schadseiten und Missbrauch. Jeder Schalter ist eine gepflegte Liste oder eine kleine eingebaute Menge. Allow-Regeln gewinnen immer, und jede Liste kann Treffer falsch machen: Wenn etwas nicht geht, schau im Log nach.</p>",
+        crate::views::num(total as u64)
+    );
+    body.push_str(&format!(
+        "<h2>Rebinding-Schutz</h2><ul class=\"cats\"><li class=\"cat{}\"><div class=\"ct\"><b>Lokale Netzwerkadressen schützen</b><span class=\"mute\">Verwirft Antworten, in denen ein öffentlicher Name auf eine Adresse im eigenen Netz zeigt (192.168.x.x, 10.x.x.x, 127.x.x.x). So kann eine fremde Webseite nicht an deinen Router oder dein NAS kommen. Namen der lokalen Zonen (lan, local, home.arpa) bleiben erlaubt.</span></div><form method=\"post\" action=\"/security/rebinding\"><button class=\"tgl\" aria-pressed=\"{rb}\">{}</button></form></li></ul>",
+        if rb { " on" } else { "" },
+        if rb { "[ AN ]" } else { "[ AUS ]" }
+    ));
+    body.push_str(&categories_html(
+        &st,
+        &status,
+        crate::catalog::Group::Sicherheit,
+        "<h2>Listen</h2><p class=\"mute\">Der Speicherbedarf steht nach dem Einschalten dabei (8 Byte je Eintrag).</p>",
+        "/security",
+    ));
+    body.push_str("<h2>Dienste</h2><p class=\"mute\">Adressen, über die sich Filter und Netzgrenzen umgehen lassen. Von Hand gepflegt, nicht vollständig.</p><ul class=\"cats\">");
+    for sv in crate::catalog::SERVICES
+        .iter()
+        .filter(|s| s.group == "Sicherheit")
+    {
+        let on = st.services.iter().any(|e| e == sv.id);
+        body.push_str(&format!(
+            "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span></div><form method=\"post\" action=\"/lists/service\"><input type=\"hidden\" name=\"back\" value=\"/security\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
+            if on { " on" } else { "" },
+            esc(sv.name),
+            esc(match sv.id {
+                "tunnel" => "Dienste, die einen Rechner im Heimnetz oder Firmennetz nach außen öffnen. Auch für Entwickler nützlich, darum aus.",
+                _ => "Öffentliche Zugänge zu IPFS. Dort liegen auch Phishing-Seiten, die sich schwer löschen lassen.",
+            }),
+            sv.id,
+            if on { "[ GESPERRT ]" } else { "[ FREI ]" }
+        ));
+    }
+    body.push_str("</ul>");
+    page("security", "Sicherheit", &body, true, mode)
 }
 
 /// Sichere Suche: ein Schalter je Suchmaschine, YouTube dreistufig.
@@ -1587,7 +1713,13 @@ fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
         "<div class=\"row\"><h1>Listen</h1><span class=\"meta\">{total} Domains aktiv</span></div><p class=\"mute\">Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle {} Std.</p>",
         app.cfg.list_update_hours
     );
-    body.push_str(&categories_html(&st, &status));
+    body.push_str(&categories_html(
+        &st,
+        &status,
+        crate::catalog::Group::Inhalt,
+        "<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p>",
+        "/lists",
+    ));
     body.push_str(&services_html(&st));
     body.push_str(&safesearch_html(&st));
     body.push_str(&schedules_html(&st, bad_time));
@@ -1622,6 +1754,21 @@ fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
     }
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
     page("lists", "Listen", &body, true, mode)
+}
+
+/// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
+fn log_files(dir: &std::path::Path) -> (usize, u64) {
+    let (mut n, mut size) = (0, 0);
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("log-") && name.ends_with(".ndjson.gz") {
+                n += 1;
+                size += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    (n, size)
 }
 
 fn sync_keys(app: &App) {
