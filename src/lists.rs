@@ -63,48 +63,46 @@ mod tests {
     }
 }
 
-use crate::config::Config;
-use crate::filter::Filter;
+use crate::state::ListSrc;
 use crate::upstream::{fetch_text, HttpsClient};
 use std::hash::{Hash, Hasher};
+use std::path::Path;
 
-fn cache_file(cfg: &Config, src: &str) -> std::path::PathBuf {
+fn cache_file(dir: &Path, src: &str) -> std::path::PathBuf {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     src.hash(&mut h);
-    cfg.data_dir.join(format!("list-{:016x}.txt", h.finish()))
+    dir.join(format!("list-{:016x}.txt", h.finish()))
 }
 
-/// Baut aus Config + Listen einen frischen Filter. Download-Fehler fallen auf die Plattenkopie zurück.
-pub async fn build_filter(cfg: &Config, client: &HttpsClient) -> Filter {
-    let mut f = Filter::default();
-    for d in &cfg.allow {
-        f.allow.insert(d);
-    }
-    for d in &cfg.deny {
-        f.deny.insert(d);
-    }
-    let _ = std::fs::create_dir_all(&cfg.data_dir);
-    for src in &cfg.lists {
-        let text = if src.starts_with("http://") || src.starts_with("https://") {
-            let path = cache_file(cfg, src);
-            match fetch_text(client, src).await {
+/// Lädt alle aktiven Listen in eine Menge. Download-Fehler fallen auf die Plattenkopie zurück.
+/// Gibt zusätzlich je Liste (name, Einträge, Fehler?) zurück.
+pub async fn load_set(dir: &Path, client: &HttpsClient, lists: &[ListSrc]) -> (DomainSet, Vec<(String, usize, Option<String>)>) {
+    let mut set = DomainSet::new();
+    let mut report = vec![];
+    let _ = std::fs::create_dir_all(dir);
+    for l in lists.iter().filter(|l| l.enabled) {
+        let mut err = None;
+        let text = if l.url.starts_with("http://") || l.url.starts_with("https://") {
+            let path = cache_file(dir, &l.url);
+            match fetch_text(client, &l.url).await {
                 Ok(t) => {
                     let _ = std::fs::write(&path, &t);
                     Some(t)
                 }
                 Err(e) => {
-                    eprintln!("liste {src}: {e}; nutze Plattenkopie");
+                    err = Some(format!("Download fehlgeschlagen ({e}), Plattenkopie wird genutzt"));
                     std::fs::read_to_string(&path).ok()
                 }
             }
         } else {
-            std::fs::read_to_string(src).map_err(|e| eprintln!("liste {src}: {e}")).ok()
+            std::fs::read_to_string(&l.url).map_err(|e| err = Some(e.to_string())).ok()
         };
+        let before = set.len();
         if let Some(t) = text {
-            let before = f.list.len();
-            parse_into(&t, &mut f.list);
-            eprintln!("liste {src}: {} Einträge", f.list.len() - before);
+            parse_into(&t, &mut set);
         }
+        eprintln!("liste {}: {} Einträge{}", l.name, set.len() - before, err.as_deref().map(|e| format!(" ({e})")).unwrap_or_default());
+        report.push((l.name.clone(), set.len() - before, err));
     }
-    f
+    (set, report)
 }

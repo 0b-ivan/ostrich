@@ -64,7 +64,7 @@ pub async fn handle(req: Request<Incoming>, res: Arc<Resolver>) -> Result<Respon
 }
 
 #[allow(deprecated)]
-pub fn tls_acceptor(cert: &std::path::Path, key: &std::path::Path) -> Result<TlsAcceptor, String> {
+pub fn tls_acceptor(cert: &std::path::Path, key: &std::path::Path, alpn: &[&str]) -> Result<TlsAcceptor, String> {
     let certs = rustls_pemfile::certs(&mut std::io::BufReader::new(std::fs::File::open(cert).map_err(|e| format!("{cert:?}: {e}"))?))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
@@ -78,7 +78,7 @@ pub fn tls_acceptor(cert: &std::path::Path, key: &std::path::Path) -> Result<Tls
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| e.to_string())?;
-    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    cfg.alpn_protocols = alpn.iter().map(|a| a.as_bytes().to_vec()).collect();
     Ok(TlsAcceptor::from(Arc::new(cfg)))
 }
 
@@ -101,6 +101,70 @@ pub async fn serve(listener: TcpListener, tls: Option<TlsAcceptor>, res: Arc<Res
                     let _ = builder.serve_connection(TokioIo::new(tcp), svc).await;
                 }
             }
+        });
+    }
+}
+
+// ---- DoT (RFC 7858): TCP+TLS, jede Nachricht mit 2-Byte-Länge davor ----
+
+fn servfail(query: &[u8]) -> Vec<u8> {
+    let mut r = vec![0u8; 12];
+    if query.len() >= 2 {
+        r[..2].copy_from_slice(&query[..2]);
+    }
+    r[2] = 0x81; // QR, RD
+    r[3] = 0x82; // RA, RCODE=2
+    r
+}
+
+async fn dot_conn<S>(mut s: S, res: Arc<Resolver>, device: Option<String>)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let idle = std::time::Duration::from_secs(30);
+    loop {
+        let mut len = [0u8; 2];
+        match tokio::time::timeout(idle, s.read_exact(&mut len)).await {
+            Ok(Ok(_)) => {}
+            _ => return,
+        }
+        let n = u16::from_be_bytes(len) as usize;
+        if n == 0 || n > MAX_QUERY {
+            return;
+        }
+        let mut buf = vec![0u8; n];
+        if tokio::time::timeout(idle, s.read_exact(&mut buf)).await.map_or(true, |r| r.is_err()) {
+            return;
+        }
+        let out = match res.handle(&buf, device.as_deref()).await {
+            Ok(o) => o,
+            Err(e) if e.starts_with("bad query") || e.starts_with("no ") || e.starts_with("not a") => return,
+            Err(e) => {
+                eprintln!("fehler: {e}");
+                servfail(&buf)
+            }
+        };
+        let mut frame = Vec::with_capacity(out.len() + 2);
+        frame.extend((out.len() as u16).to_be_bytes());
+        frame.extend(out);
+        if s.write_all(&frame).await.is_err() {
+            return;
+        }
+    }
+}
+
+pub async fn serve_dot(listener: TcpListener, tls: TlsAcceptor, res: Arc<Resolver>, domain: String) {
+    let limit = Arc::new(tokio::sync::Semaphore::new(256));
+    loop {
+        let Ok((tcp, _)) = listener.accept().await else { continue };
+        let Ok(permit) = limit.clone().try_acquire_owned() else { continue };
+        let (res, tls, domain) = (res.clone(), tls.clone(), domain.clone());
+        tokio::spawn(async move {
+            let _permit = permit;
+            let Ok(Ok(stream)) = tokio::time::timeout(std::time::Duration::from_secs(10), tls.accept(tcp)).await else { return };
+            let device = crate::ident::device_from_sni(stream.get_ref().1.server_name(), &domain);
+            dot_conn(stream, res, device).await;
         });
     }
 }

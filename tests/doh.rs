@@ -4,7 +4,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
-use ostrich::{filter::Filter, net, resolver::Resolver, upstream};
+use ostrich::{filter::Filter, net, querylog::{LogMode, QueryLog}, resolver::Resolver, upstream};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -38,17 +38,19 @@ async fn spawn_fake_upstream() -> String {
     format!("http://{addr}/dns-query")
 }
 
-async fn start(filter: Filter) -> (String, reqwest_free::Client) {
+async fn start(filter: Filter) -> (String, reqwest_free::Client, Arc<QueryLog>) {
     let up = spawn_fake_upstream().await;
     let client = upstream::https_client();
+    let log = Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into()));
     let res = Arc::new(Resolver {
+        log: log.clone(),
         filter: Arc::new(ArcSwap::from_pointee(filter)),
         upstream: upstream::Upstream::new(client.clone(), up),
     });
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     tokio::spawn(net::serve(l, None, res));
-    (format!("http://{addr}"), reqwest_free::Client(client))
+    (format!("http://{addr}"), reqwest_free::Client(client), log)
 }
 
 mod reqwest_free {
@@ -78,8 +80,10 @@ mod reqwest_free {
 #[tokio::test]
 async fn blocks_and_passes() {
     let mut f = Filter::default();
-    f.list.insert("ads.example.com");
-    let (base, c) = start(f).await;
+    let mut l = ostrich::filter::DomainSet::new();
+    l.insert("ads.example.com");
+    f.list = Arc::new(l);
+    let (base, c, log) = start(f).await;
 
     // geblockt -> NXDOMAIN (RCODE 3), ID bleibt
     let (s, b) = c.post(&format!("{base}/dns-query/pixel-8"), query("x.ads.example.com")).await;
@@ -104,4 +108,10 @@ async fn blocks_and_passes() {
     assert_eq!(c.get(&format!("{base}/nope")).await.0, 404);
     assert_eq!(c.get(&format!("{base}/dns-query")).await.0, 400);
     assert_eq!(c.get(&format!("{base}/healthz")).await.0, 200);
+
+    // Log: 3 Anfragen, davon 2 geblockt
+    let r = log.recent(10);
+    assert_eq!(r.len(), 3);
+    assert_eq!(log.counters().blocked, 2);
+    assert!(r.iter().any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked));
 }
