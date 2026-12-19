@@ -1,0 +1,513 @@
+//! Admin-Oberfläche: serverseitiges HTML, kein JavaScript. Seiten: Log, Regeln, Listen, Geräte.
+use crate::app::App;
+use crate::auth::verify_password;
+use crate::querylog::{now_secs, time_string, Event};
+use crate::state::{normalize_pattern, ListSrc, Rule, RuleKind};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::body::{Bytes, Incoming};
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::server::conn::auto::Builder;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::net::TcpListener;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Lokal, Passwort-Login mit Session-Cookie.
+    Local,
+    /// Hinter Cloudflare Access, JWT-Prüfung.
+    Access,
+}
+
+type Resp = Response<Full<Bytes>>;
+
+const CSS: &[u8] = include_bytes!("../assets/ostrich.css");
+const F400: &[u8] = include_bytes!("../assets/plex-mono-400.woff2");
+const F600: &[u8] = include_bytes!("../assets/plex-mono-600.woff2");
+const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
+const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
+
+pub fn esc(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\'' => o.push_str("&#39;"),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                match std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    Some(v) => {
+                        out.push(v);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub fn parse_form(s: &str) -> HashMap<String, String> {
+    s.split('&')
+        .filter(|p| !p.is_empty())
+        .map(|kv| {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+            (pct_decode(k), pct_decode(v))
+        })
+        .collect()
+}
+
+fn enc(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            o.push(b as char);
+        } else {
+            o.push_str(&format!("%{b:02X}"));
+        }
+    }
+    o
+}
+
+fn resp(status: StatusCode, ctype: &str, body: impl Into<Bytes>) -> Resp {
+    Response::builder()
+        .status(status)
+        .header("content-type", ctype)
+        .header("cache-control", "no-store")
+        .header("x-content-type-options", "nosniff")
+        .header("referrer-policy", "same-origin")
+        .header("x-frame-options", "DENY")
+        .header("content-security-policy", "default-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'")
+        .body(Full::new(body.into()))
+        .unwrap()
+}
+
+fn redirect(to: &str, cookie: Option<String>) -> Resp {
+    let mut b = Response::builder().status(StatusCode::SEE_OTHER).header("location", to).header("cache-control", "no-store");
+    if let Some(c) = cookie {
+        b = b.header("set-cookie", c);
+    }
+    b.body(Full::new(Bytes::new())).unwrap()
+}
+
+fn safe_back(s: &str) -> &str {
+    if s.starts_with('/') && !s.starts_with("//") && !s.contains('\\') && !s.contains('\n') && !s.contains('\r') {
+        s
+    } else {
+        "/log"
+    }
+}
+
+const NAV: [(&str, &str); 4] = [("log", "Log"), ("rules", "Regeln"), ("lists", "Listen"), ("devices", "Geräte")];
+
+fn page(current: &str, title: &str, body: &str, show_nav: bool, mode: Mode) -> Resp {
+    let nav = if show_nav {
+        let items: String = NAV
+            .iter()
+            .map(|(k, n)| format!("<a href=\"/{k}\"{}>{n}</a>", if *k == current { " aria-current=\"page\"" } else { "" }))
+            .collect();
+        let out = if mode == Mode::Local { "<form method=\"post\" action=\"/logout\"><button class=\"btn small\">Abmelden</button></form>" } else { "" };
+        format!("<nav aria-label=\"Hauptmenü\">{items}</nav>{out}")
+    } else {
+        String::new()
+    };
+    let html = format!(
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\"></a>{nav}</div></header><main>{body}</main></body></html>",
+        t = esc(title)
+    );
+    resp(StatusCode::OK, "text/html; charset=utf-8", html)
+}
+
+fn cookie_token(req: &Request<Incoming>) -> Option<String> {
+    let c = req.headers().get("cookie")?.to_str().ok()?;
+    c.split(';').find_map(|p| p.trim().strip_prefix("ostrich_session=").map(str::to_string))
+}
+
+/// Same-Origin-Prüfung für POST (CSRF): Origin muss zum Host passen.
+fn same_origin(req: &Request<Incoming>) -> bool {
+    if req.headers().get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin") {
+        return true;
+    }
+    let host = req.headers().get("host").and_then(|v| v.to_str().ok());
+    let origin = req.headers().get("origin").and_then(|v| v.to_str().ok());
+    match (host, origin) {
+        (Some(h), Some(o)) => o.split_once("://").map(|(_, a)| a == h).unwrap_or(false),
+        _ => false,
+    }
+}
+
+async fn access_ok(app: &App, req: &Request<Incoming>) -> bool {
+    let Some(tok) = req.headers().get("cf-access-jwt-assertion").and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let (team, aud) = (&app.cfg.access_team, &app.cfg.access_aud);
+    if team.is_empty() || aud.is_empty() {
+        return false;
+    }
+    let iss = format!("https://{team}");
+    let now = now_secs();
+    let kid = crate::access::token_kid(tok);
+    let cached = { app.jwks.lock().unwrap().clone() };
+    let known = kid.as_deref().is_some_and(|k| cached.1.contains(&format!("\"{k}\"")));
+    let jwks = if known && now < cached.0 + 3600 {
+        cached.1
+    } else if now >= cached.0 + 60 {
+        match crate::upstream::fetch_text(&app.client, &format!("https://{team}/cdn-cgi/access/certs")).await {
+            Ok(t) => {
+                *app.jwks.lock().unwrap() = (now, t.clone());
+                t
+            }
+            Err(e) => {
+                eprintln!("access: JWKS: {e}");
+                cached.1
+            }
+        }
+    } else {
+        cached.1
+    };
+    crate::access::verify(tok, &jwks, aud, &iss, now).is_ok()
+}
+
+pub async fn handle(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Result<Resp, std::convert::Infallible> {
+    Ok(route(req, app, mode).await)
+}
+
+async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
+    let path = req.uri().path().to_string();
+    let method = req.method().clone();
+    if path == "/healthz" {
+        return resp(StatusCode::OK, "text/plain", "ok\n");
+    }
+    if let Some(f) = path.strip_prefix("/static/") {
+        let (ct, b): (&str, &[u8]) = match f {
+            "ostrich.css" => ("text/css", CSS),
+            "plex-mono-400.woff2" => ("font/woff2", F400),
+            "plex-mono-600.woff2" => ("font/woff2", F600),
+            "wordmark.svg" => ("image/svg+xml", WORDMARK),
+            "favicon.svg" => ("image/svg+xml", FAVICON),
+            _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
+        };
+        return resp(StatusCode::OK, ct, b);
+    }
+
+    // Anmeldung
+    let authed = match mode {
+        Mode::Local => cookie_token(&req).is_some_and(|t| app.sessions.valid(&t, now_secs())),
+        Mode::Access => {
+            if !access_ok(&app, &req).await {
+                return resp(StatusCode::FORBIDDEN, "text/plain", "kein gültiges Access-Token\n");
+            }
+            true
+        }
+    };
+    if method == Method::POST && !same_origin(&req) {
+        return resp(StatusCode::FORBIDDEN, "text/plain", "Origin passt nicht\n");
+    }
+    let query = parse_form(req.uri().query().unwrap_or(""));
+    let token = cookie_token(&req);
+
+    let form = if method == Method::POST {
+        match Limited::new(req.into_body(), 16 * 1024).collect().await {
+            Ok(b) => parse_form(&String::from_utf8_lossy(&b.to_bytes())),
+            Err(_) => return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n"),
+        }
+    } else {
+        HashMap::new()
+    };
+
+    if mode == Mode::Local && path == "/login" {
+        return login(&app, &method, &form).await;
+    }
+    if !authed {
+        return redirect("/login", None);
+    }
+    let f = |k: &str| form.get(k).map(String::as_str).unwrap_or("");
+
+    match (method.clone(), path.as_str()) {
+        (Method::GET, "/") => redirect("/log", None),
+        (Method::POST, "/logout") => {
+            if let Some(t) = token {
+                app.sessions.destroy(&t);
+            }
+            redirect("/login", Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()))
+        }
+        (Method::GET, "/log") => log_page(&app, &query, mode),
+        (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
+        (Method::GET, "/lists") => lists_page(&app, mode),
+        (Method::GET, "/devices") => devices_page(&app, mode),
+        (Method::POST, "/rules/add") => {
+            let back = safe_back(f("back"));
+            let kind = if f("kind") == "allow" { RuleKind::Allow } else { RuleKind::Deny };
+            let Some(p) = normalize_pattern(f("domain")) else {
+                return redirect("/rules?fehler=domain", None);
+            };
+            let _ = app.store.update(|s| {
+                if !s.rules.iter().any(|r| r.pattern == p) {
+                    s.rules.push(Rule { kind, pattern: p.clone() });
+                } else if let Some(r) = s.rules.iter_mut().find(|r| r.pattern == p) {
+                    r.kind = kind; // eine Regel pro Domain: neue Art ersetzt die alte
+                }
+            });
+            app.apply_rules();
+            redirect(back, None)
+        }
+        (Method::POST, "/rules/del") => {
+            let p = f("pattern").to_string();
+            let _ = app.store.update(|s| s.rules.retain(|r| r.pattern != p));
+            app.apply_rules();
+            redirect("/rules", None)
+        }
+        (Method::POST, "/lists/add") => {
+            let (name, url) = (f("name").trim().to_string(), f("url").trim().to_string());
+            let ok = !name.is_empty() && name.len() <= 60 && (url.starts_with("https://") || url.starts_with("http://") || url.starts_with('/'));
+            if !ok {
+                return redirect("/lists?fehler=eingabe", None);
+            }
+            let _ = app.store.update(|s| {
+                if !s.lists.iter().any(|l| l.url == url) {
+                    s.lists.push(ListSrc { name, url, enabled: true });
+                }
+            });
+            app.reload_lists().await;
+            redirect("/lists", None)
+        }
+        (Method::POST, "/lists/del") => {
+            let u = f("url").to_string();
+            let _ = app.store.update(|s| s.lists.retain(|l| l.url != u));
+            app.reload_lists().await;
+            redirect("/lists", None)
+        }
+        (Method::POST, "/lists/toggle") => {
+            let u = f("url").to_string();
+            let _ = app.store.update(|s| {
+                if let Some(l) = s.lists.iter_mut().find(|l| l.url == u) {
+                    l.enabled = !l.enabled;
+                }
+            });
+            app.reload_lists().await;
+            redirect("/lists", None)
+        }
+        (Method::POST, "/lists/reload") => {
+            app.reload_lists().await;
+            redirect("/lists", None)
+        }
+        _ => resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
+    }
+}
+
+async fn login(app: &App, method: &Method, form: &HashMap<String, String>) -> Resp {
+    let mut msg = String::new();
+    if *method == Method::POST {
+        let user_ok = form.get("user").map(String::as_str) == Some(app.cfg.admin_user.as_str());
+        let hash = app.store.snapshot().admin_hash.unwrap_or_default();
+        let pw_ok = verify_password(form.get("password").map(String::as_str).unwrap_or(""), &hash);
+        if user_ok && pw_ok {
+            let t = app.sessions.create(now_secs());
+            return redirect("/log", Some(format!("ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict")));
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
+        msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
+    }
+    let body = format!(
+        "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form></div>"
+    );
+    page("", "Anmelden", &body, false, Mode::Local)
+}
+
+fn tag(blocked: bool) -> &'static str {
+    if blocked {
+        "<span class=\"tag block\">Block</span>"
+    } else {
+        "<span class=\"tag ok\">Erlaubt</span>"
+    }
+}
+
+fn reason_text(e: &Event) -> &'static str {
+    match e.reason {
+        "liste" => "Liste",
+        "regel-deny" => "Regel: blocken",
+        "regel-allow" => "Regel: erlauben",
+        _ => "–",
+    }
+}
+
+fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+    let aktion = q.get("aktion").map(String::as_str).unwrap_or("alle");
+    let geraet = q.get("geraet").map(String::as_str).unwrap_or("");
+    let suche = q.get("q").map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+    let all = app.log.recent(usize::MAX);
+    let mut devices: Vec<String> = all.iter().filter_map(|e| e.device.clone()).collect();
+    devices.sort();
+    devices.dedup();
+    let rows: Vec<&Event> = all
+        .iter()
+        .filter(|e| match aktion {
+            "geblockt" => e.blocked,
+            "erlaubt" => !e.blocked,
+            _ => true,
+        })
+        .filter(|e| geraet.is_empty() || e.device.as_deref() == Some(geraet))
+        .filter(|e| suche.is_empty() || e.qname.contains(&suche) || e.device.as_deref().is_some_and(|d| d.contains(&suche)))
+        .take(200)
+        .collect();
+    let c = app.log.counters();
+    let pct = if c.total > 0 { c.blocked as f64 * 100.0 / c.total as f64 } else { 0.0 };
+    let sel = |v: &str, cur: &str| if v == cur { " selected" } else { "" };
+    let dev_opts: String = devices
+        .iter()
+        .map(|d| format!("<option value=\"{0}\"{1}>{0}</option>", esc(d), sel(d, geraet)))
+        .collect();
+    let mut body = format!(
+        "<div class=\"row\"><h1>Log</h1><span class=\"meta\">Zeiten in UTC</span></div><p class=\"mute\">{} Anfragen seit Start, davon {} geblockt ({:.1} %)</p>\
+<form method=\"get\" action=\"/log\" class=\"fields\"><label>Aktion<select name=\"aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select></label>\
+<label>Gerät<select name=\"geraet\"><option value=\"\">Alle Geräte</option>{dev_opts}</select></label>\
+<label>Suche<input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\"></label><button class=\"btn\">[ Filtern ]</button></form>",
+        c.total, c.blocked, pct,
+        a1 = sel("alle", aktion), a2 = sel("geblockt", aktion), a3 = sel("erlaubt", aktion), qv = esc(&suche)
+    );
+    if rows.is_empty() {
+        body.push_str("<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>/dns-query/&lt;gerätename&gt;</code> um oder lockere den Filter.</p>");
+    } else {
+        body.push_str("<table><tr><th>Zeit</th><th>Domain</th><th class=\"hide-s\">Gerät</th><th>Aktion</th><th class=\"hide-s\">Grund</th><th></th></tr>");
+        for e in rows {
+            let d = esc(&e.qname);
+            let (label, kind) = if e.blocked { ("Erlauben", "allow") } else { ("Blocken", "deny") };
+            body.push_str(&format!(
+                "<tr><td>{}</td><td>{d}<br><span class=\"mute\">{}</span></td><td class=\"hide-s\">{}</td><td>{}</td><td class=\"hide-s\">{}</td><td><form method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn small\">{label}</button></form></td></tr>",
+                time_string(e.ts), esc(&e.qtype), esc(e.device.as_deref().unwrap_or("–")), tag(e.blocked), reason_text(e)
+            ));
+        }
+        body.push_str("</table>");
+    }
+    page("log", "Log", &body, true, mode)
+}
+
+fn rules_page(app: &App, fehler: Option<&str>, mode: Mode) -> Resp {
+    let st = app.store.snapshot();
+    let mut body = String::from("<div class=\"row\"><h1>Regeln</h1></div><p class=\"mute\">Erlauben gewinnt vor Blocken, Blocken vor den Listen. Gilt auch für Subdomains.</p>");
+    if fehler.is_some() {
+        body.push_str("<p class=\"notice\">Das ist keine gültige Domain (Beispiel: ads.example.com).</p>");
+    }
+    body.push_str("<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><label>Art<select name=\"kind\"><option value=\"allow\">Erlauben</option><option value=\"deny\">Blocken</option></select></label><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    if st.rules.is_empty() {
+        body.push_str("<p class=\"notice\">Noch keine Regeln.</p>");
+    } else {
+        body.push_str("<table><tr><th>Domain</th><th>Art</th><th></th></tr>");
+        for r in &st.rules {
+            let p = esc(&r.pattern);
+            body.push_str(&format!(
+                "<tr><td>{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
+                if r.kind == RuleKind::Allow { "Erlauben" } else { "Blocken" }
+            ));
+        }
+        body.push_str("</table>");
+    }
+    page("rules", "Regeln", &body, true, mode)
+}
+
+fn lists_page(app: &App, mode: Mode) -> Resp {
+    let st = app.store.snapshot();
+    let status = app.list_status.lock().unwrap().clone();
+    let total = app.filter.load().list.len();
+    let mut body = format!(
+        "<div class=\"row\"><h1>Listen</h1><span class=\"meta\">{total} Domains aktiv</span></div><p class=\"mute\">Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle {} Std.</p>",
+        app.cfg.list_update_hours
+    );
+    body.push_str("<form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    if st.lists.is_empty() {
+        body.push_str("<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>");
+    } else {
+        body.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
+        for l in &st.lists {
+            let u = esc(&l.url);
+            let s = status.iter().find(|s| s.name == l.name);
+            let (n, state) = match (l.enabled, s) {
+                (false, _) => ("–".to_string(), "Aus".to_string()),
+                (true, Some(s)) => (s.entries.to_string(), s.error.as_deref().map(|e| format!("Fehler: {}", esc(e))).unwrap_or("OK".into())),
+                (true, None) => ("–".into(), "nicht geladen".into()),
+            };
+            body.push_str(&format!(
+                "<tr><td>{}<br><span class=\"mute\">{u}</span></td><td>{n}</td><td>{state}</td><td><form method=\"post\" action=\"/lists/toggle\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">{}</button></form> <form method=\"post\" action=\"/lists/del\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
+                esc(&l.name),
+                if l.enabled { "Aus" } else { "An" }
+            ));
+        }
+        body.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+    }
+    page("lists", "Listen", &body, true, mode)
+}
+
+fn devices_page(app: &App, mode: Mode) -> Resp {
+    struct D {
+        n: u64,
+        blocked: u64,
+        last: u64,
+    }
+    let mut m: HashMap<String, D> = HashMap::new();
+    for e in app.log.recent(usize::MAX) {
+        let d = m.entry(e.device.clone().unwrap_or_else(|| "(ohne Namen)".into())).or_insert(D { n: 0, blocked: 0, last: 0 });
+        d.n += 1;
+        d.blocked += e.blocked as u64;
+        d.last = d.last.max(e.ts);
+    }
+    let mut v: Vec<_> = m.into_iter().collect();
+    v.sort_by(|a, b| b.1.last.cmp(&a.1.last));
+    let mut body = String::from("<div class=\"row\"><h1>Geräte</h1></div><p class=\"mute\">Ein Gerät ist der letzte Teil der DoH-Adresse: <code>https://dein.host/dns-query/handy</code>. Hier stehen die Geräte aus dem aktuellen Log.</p>");
+    if v.is_empty() {
+        body.push_str("<p class=\"notice\">Noch keine Anfragen im Log.</p>");
+    } else {
+        body.push_str("<table><tr><th>Gerät</th><th>Anfragen</th><th>Geblockt</th><th>Zuletzt (UTC)</th><th></th></tr>");
+        for (name, d) in v {
+            let link = if name.starts_with('(') { String::new() } else { format!("<a href=\"/log?geraet={}\">Log</a>", enc(&name)) };
+            body.push_str(&format!("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{link}</td></tr>", esc(&name), d.n, d.blocked, time_string(d.last)));
+        }
+        body.push_str("</table>");
+    }
+    page("devices", "Geräte", &body, true, mode)
+}
+
+pub async fn serve(listener: TcpListener, app: Arc<App>, mode: Mode) {
+    loop {
+        let Ok((tcp, _)) = listener.accept().await else { continue };
+        let app = app.clone();
+        tokio::spawn(async move {
+            let svc = hyper::service::service_fn(move |r| handle(r, app.clone(), mode));
+            let _ = Builder::new(TokioExecutor::new()).serve_connection(TokioIo::new(tcp), svc).await;
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn forms() {
+        let f = parse_form("domain=a%2Eb.com&kind=deny&x=%zz&u=%C3%A4+b&y=%4");
+        assert_eq!(f["domain"], "a.b.com");
+        assert_eq!(f["x"], "%zz");
+        assert_eq!(f["u"], "ä b");
+        assert_eq!(f["y"], "%4");
+        assert_eq!(esc("<a href=\"x\">&'"), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
+        assert_eq!(safe_back("//evil.com"), "/log");
+        assert_eq!(safe_back("/rules"), "/rules");
+    }
+}

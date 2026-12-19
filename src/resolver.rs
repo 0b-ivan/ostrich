@@ -1,5 +1,6 @@
 //! Pipeline: parsen -> filtern -> Upstream. Kennt kein HTTP.
 use crate::filter::{Filter, Verdict};
+use crate::querylog::{now_secs, Event, QueryLog};
 use crate::upstream::Upstream;
 use arc_swap::ArcSwap;
 use hickory_proto::op::{Message, MessageType, OpCode, ResponseCode};
@@ -9,6 +10,7 @@ use std::sync::Arc;
 pub struct Resolver {
     pub filter: Arc<ArcSwap<Filter>>,
     pub upstream: Upstream,
+    pub log: Arc<QueryLog>,
 }
 
 impl Resolver {
@@ -24,13 +26,19 @@ impl Resolver {
         let name = q.name().to_ascii();
         let verdict = self.filter.load().check(&name);
         let blocked = matches!(verdict, Verdict::Denied | Verdict::Listed);
-        eprintln!(
-            "q dev={} {} {:?} {}",
-            device.unwrap_or("-"),
-            name,
-            q.query_type(),
-            if blocked { "BLOCK" } else { "ok" }
-        );
+        self.log.record(Event {
+            ts: now_secs(),
+            device: device.map(str::to_string),
+            qname: name.trim_end_matches('.').to_ascii_lowercase(),
+            qtype: q.query_type().to_string(),
+            blocked,
+            reason: match verdict {
+                Verdict::Allowed => "regel-allow",
+                Verdict::Denied => "regel-deny",
+                Verdict::Listed => "liste",
+                Verdict::Pass => "",
+            },
+        });
         if blocked {
             let mut resp = Message::error_msg(msg.id(), msg.op_code(), ResponseCode::NXDomain);
             resp.set_recursion_desired(msg.recursion_desired());

@@ -1,5 +1,6 @@
 //! Filter: Allow vor Deny vor Listen. Suffix-Match über Domain-Labels.
 use std::collections::HashSet;
+use std::sync::Arc;
 
 #[derive(Debug, Default)]
 pub struct DomainSet(HashSet<String>);
@@ -44,7 +45,8 @@ pub enum Verdict {
 pub struct Filter {
     pub allow: DomainSet,
     pub deny: DomainSet,
-    pub list: DomainSet,
+    /// Geteilt: Regeländerungen bauen nur allow/deny neu, die große Listenmenge bleibt dieselbe.
+    pub list: Arc<DomainSet>,
 }
 
 impl Filter {
@@ -68,7 +70,9 @@ mod tests {
     #[test]
     fn order_and_suffix() {
         let mut f = Filter::default();
-        f.list.insert("ads.example.com");
+        let mut l = DomainSet::new();
+        l.insert("ads.example.com");
+        f.list = Arc::new(l);
         f.deny.insert("evil.org");
         f.allow.insert("ok.ads.example.com");
         assert_eq!(f.check("x.ads.example.com."), Verdict::Listed);
