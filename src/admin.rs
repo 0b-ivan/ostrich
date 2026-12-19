@@ -325,6 +325,26 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     if path == "/healthz" {
         return resp(StatusCode::OK, "text/plain", "ok\n");
     }
+    if path.starts_with("/api/v1/") {
+        let bearer = req
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .unwrap_or("")
+            .to_string();
+        if !crate::api::token_ok(&app, &bearer) {
+            // Ohne gültiges Token (oder bei abgeschalteter API) sieht der Pfad nicht anders aus als jeder andere.
+            return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n");
+        }
+        let query = parse_form(req.uri().query().unwrap_or(""));
+        let body = match Limited::new(req.into_body(), 16 * 1024).collect().await {
+            Ok(b) => b.to_bytes(),
+            Err(_) => return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n"),
+        };
+        let (code, json) = crate::api::handle(&app, &method, &path, &query, &body).await;
+        return resp(code, "application/json", json.into_bytes());
+    }
     if path == "/metrics" {
         return metrics(&app, &req);
     }

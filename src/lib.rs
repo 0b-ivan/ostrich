@@ -4,6 +4,7 @@ pub mod access;
 pub mod acl;
 pub mod acme;
 pub mod admin;
+pub mod api;
 pub mod app;
 pub mod auth;
 pub mod cache;
