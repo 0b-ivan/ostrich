@@ -516,6 +516,70 @@ fn doh_address(app: &App, slug: &str) -> String {
     )
 }
 
+/// iOS-Konfigurationsprofil (verschlüsseltes DNS über HTTPS) für ein Gerät. `None` ohne TLS oder bei
+/// ungültigem Gerätenamen: iOS nimmt nur HTTPS.
+pub fn mobileconfig(app: &App, device: &str) -> Option<String> {
+    let tls = app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty();
+    if !tls || !crate::ident::valid_label(device, 32) {
+        return None;
+    }
+    let url = format!("{}/{device}", doh_address(app, &app.live.slugs().current));
+    let uuid = |tag: &str| {
+        let d = ring::digest::digest(
+            &ring::digest::SHA256,
+            format!("ostrich|{tag}|{device}|{url}").as_bytes(),
+        );
+        let h: String = d.as_ref()[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!(
+            "{}-{}-{}-{}-{}",
+            &h[0..8],
+            &h[8..12],
+            &h[12..16],
+            &h[16..20],
+            &h[20..32]
+        )
+    };
+    let id = format!("org.ostrich.dns.{device}");
+    Some(format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadIdentifier</key><string>{id}</string>
+  <key>PayloadUUID</key><string>{u1}</string>
+  <key>PayloadDisplayName</key><string>Ostrich DNS ({dev})</string>
+  <key>PayloadDescription</key><string>Verschlüsseltes DNS mit Werbefilter</string>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>PayloadIdentifier</key><string>{id}.dns</string>
+      <key>PayloadUUID</key><string>{u2}</string>
+      <key>PayloadDisplayName</key><string>Ostrich DNS</string>
+      <key>DNSSettings</key>
+      <dict>
+        <key>DNSProtocol</key><string>HTTPS</string>
+        <key>ServerURL</key><string>{url}</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>
+"#,
+        id = esc(&id),
+        u1 = uuid("a"),
+        u2 = uuid("b"),
+        dev = esc(device),
+        url = esc(&url),
+    ))
+}
+
 pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let msg = match q.get("m").map(String::as_str) {
         Some("ok") => "Passwort geändert. Andere Sitzungen wurden abgemeldet.",
@@ -558,6 +622,9 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         esc(&app.cfg.upstream)
     ));
 
+    if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
+        b.push_str("<h2>iPhone einrichten</h2><p class=\"mute\">Auf dem iPhone in Safari öffnen, Profil laden, dann in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen. Der Gerätename erscheint im Log.</p><form method=\"get\" action=\"/setup/iphone\" class=\"fields\"><label>Gerätename<input name=\"name\" value=\"iphone\" maxlength=\"32\" pattern=\"[A-Za-z0-9_-]+\" required></label><button class=\"btn\">[ iPhone-Profil laden ]</button><button class=\"btn\" formmethod=\"post\" formaction=\"/setup/iphone/qr\">[ QR-Code zeigen ]</button></form>");
+    }
     let slug = app.live.slugs().current.clone();
     b.push_str(&format!(
         "<h2 class=\"danger\">Zugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}/&lt;gerät&gt;</code></td></tr>",

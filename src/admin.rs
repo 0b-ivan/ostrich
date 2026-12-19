@@ -318,6 +318,20 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     if mode == Mode::Local && path == "/login" {
         return login(&app, &method, &form, &login_ctx).await;
     }
+    if mode == Mode::Local && method == Method::GET {
+        if let Some(tok) = path.strip_prefix("/s/") {
+            return match crate::setup::take(tok, now_secs())
+                .and_then(|dev| crate::views::mobileconfig(&app, &dev).map(|x| (dev, x)))
+            {
+                Some((dev, xml)) => profile_response(&dev, xml),
+                None => resp(
+                    StatusCode::NOT_FOUND,
+                    "text/plain",
+                    "Link abgelaufen oder schon benutzt\n",
+                ),
+            };
+        }
+    }
     if !authed {
         return redirect("/login", None);
     }
@@ -338,6 +352,32 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
         (Method::GET, "/lists") => lists_page(&app, mode),
         (Method::GET, "/devices") => devices_page(&app, mode),
+        (Method::GET, "/setup/iphone") => {
+            let name = query.get("name").map(String::as_str).unwrap_or("iphone");
+            match crate::views::mobileconfig(&app, name) {
+                Some(xml) => profile_response(name, xml),
+                None => resp(
+                    StatusCode::BAD_REQUEST,
+                    "text/plain",
+                    "Gerätename ungültig oder kein HTTPS konfiguriert\n",
+                ),
+            }
+        }
+        (Method::POST, "/setup/iphone/qr") => {
+            let name = f("name");
+            if crate::views::mobileconfig(&app, name).is_none() {
+                return redirect("/settings?m=eingabe", None);
+            }
+            let tok = crate::setup::create(name, now_secs());
+            let url = format!("{}/s/{tok}", login_ctx.base_url);
+            let qr = crate::setup::qr_svg(&url).unwrap_or_default();
+            let body = format!(
+                "<div class=\"row\"><h1>iPhone einrichten</h1></div><p>Mit der Kamera des iPhones scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.</p><div class=\"qr\">{qr}</div><p class=\"mute\">Gerät: <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/settings\">[ Zurück ]</a></p>",
+                esc(name),
+                esc(&url)
+            );
+            page("settings", "iPhone einrichten", &body, true, mode)
+        }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
         (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query, mode),
@@ -517,11 +557,27 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     }
 }
 
+fn profile_response(device: &str, xml: String) -> Resp {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", "application/x-apple-aspen-config")
+        .header(
+            "content-disposition",
+            format!("attachment; filename=\"ostrich-{device}.mobileconfig\""),
+        )
+        .header("cache-control", "no-store")
+        .header("x-content-type-options", "nosniff")
+        .body(Full::new(Bytes::from(xml)))
+        .unwrap()
+}
+
 /// Was die Anmeldung vom Request braucht: Gegenstelle (hinter einem Proxy aus X-Forwarded-For,
 /// letzter Eintrag = vom eigenen Proxy gesetzt) und ob die Verbindung außen HTTPS ist.
 struct LoginCtx {
     client: String,
     secure: bool,
+    /// Adresse, unter der der Browser Ostrich erreicht (aus Host und X-Forwarded-Proto).
+    base_url: String,
 }
 
 impl LoginCtx {
@@ -534,6 +590,15 @@ impl LoginCtx {
         LoginCtx {
             client,
             secure: h("x-forwarded-proto") == Some("https"),
+            base_url: format!(
+                "{}://{}",
+                if h("x-forwarded-proto") == Some("https") {
+                    "https"
+                } else {
+                    "http"
+                },
+                h("host").unwrap_or("localhost")
+            ),
         }
     }
 }
