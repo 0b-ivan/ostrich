@@ -14,15 +14,15 @@ LAN ─── DNS (53) ──────┘                                  �
 
 Der Resolver (`src/resolver.rs`) kennt kein HTTP. Er bekommt Bytes und gibt Bytes zurück.
 
-1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`, `src/tls.rs`): DoH liest den Pfad `/dns-query/<schlüssel>/<gerät>`, DoT den Hostnamen (SNI) `<gerät>--<schlüssel>.<dot_domain>`. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404, kein Hinweis, ob es den Schlüssel gibt. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
+1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`). Bei DoH steht der Schlüssel unter `/dns-query/<schlüssel>`, bei DoT im Servernamen `<schlüssel>.<dot_domain>`. Für den gemeinsamen Zugang gibt es zusätzlich `/<gerät>` am Ende des Pfads oder `<gerät>--` vor dem Schlüssel im Servernamen. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
 2. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow, Deny, Blocklisten und aktive Zeitfenster. Eine Allow-Regel gewinnt immer. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht.
-3. **Sichere Suche** (`src/safesearch.rs`): Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig hat einen eigenen Zugriff auf Cache und Upstream.
-4. **Cache** (`src/cache.rs`): Schlüssel ist Name, Typ, Klasse und DO-Bit. Treffer kommen ohne Upstream zurück.
-5. **Upstream** (`src/upstream.rs`): DoH per POST über eine offene Verbindung. Mehrere Upstreams in fester Reihenfolge, ein ausgefallener wird 30 Sekunden übersprungen.
-6. **Antwortprüfung** (`src/inspect.rs`): jeder Name der CNAME-Kette, das Ziel von HTTPS/SVCB-Einträgen und deren `ipv4hint`/`ipv6hint` laufen durch den Filter. Private Adressen für öffentliche Namen werden verworfen (Rebinding). Das gilt auch für Cache-Treffer. Eine verworfene Antwort wird wie ein Block beantwortet und im Log mit Grund geführt.
-7. **Log und Statistik**: jedes Ergebnis geht in den Ringpuffer und die Statistik. Die Karte bekommt, falls an, Ziel und Gerät.
+3. **Sichere Suche** (`src/safesearch.rs`). Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig greift separat auf Cache und Upstream zu und überspringt die reguläre Antwortprüfung.
+4. **Cache** (`src/cache.rs`). Der Schlüssel besteht aus Name, Typ, Klasse und DO-Bit. Bei einem Treffer muss die Anfrage nicht auf den Upstream warten.
+5. **Upstream** (`src/upstream.rs`). Ostrich fragt die DoH-Ziele per POST in der konfigurierten Reihenfolge ab. Nach einem Fehler rückt das Ziel für 30 Sekunden ans Ende. Sobald ein Ziel antwortet, endet die Suche.
+6. **Antwortprüfung** (`src/inspect.rs`). Bei regulären Antworten aus dem Cache oder vom Upstream prüft Ostrich CNAME- und HTTPS/SVCB-Ziele sowie private Adressen einschließlich `ipv4hint` und `ipv6hint`. Eine Allow-Regel für den angefragten Namen überspringt diese Prüfung. Lokale Zonen dürfen private Adressen liefern.
+7. **Log und Statistik**. Das Log folgt dem eingestellten Umfang. Die Statistik zählt unabhängig davon. Die Karte bekommt bei aktiver Standortsuche Ziel und Gerät.
 
-Der Filter liegt vor dem Cache, nicht dahinter. Dadurch ändert eine neue Regel sofort die Antwort, auch für schon gecachte Namen.
+Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 
 ## Filter und Listen
 

@@ -33,12 +33,12 @@ Im Container: `docker compose exec -e OSTRICH_TOKEN=... ostrich ostrich ctl rule
 
 ## Monitoring
 
-- `GET /healthz` auf dem DoH-Port: 200 `ok`, oder 503 `upstream down`, solange alle Upstreams nach Fehlern zurückgestellt sind. Die Abfrage selbst testet keinen Upstream. Auf dem Admin-Port meldet `/healthz` nur, ob der Prozess antwortet. Das ist die Adresse für externe Überwachung (UptimeRobot, Uptime Kuma, Blackbox-Exporter).
+- `GET /healthz` auf dem DoH-Port: 200 `ok`, oder 503 `upstream down`, solange alle Upstreams nach Fehlern zurückgestellt sind. Die Abfrage selbst testet keinen Upstream. Auf dem Admin-Port meldet `/healthz` nur, ob der Prozess antwortet. Für die externe Überwachung zusätzlich eine DNS-Anfrage mit erwarteter Antwort prüfen.
 - `GET /metrics` auf dem Admin-Port im Prometheus-Format, nur mit `metrics_token` als Bearer (sonst 404). Enthält Tageszähler (Anfragen, Blocks, Cache-Treffer, Upstream-Fehler, veraltet gelieferte, vorab erneuerte, Fehler im Hintergrund) und die Einträge je Liste.
 - `ostrich_response_duration_seconds` zeigt die heutigen Antwortzeiten getrennt nach `source="cache"` und `source="upstream"`. Die Eimer sind kumulativ, der letzte (`+Inf`) entspricht `_count`. Die Statistik speichert keine exakte Summe, deshalb fehlt `_sum`. Tageswechsel gemäß `timezone`.
 - Die Statistik-Seite zeigt Upstream-Zustand und Antwortzeiten.
 
 ## Upstream
 
-Einstellungen → „Upstream“ (zwei Zeilen, Upstream und Ausweichziel, je mit Zustand und letzter Antwortzeit): Voreinstellung (Quad9, Cloudflare Security, Cloudflare, NextDNS) oder eigene `https://`-DoH-Adresse, dazu ein Ausweichziel. Vor dem Speichern geht eine Testanfrage an jede Adresse. Die Änderung gilt sofort. Fällt der erste Upstream aus, wird er 30 s übersprungen (Timeout mit Ausweichziel 2 s). Jeder Upstream sieht jede Domain, die du aufrufst.
+Einstellungen → „Upstream“ (zwei Zeilen, Upstream und Ausweichziel, je mit Zustand und letzter Antwortzeit): Voreinstellung (Quad9, Cloudflare Security, Cloudflare, NextDNS) oder eigene `https://`-DoH-Adresse, dazu ein Ausweichziel. Vor dem Speichern geht eine Testanfrage an jede Adresse. Die Änderung gilt sofort. Mit Ausweichziel wartet Ostrich je Ziel bis zu 2 s auf die HTTP-Header, sonst bis zu 5 s. Nach einem Fehler kommt das Ziel für 30 s erst nach den gesunden Zielen an die Reihe. Sind alle zurückgestellt, probiert Ostrich weiterhin alle der Reihe nach. Nur die jeweils angefragten Upstreams sehen den Namen.
 
