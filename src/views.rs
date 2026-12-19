@@ -5,7 +5,7 @@ use crate::querylog::{now_secs, time_string};
 use crate::stats::{quantile_us, top};
 use std::collections::HashMap;
 
-fn num(n: u64) -> String {
+pub(crate) fn num(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
