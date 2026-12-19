@@ -40,6 +40,13 @@ pub async fn handle_from(
     if path == "/healthz" {
         return Ok(reply(StatusCode::OK, "text/plain", "ok\n"));
     }
+    let peer = real_client(
+        peer,
+        req.headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok()),
+        &res.trusted_proxies,
+    );
     // Ungültiger Pfad und falscher Schlüssel sehen gleich aus (404), damit nichts verrät, ob es einen Schlüssel gibt.
     let Some((slug, device)) = parse_doh_path(&path) else {
         return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n"));
@@ -95,7 +102,7 @@ pub async fn handle_from(
         }
     };
     Ok(
-        match res.handle_from(&wire, device.as_deref(), peer).await {
+        match res.handle_from(&wire, device.as_deref(), peer, "DoH").await {
             Ok(out) => reply(StatusCode::OK, "application/dns-message", out),
             Err(e)
                 if e.starts_with("bad query") || e.starts_with("no ") || e.starts_with("not a") =>
@@ -108,6 +115,22 @@ pub async fn handle_from(
             }
         },
     )
+}
+
+/// Hinter einem Reverse-Proxy steht die echte Adresse im letzten Eintrag von X-Forwarded-For. Das gilt nur,
+/// wenn die Verbindung von einem vertrauten Proxy kommt (`trusted_proxies`); sonst zählt die Verbindungsadresse.
+fn real_client(
+    peer: Option<std::net::IpAddr>,
+    xff: Option<&str>,
+    trusted: &crate::acl::Acl,
+) -> Option<std::net::IpAddr> {
+    let p = peer?;
+    if !trusted.allows(p) {
+        return Some(p);
+    }
+    xff.and_then(|v| v.rsplit(',').next())
+        .and_then(|v| v.trim().parse().ok())
+        .or(Some(p))
 }
 
 pub async fn serve(listener: TcpListener, tls: Option<Arc<TlsSet>>, res: Arc<Resolver>) {
@@ -174,7 +197,7 @@ pub(crate) async fn framed_conn<S>(
         {
             return;
         }
-        let out = match res.handle_from(&buf, device.as_deref(), peer).await {
+        let out = match res.handle_from(&buf, device.as_deref(), peer, "DoT").await {
             Ok(o) => o,
             Err(e)
                 if e.starts_with("bad query") || e.starts_with("no ") || e.starts_with("not a") =>
@@ -230,5 +253,35 @@ pub async fn serve_dot(
             }
             framed_conn(stream, res, device, Some(peer.ip())).await;
         });
+    }
+}
+
+#[cfg(test)]
+mod client_tests {
+    use super::real_client;
+    use crate::acl::{default_nets, Acl};
+
+    #[test]
+    fn xff_nur_von_vertrauten_proxys() {
+        let ip = |s: &str| Some(s.parse().unwrap());
+        let t = Acl::parse(&default_nets()).unwrap();
+        assert_eq!(
+            real_client(ip("172.27.0.2"), Some("1.2.3.4"), &t),
+            ip("1.2.3.4")
+        );
+        assert_eq!(
+            real_client(ip("172.27.0.2"), Some("9.9.9.9, 1.2.3.4"), &t),
+            ip("1.2.3.4")
+        );
+        assert_eq!(
+            real_client(ip("8.8.8.8"), Some("1.2.3.4"), &t),
+            ip("8.8.8.8")
+        );
+        assert_eq!(real_client(ip("172.27.0.2"), None, &t), ip("172.27.0.2"));
+        let only = Acl::parse(&["203.0.113.0/24".to_string()]).unwrap();
+        assert_eq!(
+            real_client(ip("172.27.0.2"), Some("1.2.3.4"), &only),
+            ip("172.27.0.2")
+        );
     }
 }

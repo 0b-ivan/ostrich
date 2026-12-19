@@ -48,7 +48,7 @@ pub async fn serve_udp(sock: UdpSocket, res: Arc<Resolver>, acl: Acl) {
             let max = Message::from_bytes(&q)
                 .map(|m| m.max_payload().min(1232) as usize)
                 .unwrap_or(512);
-            let out = match res.handle(&q, None).await {
+            let out = match res.handle_from(&q, None, None, "DNS").await {
                 Ok(o) => o,
                 Err(e)
                     if e.starts_with("bad query")

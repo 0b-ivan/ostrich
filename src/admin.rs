@@ -363,6 +363,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 ),
             }
         }
+        (Method::GET, "/log/entry") => entry_page(&app, &query, mode),
         (Method::POST, "/setup/iphone/qr") => {
             let name = f("name");
             if crate::views::mobileconfig(&app, name).is_none() {
@@ -702,6 +703,106 @@ fn reason_text(e: &Event) -> &'static str {
     }
 }
 
+fn entry_href(e: &Event) -> String {
+    format!(
+        "/log/entry?ts={}&q={}&t={}&d={}",
+        e.ts,
+        enc(&e.qname),
+        enc(&e.qtype),
+        enc(e.device.as_deref().unwrap_or(""))
+    )
+}
+
+fn src_text(s: &str) -> &'static str {
+    match s {
+        "filter" => "Filter (nicht weitergefragt)",
+        "antwortprüfung" => "Antwortprüfung (Antwort verworfen)",
+        "cache" => "Cache",
+        "cache-veraltet" => "Cache (veraltet geliefert)",
+        "upstream" => "Upstream",
+        "upstream-fehler" => "Upstream (Fehler)",
+        _ => "–",
+    }
+}
+
+fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+    let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
+    let ts: u64 = get("ts").parse().unwrap_or(0);
+    let dev = get("d");
+    let found = app.log.recent(usize::MAX).into_iter().find(|e| {
+        e.ts == ts
+            && e.qname == get("q")
+            && e.qtype == get("t")
+            && e.device.as_deref().unwrap_or("") == dev
+    });
+    let Some(e) = found else {
+        let body = "<div class=\"row\"><h1>Anfrage</h1></div><p class=\"notice\">Diese Anfrage ist nicht mehr im Log.</p><p><a class=\"btn\" href=\"/log\">[ Zurück zum Log ]</a></p>";
+        return page("log", "Anfrage", body, true, mode);
+    };
+    let dash = |s: &str| {
+        if s.is_empty() {
+            "–".to_string()
+        } else {
+            esc(s)
+        }
+    };
+    let d = &e.detail;
+    let row = |k: &str, v: String| format!("<tr><td>{k}</td><td>{v}</td></tr>");
+    let mut t = String::new();
+    t.push_str(&row("Domain", format!("<code>{}</code>", esc(&e.qname))));
+    t.push_str(&row("Typ", esc(&e.qtype)));
+    t.push_str(&row("Gerät", dash(e.device.as_deref().unwrap_or(""))));
+    t.push_str(&row(
+        "Zeit",
+        format!(
+            "{} (Uhrzeit in {})",
+            time_string(e.ts),
+            esc(&crate::tz::name())
+        ),
+    ));
+    t.push_str(&row("Ergebnis", tag(e.blocked).to_string()));
+    t.push_str(&row("Grund", reason_text(&e).to_string()));
+    t.push_str(&row("Protokoll", dash(d.proto)));
+    t.push_str(&row("Quelle", src_text(d.src).to_string()));
+    if d.ms > 0 {
+        t.push_str(&row("Upstream-Zeit", format!("{} ms", d.ms)));
+    }
+    if !d.rcode.is_empty() {
+        t.push_str(&row(
+            "Antwort",
+            format!("{} {}", esc(d.rcode), dash(&d.answer)),
+        ));
+        t.push_str(&row("TTL", format!("{} s", d.ttl)));
+    }
+    if !d.place.is_empty() {
+        t.push_str(&row("Zielstandort", esc(&d.place)));
+    }
+    let mut body = format!(
+        "<div class=\"row\"><h1>Anfrage</h1><a href=\"/log\">Zurück zum Log</a></div><table>{t}</table>"
+    );
+    let (label, kind) = if e.blocked {
+        ("Erlauben", "allow")
+    } else {
+        ("Blocken", "deny")
+    };
+    let labels: Vec<&str> = e.qname.split('.').collect();
+    let mut targets = vec![e.qname.clone()];
+    if labels.len() > 2 {
+        targets.push(labels[1..].join("."));
+    }
+    body.push_str(
+        "<h2>Regel anlegen</h2><p class=\"mute\">Eine Regel gilt auch für alle Subdomains.</p>",
+    );
+    for dom in targets {
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><input type=\"hidden\" name=\"domain\" value=\"{0}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn\">[ {label}: {0} ]</button></form>",
+            esc(&dom)
+        ));
+    }
+    body.push_str("<p class=\"mute\">Nicht erfasst: welche Liste genau geblockt hat.</p>");
+    page("log", "Anfrage", &body, true, mode)
+}
+
 fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let aktion = q.get("aktion").map(String::as_str).unwrap_or("alle");
     let geraet = q.get("geraet").map(String::as_str).unwrap_or("");
@@ -766,13 +867,14 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         inner.push_str("<table><tr><th>Zeit</th><th>Domain</th><th class=\"hide-s\">Gerät</th><th>Aktion</th><th class=\"hide-s\">Grund</th><th></th></tr>");
         for e in rows {
             let d = esc(&e.qname);
+            let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
                 ("Erlauben", "allow")
             } else {
                 ("Blocken", "deny")
             };
             inner.push_str(&format!(
-                "<tr><td>{}</td><td>{d}<br><span class=\"mute\">{}</span></td><td class=\"hide-s\">{}</td><td>{}</td><td class=\"hide-s\">{}</td><td><form method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn small\">{label}</button></form></td></tr>",
+                "<tr><td>{}</td><td><a href=\"{href}\">{d}</a><br><span class=\"mute\">{}</span></td><td class=\"hide-s\">{}</td><td>{}</td><td class=\"hide-s\">{}</td><td><form method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn small\">{label}</button></form></td></tr>",
                 time_string(e.ts), esc(&e.qtype), esc(e.device.as_deref().unwrap_or("–")), tag(e.blocked), reason_text(e)
             ));
         }

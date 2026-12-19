@@ -4,7 +4,7 @@ use crate::filter::{Filter, Verdict};
 use crate::geo::GeoHandle;
 use crate::inspect::{check_answer, Policy};
 use crate::live::{BlockResponse, Live};
-use crate::querylog::{now_secs, Event, QueryLog};
+use crate::querylog::{now_secs, Detail, Event, QueryLog};
 use crate::stats::Stats;
 use crate::upstream::Upstream;
 use arc_swap::ArcSwap;
@@ -24,6 +24,8 @@ pub struct Resolver {
     pub stats: Arc<Stats>,
     pub geo: Arc<GeoHandle>,
     pub policy: Policy,
+    /// Proxys, deren X-Forwarded-For gilt.
+    pub trusted_proxies: crate::acl::Acl,
     /// Begrenzt gleichzeitige Erneuerungen im Hintergrund.
     pub prefetch: Arc<tokio::sync::Semaphore>,
 }
@@ -74,6 +76,36 @@ fn first_ip(wire: &[u8]) -> Option<IpAddr> {
     })
 }
 
+/// Kurzfassung einer Antwort für die Detailansicht: Antwortcode, kleinste TTL, Adressen und CNAMEs.
+fn describe(wire: &[u8]) -> (&'static str, u32, String) {
+    let Ok(m) = Message::from_bytes(wire) else {
+        return ("", 0, String::new());
+    };
+    let mut parts: Vec<String> = vec![];
+    let mut ttl = u32::MAX;
+    for r in m.answers() {
+        let s = match r.data() {
+            RData::A(a) => a.0.to_string(),
+            RData::AAAA(a) => a.0.to_string(),
+            RData::CNAME(c) => format!("CNAME {}", c.0.to_ascii().trim_end_matches('.')),
+            _ => continue,
+        };
+        ttl = ttl.min(r.ttl());
+        if parts.len() < 6 {
+            parts.push(s);
+        }
+    }
+    let mut answer = parts.join(", ");
+    if answer.len() > 200 {
+        answer.truncate(200);
+    }
+    (
+        m.response_code().to_str(),
+        if ttl == u32::MAX { 0 } else { ttl },
+        answer,
+    )
+}
+
 impl Resolver {
     fn geo_record(&self, now: u64, answer: &[u8], name: &str, device: Option<&str>) {
         if self.geo.enabled() {
@@ -83,6 +115,7 @@ impl Resolver {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn log_event(
         &self,
         ts: u64,
@@ -91,6 +124,7 @@ impl Resolver {
         qtype: RecordType,
         blocked: bool,
         reason: &'static str,
+        detail: Detail,
     ) {
         self.log.record(Event {
             ts,
@@ -99,7 +133,36 @@ impl Resolver {
             qtype: qtype.to_string(),
             blocked,
             reason,
+            detail,
         });
+    }
+
+    /// Detail für eine gelieferte Antwort (Quelle, Dauer, Antwortinhalt, Ort der ersten Adresse).
+    fn answer_detail(
+        &self,
+        proto: &'static str,
+        src: &'static str,
+        ms: u32,
+        wire: &[u8],
+    ) -> Detail {
+        let (rcode, ttl, answer) = describe(wire);
+        let place = if self.geo.enabled() {
+            first_ip(wire)
+                .and_then(|ip| self.geo.lookup(ip))
+                .map(|l| format!("{}, {}", l.label(), l.cc_str()))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Detail {
+            proto,
+            src,
+            ms,
+            ttl,
+            rcode,
+            answer,
+            place,
+        }
     }
 
     /// Antwort prüfen (CNAME-Kette, HTTPS/SVCB-Ziele, Rebinding). `Some(Grund)` = verwerfen.
@@ -114,7 +177,7 @@ impl Resolver {
         wire: &[u8],
         device: Option<&str>,
     ) -> Result<Vec<u8>, String> {
-        self.handle_from(wire, device, None).await
+        self.handle_from(wire, device, None, "").await
     }
 
     /// Wie `handle`, mit der Adresse des Clients. Sie wird nie gespeichert, nur für den Standort des Geräts
@@ -124,6 +187,7 @@ impl Resolver {
         wire: &[u8],
         device: Option<&str>,
         client: Option<IpAddr>,
+        proto: &'static str,
     ) -> Result<Vec<u8>, String> {
         let msg = Message::from_bytes(wire).map_err(|e| format!("bad query: {e}"))?;
         if msg.message_type() != MessageType::Query || msg.op_code() != OpCode::Query {
@@ -149,7 +213,12 @@ impl Resolver {
             } else {
                 "liste"
             };
-            self.log_event(now, device, &name, qt, true, why);
+            let detail = Detail {
+                proto,
+                src: "filter",
+                ..Default::default()
+            };
+            self.log_event(now, device, &name, qt, true, why, detail);
             self.stats.record(now, device, &name, true, false);
             return block_message(&msg, q, self.live.block_response());
         }
@@ -175,11 +244,22 @@ impl Resolver {
         };
         if let Some(hit) = hit {
             if let Some(why) = self.inspect(&hit, &name) {
-                self.log_event(now, device, &name, qt, true, why);
+                let detail = Detail {
+                    proto,
+                    src: "antwortprüfung",
+                    ..Default::default()
+                };
+                self.log_event(now, device, &name, qt, true, why, detail);
                 self.stats.record(now, device, &name, true, false);
                 return block_message(&msg, q, self.live.block_response());
             }
-            self.log_event(now, device, &name, qt, false, ok_reason);
+            let detail = self.answer_detail(
+                proto,
+                if stale { "cache-veraltet" } else { "cache" },
+                0,
+                &hit,
+            );
+            self.log_event(now, device, &name, qt, false, ok_reason, detail);
             self.stats.record(now, device, &name, false, true);
             if stale {
                 self.stats.record_stale(now);
@@ -190,21 +270,37 @@ impl Resolver {
             }
             return Ok(hit);
         }
-        match self.upstream.query(wire.to_vec()).await {
+        let started = std::time::Instant::now();
+        let upstream = self.upstream.query(wire.to_vec()).await;
+        let ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
+        match upstream {
             Ok(out) => {
                 if let Some(why) = self.inspect(&out, &name) {
-                    self.log_event(now, device, &name, qt, true, why);
+                    let detail = Detail {
+                        proto,
+                        src: "antwortprüfung",
+                        ms,
+                        ..Default::default()
+                    };
+                    self.log_event(now, device, &name, qt, true, why, detail);
                     self.stats.record(now, device, &name, true, false);
                     return block_message(&msg, q, self.live.block_response());
                 }
-                self.log_event(now, device, &name, qt, false, ok_reason);
+                let detail = self.answer_detail(proto, "upstream", ms, &out);
+                self.log_event(now, device, &name, qt, false, ok_reason, detail);
                 self.stats.record(now, device, &name, false, false);
                 self.geo_record(now, &out, &name, device);
                 self.cache.put(key, &out, std::time::Instant::now());
                 Ok(out)
             }
             Err(e) => {
-                self.log_event(now, device, &name, qt, false, ok_reason);
+                let detail = Detail {
+                    proto,
+                    src: "upstream-fehler",
+                    ms,
+                    ..Default::default()
+                };
+                self.log_event(now, device, &name, qt, false, ok_reason, detail);
                 self.stats.record(now, device, &name, false, false);
                 self.stats.record_upstream_error(now);
                 Err(e)
