@@ -114,6 +114,13 @@ async fn run() -> Result<(), String> {
             old,
         },
     );
+    live.set_keys(
+        st.devices
+            .iter()
+            .map(|d| (d.hash.clone(), d.name.clone()))
+            .collect(),
+    );
+    live.set_legacy(!st.legacy_off);
     let geo = Arc::new(ostrich::geo::GeoHandle::new(
         st.map_enabled.unwrap_or(cfg.map_enabled),
     ));

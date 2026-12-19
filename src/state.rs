@@ -26,9 +26,20 @@ pub struct ListSrc {
     pub enabled: bool,
 }
 
+/// Ein Gerät mit eigenem Schlüssel. Gespeichert wird nur der Hash, der Schlüssel selbst nie.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceKey {
+    pub name: String,
+    pub hash: String,
+    pub created: u64,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
+    pub devices: Vec<DeviceKey>,
+    /// Der alte gemeinsame Schlüssel ist abgeschaltet.
+    pub legacy_off: bool,
     pub admin_hash: Option<String>,
     pub rules: Vec<Rule>,
     pub lists: Vec<ListSrc>,

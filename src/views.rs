@@ -17,7 +17,7 @@ pub(crate) fn num(n: u64) -> String {
     out
 }
 
-fn pct(a: u64, b: u64) -> String {
+pub(crate) fn pct(a: u64, b: u64) -> String {
     if b == 0 {
         "0 %".into()
     } else {
@@ -57,7 +57,7 @@ fn ms_parts(us: Option<u64>) -> (String, &'static str) {
     }
 }
 
-fn ms_text(us: Option<u64>) -> String {
+pub(crate) fn ms_text(us: Option<u64>) -> String {
     let (n, u) = ms_parts(us);
     if u.is_empty() {
         n
@@ -376,7 +376,7 @@ fn counters(items: &[(String, &str)]) -> String {
     s
 }
 
-fn ago(secs: u64) -> String {
+pub(crate) fn ago(secs: u64) -> String {
     match secs {
         0..=59 => "gerade eben".into(),
         60..=3599 => format!("vor {} Min", secs / 60),
@@ -817,12 +817,12 @@ pub(crate) fn dot_hostname(app: &App, slug: &str, device: &str) -> Option<String
 
 /// iOS-Konfigurationsprofil (verschlüsseltes DNS über HTTPS) für ein Gerät. `None` ohne TLS oder bei
 /// ungültigem Gerätenamen: iOS nimmt nur HTTPS.
-pub fn mobileconfig(app: &App, device: &str) -> Option<String> {
+pub fn mobileconfig(app: &App, key: &str, device: &str) -> Option<String> {
     let tls = app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty();
     if !tls || !crate::ident::valid_label(device, 32) {
         return None;
     }
-    let url = doh_address(app, &app.live.slugs().current, device);
+    let url = doh_address(app, key, device);
     let uuid = |tag: &str| {
         let d = ring::digest::digest(
             &ring::digest::SHA256,
@@ -925,24 +925,26 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         b.push_str("<h2>Gerät einrichten</h2><p class=\"mute\">Anleitung mit deiner DoH-Adresse für iPhone, Android, Windows, Linux und Browser.</p><p><a class=\"btn\" href=\"/setup\">[ Gerät einrichten ]</a></p>");
     }
     let slug = app.live.slugs().current.clone();
-    b.push_str(&format!(
-        "<h2 class=\"danger\">Zugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}</code></td></tr>",
+    if app.live.legacy_on() {
+        b.push_str(&format!(
+        "<h2 class=\"danger\">Altzugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}</code></td></tr>",
         esc(&doh_address(app, &slug, "handy"))
     ));
-    if let Some(h) = dot_hostname(app, &slug, "handy") {
-        b.push_str(&format!(
-            "<tr><td>DoT-Hostname</td><td><code>{}</code></td></tr>",
-            esc(&h)
-        ));
+        if let Some(h) = dot_hostname(app, &slug, "handy") {
+            b.push_str(&format!(
+                "<tr><td>DoT-Hostname</td><td><code>{}</code></td></tr>",
+                esc(&h)
+            ));
+        }
+        b.push_str("<tr><td colspan=\"2\" class=\"mute\">Beispiele für das Gerät „handy“. Den Namen ersetzt du pro Gerät.</td></tr>");
+        b.push_str("</table>");
+        if q.get("rotate").map(String::as_str) == Some("1") {
+            b.push_str("<p class=\"notice\"><strong>Achtung:</strong> Neuen Pfad erzeugen? Alle Geräte brauchen danach die neue Adresse. Das Internet auf Geräten mit dem alten Pfad geht nach 7 Tagen nicht mehr.</p><form method=\"post\" action=\"/settings/rotate\" class=\"fields\"><button class=\"btn\">[ Pfad rotieren ]</button> <a href=\"/settings\">Abbrechen</a></form>");
+        } else {
+            b.push_str("<p><a class=\"btn\" href=\"/settings?rotate=1\">[ Pfad rotieren ]</a></p>");
+        }
+        b.push_str("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>");
     }
-    b.push_str("<tr><td colspan=\"2\" class=\"mute\">Beispiele für das Gerät „handy“. Den Namen ersetzt du pro Gerät.</td></tr>");
-    b.push_str("</table>");
-    if q.get("rotate").map(String::as_str) == Some("1") {
-        b.push_str("<p class=\"notice\"><strong>Achtung:</strong> Neuen Pfad erzeugen? Alle Geräte brauchen danach die neue Adresse. Das Internet auf Geräten mit dem alten Pfad geht nach 7 Tagen nicht mehr.</p><form method=\"post\" action=\"/settings/rotate\" class=\"fields\"><button class=\"btn\">[ Pfad rotieren ]</button> <a href=\"/settings\">Abbrechen</a></form>");
-    } else {
-        b.push_str("<p><a class=\"btn\" href=\"/settings?rotate=1\">[ Pfad rotieren ]</a></p>");
-    }
-    b.push_str("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>");
 
     if mode == Mode::Local {
         b.push_str("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");

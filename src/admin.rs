@@ -399,9 +399,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     }
     if mode == Mode::Local && method == Method::GET {
         if let Some(tok) = path.strip_prefix("/s/") {
-            return match crate::setup::take(tok, now_secs())
-                .and_then(|dev| crate::views::mobileconfig(&app, &dev).map(|x| (dev, x)))
-            {
+            return match crate::setup::take(tok, now_secs()).and_then(|(dev, key)| {
+                crate::views::mobileconfig(&app, &key, &dev).map(|x| (dev, x))
+            }) {
                 Some((dev, xml)) => profile_response(&dev, xml),
                 None => resp(
                     StatusCode::NOT_FOUND,
@@ -430,7 +430,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         (Method::GET, "/log") => log_page(&app, &query, mode),
         (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
         (Method::GET, "/lists") => lists_page(&app, mode),
-        (Method::GET, "/devices") => devices_page(&app, mode),
         (Method::GET, "/setup") => {
             let os = query
                 .get("os")
@@ -455,41 +454,132 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                     }),
                 None => None,
             };
-            let name = query.get("name").map(String::as_str);
+            let reveal = query
+                .get("rev")
+                .and_then(|t| {
+                    crate::setup::reveal_get(t, now_secs()).map(|(name, key)| (t, name, key))
+                })
+                .map(|(t, name, key)| crate::devsetup::Reveal {
+                    tok: t.clone(),
+                    name,
+                    key,
+                });
             page(
-                "settings",
-                "Gerät einrichten",
-                &crate::devsetup::body(&app, name, os, ip),
+                "devices",
+                "Geräte",
+                &crate::devsetup::body(&app, os, ip, reveal.as_ref()),
                 true,
                 mode,
             )
         }
         (Method::GET, "/setup/iphone") => {
-            let name = query.get("name").map(String::as_str).unwrap_or("iphone");
-            match crate::views::mobileconfig(&app, name) {
-                Some(xml) => profile_response(name, xml),
+            let rv = query
+                .get("rev")
+                .and_then(|t| crate::setup::reveal_get(t, now_secs()));
+            match rv.and_then(|(n, k)| crate::views::mobileconfig(&app, &k, &n).map(|x| (n, x))) {
+                Some((name, xml)) => profile_response(&name, xml),
                 None => resp(
                     StatusCode::BAD_REQUEST,
                     "text/plain",
-                    "Gerätename ungültig oder kein HTTPS konfiguriert\n",
+                    "Schlüssel abgelaufen oder kein HTTPS konfiguriert. Melde das Gerät neu an.\n",
                 ),
             }
         }
+        (Method::GET, "/devices") => redirect("/setup", None),
+        (Method::GET, "/setup/confirm") => {
+            let (action, name) = (
+                query.get("action").map(String::as_str).unwrap_or(""),
+                query.get("name").map(String::as_str).unwrap_or(""),
+            );
+            let n = esc(name);
+            let (title, text, url, btn) = match action {
+                "delete" => (
+                    "Zugang löschen",
+                    format!("Den Zugang von <b>{n}</b> löschen? Das Gerät hat sofort kein DNS mehr, bis es einen neuen Schlüssel bekommt. Das lässt sich nicht rückgängig machen."),
+                    "/setup/delete",
+                    "[ Löschen ]",
+                ),
+                "rotate" => (
+                    "Neu anmelden",
+                    format!("<b>{n}</b> bekommt einen neuen Schlüssel. Der alte gilt sofort nicht mehr, das Gerät hat kein DNS, bis du es mit der neuen Anleitung eingerichtet hast."),
+                    "/setup/rotate",
+                    "[ Neuen Schlüssel erzeugen ]",
+                ),
+                "legacy" => (
+                    "Altzugang abschalten",
+                    "Der alte gemeinsame Schlüssel wird abgeschaltet. Jedes Gerät, das ihn noch benutzt (zum Beispiel dein iPhone mit dem bisherigen Profil), hat dann kein DNS mehr. Stelle vorher alle Geräte auf eigene Schlüssel um.".to_string(),
+                    "/setup/legacy-off",
+                    "[ Altzugang abschalten ]",
+                ),
+                _ => return redirect("/setup", None),
+            };
+            let body = format!(
+                "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>Achtung:</strong> {text}</p><form method=\"post\" action=\"{url}\" class=\"actions\"><input type=\"hidden\" name=\"name\" value=\"{n}\"><button class=\"btn\">{btn}</button><a href=\"/setup\">Abbrechen</a></form>"
+            );
+            page("devices", title, &body, true, mode)
+        }
+        (Method::POST, "/setup/new") | (Method::POST, "/setup/rotate") => {
+            let name = f("name").to_string();
+            let rotate = path == "/setup/rotate";
+            let st = app.store.snapshot();
+            let exists = st.devices.iter().any(|d| d.name == name);
+            if !crate::ident::valid_label(&name, 32)
+                || exists == !rotate
+                || (!rotate && st.devices.len() >= 50)
+            {
+                return redirect("/setup?m=name", None);
+            }
+            let key = crate::live::new_device_key();
+            let (hash, n2, now) = (crate::live::hash_key(&key), name.clone(), now_secs());
+            if app
+                .store
+                .update(|s| {
+                    s.devices.retain(|d| d.name != n2);
+                    s.devices.push(crate::state::DeviceKey {
+                        name: n2,
+                        hash,
+                        created: now,
+                    });
+                })
+                .is_err()
+            {
+                return redirect("/setup?m=fehler", None);
+            }
+            sync_keys(&app);
+            let tok = crate::setup::reveal_put(&name, &key, now);
+            let os = crate::devsetup::Os::from_user_agent(&login_ctx.user_agent);
+            redirect(&format!("/setup?os={}&rev={tok}", os.key()), None)
+        }
+        (Method::POST, "/setup/delete") => {
+            let name = f("name").to_string();
+            let _ = app.store.update(|s| s.devices.retain(|d| d.name != name));
+            sync_keys(&app);
+            redirect("/setup", None)
+        }
+        (Method::POST, "/setup/legacy-off") => {
+            if app.store.update(|s| s.legacy_off = true).is_ok() {
+                app.live.set_legacy(false);
+            }
+            redirect("/setup", None)
+        }
         (Method::GET, "/log/entry") => entry_page(&app, &query, mode),
         (Method::POST, "/setup/iphone/qr") => {
-            let name = f("name");
-            if crate::views::mobileconfig(&app, name).is_none() {
-                return redirect("/settings?m=eingabe", None);
+            let Some((name, key)) = crate::setup::reveal_get(f("rev"), now_secs()) else {
+                return redirect("/setup", None);
+            };
+            if crate::views::mobileconfig(&app, &key, &name).is_none() {
+                return redirect("/setup", None);
             }
-            let tok = crate::setup::create(name, now_secs());
+            let tok = crate::setup::create(&name, &key, now_secs());
             let url = format!("{}/s/{tok}", login_ctx.base_url);
             let qr = crate::setup::qr_svg(&url).unwrap_or_default();
             let body = format!(
-                "<div class=\"row\"><h1>Profil per QR laden</h1></div><p>Mit der Kamera des iPhones oder iPads scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.</p><div class=\"qr\">{qr}</div><p class=\"mute\">Gerät: <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/setup?os=apple\">[ Zurück ]</a></p>",
-                esc(name),
-                esc(&url)
+                "<div class=\"row\"><h1>Profil per QR laden</h1></div><p>Mit der Kamera des iPhones oder iPads scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.</p><div class=\"qr\">{qr}</div><p class=\"mute\">Gerät: <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/setup?os=apple&amp;rev={}\">[ Zurück ]</a></p>",
+                esc(&name),
+                esc(&url),
+                esc(f("rev"))
             );
-            page("settings", "Profil per QR laden", &body, true, mode)
+            page("devices", "Profil per QR laden", &body, true, mode)
         }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
@@ -1025,7 +1115,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     if rows.is_empty() {
         inner.push_str(&format!(
             "<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>{}</code> um oder lockere den Filter.</p>",
-            esc(&crate::views::doh_address(app, &app.live.slugs().current, "gerätename"))
+            esc(&crate::views::doh_address(app, "<schlüssel>", "gerätename"))
         ));
     } else {
         inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
@@ -1136,57 +1226,14 @@ fn lists_page(app: &App, mode: Mode) -> Resp {
     page("lists", "Listen", &body, true, mode)
 }
 
-fn devices_page(app: &App, mode: Mode) -> Resp {
-    struct D {
-        n: u64,
-        blocked: u64,
-        last: u64,
-    }
-    let mut m: HashMap<String, D> = HashMap::new();
-    for e in app.log.recent(usize::MAX) {
-        let d = m
-            .entry(e.device.clone().unwrap_or_else(|| "(ohne Namen)".into()))
-            .or_insert(D {
-                n: 0,
-                blocked: 0,
-                last: 0,
-            });
-        d.n += 1;
-        d.blocked += e.blocked as u64;
-        d.last = d.last.max(e.ts);
-    }
-    let mut v: Vec<_> = m.into_iter().collect();
-    v.sort_by_key(|(_, d)| std::cmp::Reverse(d.last));
-    let slug = app.live.slugs().current.clone();
-    let mut body = format!(
-        "<div class=\"row\"><h1>Geräte</h1></div><p class=\"mute\">Ein Gerät ist der letzte Teil der Adresse. DoH: <code>{}</code>{}. Hier stehen die Geräte aus dem aktuellen Log.</p>",
-        esc(&crate::views::doh_address(app, &slug, "handy")),
-        match crate::views::dot_hostname(app, &slug, "handy") {
-            Some(h) => format!(", DoT: <code>{}</code>", esc(&h)),
-            None => String::new(),
-        }
+fn sync_keys(app: &App) {
+    let st = app.store.snapshot();
+    app.live.set_keys(
+        st.devices
+            .iter()
+            .map(|d| (d.hash.clone(), d.name.clone()))
+            .collect(),
     );
-    if v.is_empty() {
-        body.push_str("<p class=\"notice\">Noch keine Anfragen im Log.</p>");
-    } else {
-        body.push_str("<table><tr><th>Gerät</th><th>Anfragen</th><th>Geblockt</th><th>Zuletzt</th><th></th></tr>");
-        for (name, d) in v {
-            let link = if name.starts_with('(') {
-                String::new()
-            } else {
-                format!("<a href=\"/log?geraet={}\">Log</a>", enc(&name))
-            };
-            body.push_str(&format!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{link}</td></tr>",
-                esc(&name),
-                d.n,
-                d.blocked,
-                time_string(d.last)
-            ));
-        }
-        body.push_str("</table>");
-    }
-    page("devices", "Geräte", &body, true, mode)
 }
 
 pub async fn serve(listener: TcpListener, app: Arc<App>, mode: Mode) {

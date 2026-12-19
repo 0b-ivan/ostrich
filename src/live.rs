@@ -55,10 +55,41 @@ pub fn new_slug() -> String {
     s
 }
 
+/// Wie jemand ins System kommt: mit eigenem Gerätschlüssel (Name steht fest) oder mit dem alten gemeinsamen
+/// Schlüssel (Name kommt aus der Adresse und ist nur ein Etikett).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Access {
+    Device(String),
+    Legacy,
+}
+
+/// SHA-256 eines Schlüssels als Hex. Nur der Hash wird gespeichert.
+pub fn hash_key(key: &str) -> String {
+    let d = ring::digest::digest(&ring::digest::SHA256, key.as_bytes());
+    d.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Neuer Gerätschlüssel: 16 Zeichen Base32 (a-z, 2-7) = 80 Bit.
+pub fn new_device_key() -> String {
+    let mut raw = [0u8; 10];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut raw).expect("rng");
+    let alphabet = b"abcdefghijklmnopqrstuvwxyz234567";
+    let mut n = raw.iter().fold(0u128, |a, b| (a << 8) | *b as u128);
+    let mut s = String::with_capacity(16);
+    for _ in 0..16 {
+        s.push(alphabet[(n & 31) as usize] as char);
+        n >>= 5;
+    }
+    s
+}
+
 pub struct Live {
     block: AtomicU8,
     retention_days: AtomicU64,
     slugs: ArcSwap<Slugs>,
+    /// Schlüssel-Hash -> Gerätename.
+    keys: ArcSwap<std::collections::HashMap<String, String>>,
+    legacy_on: std::sync::atomic::AtomicBool,
 }
 
 impl Live {
@@ -67,6 +98,8 @@ impl Live {
             block: AtomicU8::new(block as u8),
             retention_days: AtomicU64::new(retention_days),
             slugs: ArcSwap::from_pointee(slugs),
+            keys: ArcSwap::from_pointee(Default::default()),
+            legacy_on: std::sync::atomic::AtomicBool::new(true),
         })
     }
 
@@ -96,6 +129,27 @@ impl Live {
 
     pub fn slugs(&self) -> Arc<Slugs> {
         self.slugs.load_full()
+    }
+
+    /// Gerätschlüssel (Hash -> Name) austauschen; gilt sofort.
+    pub fn set_keys(&self, keys: Vec<(String, String)>) {
+        self.keys.store(Arc::new(keys.into_iter().collect()));
+    }
+
+    pub fn set_legacy(&self, on: bool) {
+        self.legacy_on.store(on, Ordering::Relaxed);
+    }
+
+    pub fn legacy_on(&self) -> bool {
+        self.legacy_on.load(Ordering::Relaxed)
+    }
+
+    /// Prüft den Schlüssel aus der Adresse. `None` = abgelehnt.
+    pub fn authorize(&self, key: &str, now: u64) -> Option<Access> {
+        if let Some(name) = self.keys.load().get(&hash_key(key)) {
+            return Some(Access::Device(name.clone()));
+        }
+        (self.legacy_on() && self.slug_ok(key, now)).then_some(Access::Legacy)
     }
 
     pub fn slug_ok(&self, slug: &str, now: u64) -> bool {
@@ -132,6 +186,17 @@ mod tests {
         assert!(l.slug_ok("alt", 99));
         assert!(!l.slug_ok("alt", 100));
         assert!(!l.slug_ok("x", 0));
+        l.set_keys(vec![(hash_key("meinschluessel"), "laptop".into())]);
+        assert_eq!(
+            l.authorize("meinschluessel", 0),
+            Some(Access::Device("laptop".into()))
+        );
+        assert_eq!(l.authorize("neu", 0), Some(Access::Legacy));
+        l.set_legacy(false);
+        assert_eq!(l.authorize("neu", 0), None);
+        assert_eq!(l.authorize("falsch", 0), None);
+        assert_eq!(new_device_key().len(), 16);
+        assert_ne!(new_device_key(), new_device_key());
         l.set_block(BlockResponse::Refused);
         assert_eq!(l.block_response().as_str(), "refused");
         assert_eq!(

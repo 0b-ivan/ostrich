@@ -220,7 +220,7 @@ impl Resolver {
                 ..Default::default()
             };
             self.log_event(now, device, &name, qt, true, why, detail);
-            self.stats.record(now, device, &name, true, false);
+            self.stats.record(now, device, proto, &name, true, false);
             return block_message(&msg, q, self.live.block_response());
         }
         let ok_reason = if verdict == Verdict::Allowed {
@@ -251,7 +251,7 @@ impl Resolver {
                     ..Default::default()
                 };
                 self.log_event(now, device, &name, qt, true, why, detail);
-                self.stats.record(now, device, &name, true, false);
+                self.stats.record(now, device, proto, &name, true, false);
                 return block_message(&msg, q, self.live.block_response());
             }
             let detail = self.answer_detail(
@@ -261,7 +261,7 @@ impl Resolver {
                 &hit,
             );
             self.log_event(now, device, &name, qt, false, ok_reason, detail);
-            self.stats.record(now, device, &name, false, true);
+            self.stats.record(now, device, proto, &name, false, true);
             if stale {
                 self.stats.record_stale(now);
             }
@@ -270,7 +270,7 @@ impl Resolver {
                 self.spawn_refresh(key, !stale);
             }
             self.stats
-                .record_time(now, true, t0.elapsed().as_micros() as u64);
+                .record_time(now, device, true, t0.elapsed().as_micros() as u64);
             return Ok(hit);
         }
         let started = std::time::Instant::now();
@@ -286,14 +286,14 @@ impl Resolver {
                         ..Default::default()
                     };
                     self.log_event(now, device, &name, qt, true, why, detail);
-                    self.stats.record(now, device, &name, true, false);
+                    self.stats.record(now, device, proto, &name, true, false);
                     return block_message(&msg, q, self.live.block_response());
                 }
                 let detail = self.answer_detail(proto, "upstream", ms, &out);
                 self.log_event(now, device, &name, qt, false, ok_reason, detail);
-                self.stats.record(now, device, &name, false, false);
+                self.stats.record(now, device, proto, &name, false, false);
                 self.stats
-                    .record_time(now, false, started.elapsed().as_micros() as u64);
+                    .record_time(now, device, false, started.elapsed().as_micros() as u64);
                 self.geo_record(now, &out, &name, device, false);
                 self.cache.put(key, &out, std::time::Instant::now());
                 Ok(out)
@@ -306,7 +306,7 @@ impl Resolver {
                     ..Default::default()
                 };
                 self.log_event(now, device, &name, qt, false, ok_reason, detail);
-                self.stats.record(now, device, &name, false, false);
+                self.stats.record(now, device, proto, &name, false, false);
                 self.stats.record_upstream_error(now);
                 Err(e)
             }

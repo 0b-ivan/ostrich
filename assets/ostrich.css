@@ -130,3 +130,5 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .steps{padding-left:20px;margin:12px 0}.steps li{margin:8px 0}
 .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.actions form{margin:0}
 .qr.small svg{width:180px;height:180px}
+.devtab td.ac{white-space:nowrap;text-align:right}.devtab td{word-break:normal}.devtab .mini{text-decoration:none;display:inline-block;margin-left:4px}
+@media(max-width:700px){.devtab .w{display:none}.devtab td.ac{white-space:normal}}

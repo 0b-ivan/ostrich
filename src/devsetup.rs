@@ -14,17 +14,17 @@ pub enum Os {
     Browser,
 }
 
-const ALL: [(Os, &str, &str, &str); 5] = [
-    (Os::Apple, "apple", "iOS · macOS", "iphone"),
-    (Os::Android, "android", "Android", "android"),
-    (Os::Windows, "windows", "Windows", "windows"),
-    (Os::Linux, "linux", "Linux", "linux"),
-    (Os::Browser, "browser", "Browser", "browser"),
+const ALL: [(Os, &str, &str); 5] = [
+    (Os::Apple, "apple", "iOS · macOS"),
+    (Os::Android, "android", "Android"),
+    (Os::Windows, "windows", "Windows"),
+    (Os::Linux, "linux", "Linux"),
+    (Os::Browser, "browser", "Browser"),
 ];
 
 impl Os {
     pub fn parse(s: &str) -> Option<Os> {
-        ALL.iter().find(|(_, k, _, _)| *k == s).map(|(o, ..)| *o)
+        ALL.iter().find(|(_, k, _)| *k == s).map(|(o, ..)| *o)
     }
 
     /// Vorwahl aus dem User-Agent. Android vor Linux prüfen, iPadOS meldet sich als Macintosh.
@@ -46,18 +46,11 @@ impl Os {
         }
     }
 
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         ALL.iter()
             .find(|(o, ..)| *o == self)
             .map(|t| t.1)
             .unwrap_or("apple")
-    }
-
-    fn default_name(self) -> &'static str {
-        ALL.iter()
-            .find(|(o, ..)| *o == self)
-            .map(|t| t.3)
-            .unwrap_or("geraet")
     }
 }
 
@@ -90,14 +83,107 @@ fn steps(items: &[&str]) -> String {
     s
 }
 
+/// Frisch erzeugter Schlüssel für ein Gerät: Abruf-Token, Name und der Schlüssel selbst.
+pub struct Reveal {
+    pub tok: String,
+    pub name: String,
+    pub key: String,
+}
+
+/// Tabelle der Geräte: angemeldete (mit eigenem Schlüssel) und, solange der Altzugang gilt, Namen aus dem Altzugang.
+fn table(app: &App) -> String {
+    use crate::views::{ago, ms_text, pct};
+    let now = crate::querylog::now_secs();
+    let st = app.store.snapshot();
+    let agg = app.stats.devices(now, 7);
+    let mut o = String::from("<div class=\"row\"><h1>Geräte</h1></div>");
+    let mut rows: Vec<(String, bool)> =
+        st.devices.iter().map(|d| (d.name.clone(), false)).collect();
+    let mut legacy_seen = false;
+    if app.live.legacy_on() {
+        let mut l: Vec<_> = agg
+            .iter()
+            .filter(|(n, _)| !rows.iter().any(|(r, _)| r == *n))
+            .map(|(n, a)| (n.clone(), a.last))
+            .collect();
+        l.sort_by_key(|(_, last)| std::cmp::Reverse(*last));
+        legacy_seen = !l.is_empty();
+        rows.extend(l.into_iter().map(|(n, _)| (n, true)));
+    }
+    if rows.is_empty() {
+        o.push_str("<p class=\"notice\">Noch kein Gerät. Lege unten eines an.</p>");
+    } else {
+        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">7 Tage</th><th class=\"w\">Geblockt</th><th class=\"w\">Protokoll</th><th class=\"w\">Median</th><th></th></tr>");
+        for (name, legacy) in rows {
+            let a = agg.get(&name).cloned().unwrap_or_default();
+            let proto = {
+                let mut p = Vec::new();
+                if a.doh > 0 {
+                    p.push("DoH");
+                }
+                if a.dot > 0 {
+                    p.push("DoT");
+                }
+                if a.dns > 0 {
+                    p.push("DNS");
+                }
+                if p.is_empty() {
+                    "–".to_string()
+                } else {
+                    p.join(" · ")
+                }
+            };
+            let med = crate::stats::quantile_us(&a.hist, 0.5);
+            let last = if a.last == 0 {
+                "noch nie".to_string()
+            } else {
+                format!("vor {}", ago(now.saturating_sub(a.last)))
+            };
+            let n = esc(&name);
+            let enc_n: String = name.clone();
+            let actions = if legacy {
+                "<span class=\"mute\">über Altzugang</span>".to_string()
+            } else {
+                format!(
+                    "<a class=\"mini\" href=\"/setup/confirm?action=rotate&amp;name={e}\">Neu anmelden</a> <a class=\"mini\" href=\"/setup/confirm?action=delete&amp;name={e}\">Löschen</a>",
+                    e = esc(&enc_n)
+                )
+            };
+            o.push_str(&format!(
+                "<tr><td><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td>{last}</td><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
+                a.today,
+                a.q,
+                if a.q == 0 { "–".to_string() } else { format!("{} %", pct(a.blocked, a.q)) },
+                ms_text(med),
+                e = esc(&enc_n),
+                tag = if legacy { " <span class=\"tag ok\">Altzugang</span>" } else { "" },
+            ));
+        }
+        o.push_str("</table>");
+    }
+    if app.live.legacy_on() {
+        o.push_str(&format!(
+            "<p class=\"notice\">Der alte gemeinsame Schlüssel gilt noch.{} Sobald alle Geräte einen eigenen Schlüssel haben, schalte ihn ab. <a class=\"mini\" href=\"/setup/confirm?action=legacy&amp;name=-\">Altzugang abschalten</a></p>",
+            if legacy_seen { " Geräte darüber stehen oben." } else { "" }
+        ));
+    }
+    o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label><button class=\"btn small\">[ Anlegen ]</button></form>");
+    o
+}
+
 /// Rumpf der Seite. `ip` ist die öffentliche Adresse des Servers (aus `public_host`), falls bekannt.
-pub fn body(app: &App, name: Option<&str>, os: Os, ip: Option<IpAddr>) -> String {
-    let slug = app.live.slugs().current.clone();
-    let name = name
-        .filter(|n| crate::ident::valid_label(n, 32))
-        .unwrap_or(os.default_name());
-    let doh = doh_address(app, &slug, name);
-    let dot = dot_hostname(app, &slug, name);
+/// Ohne `reveal` gibt es keinen Schlüssel zum Anzeigen: Dann steht nur die Tabelle mit einem Hinweis da.
+pub fn body(app: &App, os: Os, ip: Option<IpAddr>, reveal: Option<&Reveal>) -> String {
+    let mut o = table(app);
+    o.push_str("<h2>Gerät einrichten</h2>");
+    let Some(rv) = reveal else {
+        o.push_str("<p class=\"mute\">Lege oben ein Gerät an oder melde eines neu an. Die Anleitung mit dem Schlüssel erscheint dann hier. Der Schlüssel wird nur einmal gezeigt (15 Minuten), danach ist nur sein Fingerabdruck gespeichert.</p>");
+        return o;
+    };
+    let (slug, name) = (rv.key.as_str(), rv.name.as_str());
+    let tok = rv.tok.as_str();
+    let doh = doh_address(app, slug, name);
+    let dot = dot_hostname(app, slug, name);
     let tls = app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty();
     let ip_s = ip.map(|i| i.to_string());
     let ip_or = ip_s.clone().unwrap_or_else(|| "<server-ip>".into());
@@ -107,19 +193,13 @@ pub fn body(app: &App, name: Option<&str>, os: Os, ip: Option<IpAddr>) -> String
         ""
     };
 
-    let mut o = String::from("<div class=\"row\"><h1>Gerät einrichten</h1></div>");
-    // Gerätename
-    o.push_str(&format!(
-        "<form method=\"get\" action=\"/setup\" class=\"fields\"><input type=\"hidden\" name=\"os\" value=\"{}\"><label>Gerätename<input name=\"name\" value=\"{}\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" required></label><button class=\"btn small\">[ Übernehmen ]</button></form>",
-        os.key(),
-        esc(name)
-    ));
+    o.push_str(&format!("<p class=\"notice\">Neuer Schlüssel für <b>{}</b>. Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.</p>", esc(name)));
     // Plattformen
     o.push_str("<nav class=\"tabs\" aria-label=\"Plattform\">");
-    for (p, k, label, _) in ALL {
+    for (p, k, label) in ALL {
         o.push_str(&format!(
-            "<a href=\"/setup?os={k}&amp;name={}\"{}>{label}</a>",
-            esc(name),
+            "<a href=\"/setup?os={k}&amp;rev={}\"{}>{label}</a>",
+            esc(tok),
             if p == os {
                 " aria-current=\"page\""
             } else {
@@ -134,8 +214,8 @@ pub fn body(app: &App, name: Option<&str>, os: Os, ip: Option<IpAddr>) -> String
             o.push_str("<h2>iPhone, iPad, Mac</h2>");
             if tls {
                 o.push_str(&format!(
-                    "<div class=\"actions\"><a class=\"btn\" href=\"/setup/iphone?name={n}\">[ Profil laden ]</a><form method=\"post\" action=\"/setup/iphone/qr\"><input type=\"hidden\" name=\"name\" value=\"{n}\"><button class=\"btn\">[ QR-Code zeigen ]</button></form></div>",
-                    n = esc(name)
+                    "<div class=\"actions\"><a class=\"btn\" href=\"/setup/iphone?rev={n}\">[ Profil laden ]</a><form method=\"post\" action=\"/setup/iphone/qr\"><input type=\"hidden\" name=\"rev\" value=\"{n}\"><button class=\"btn\">[ QR-Code zeigen ]</button></form></div>",
+                    n = esc(tok)
                 ));
                 o.push_str(&steps(&[
                     "<b>iPhone/iPad:</b> QR-Code mit der Kamera scannen (oder die Seite in Safari öffnen und „Profil laden“ tippen), Profil zulassen, dann <i>Einstellungen → Profil geladen → Installieren</i>.",

@@ -31,6 +31,25 @@ pub struct Day {
     /// Stunde für Stunde (Ortszeit, 24 Einträge), für Zeitverläufe und Antwortzeiten.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hours: Vec<Hour>,
+    /// Je Gerät: Anfragen, Blocks, Protokolle, zuletzt gesehen und Antwortzeit-Eimer.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub dev: HashMap<String, DevDay>,
+}
+
+/// Ein Gerät an einem Tag.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct DevDay {
+    pub q: u32,
+    pub blocked: u32,
+    pub doh: u32,
+    pub dot: u32,
+    pub dns: u32,
+    /// Zeitpunkt der letzten Anfrage (UTC-Sekunden).
+    pub last: u64,
+    /// Antwortzeit-Eimer aller beantworteten Anfragen (Cache und Upstream zusammen).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hist: Vec<u32>,
 }
 
 /// Obergrenzen der Zeit-Eimer in Mikrosekunden. Der letzte Eimer (über 1 s) hat keine Obergrenze.
@@ -101,6 +120,19 @@ fn hour_mut(d: &mut Day, ts: u64) -> &mut Hour {
     &mut d.hours[hour_of(ts)]
 }
 
+/// Ein Gerät über mehrere Tage.
+#[derive(Debug, Default, Clone)]
+pub struct DevAgg {
+    pub q: u64,
+    pub today: u64,
+    pub blocked: u64,
+    pub doh: u64,
+    pub dot: u64,
+    pub dns: u64,
+    pub last: u64,
+    pub hist: Vec<u32>,
+}
+
 /// Ein Punkt im Zeitverlauf (eine Stunde oder ein Tag).
 #[derive(Debug, Default, Clone)]
 pub struct Point {
@@ -145,10 +177,32 @@ impl Stats {
         }
     }
 
-    pub fn record(&self, now: u64, device: Option<&str>, name: &str, blocked: bool, cached: bool) {
+    pub fn record(
+        &self,
+        now: u64,
+        device: Option<&str>,
+        proto: &str,
+        name: &str,
+        blocked: bool,
+        cached: bool,
+    ) {
         let mut g = self.days.lock().unwrap();
         let d = g.entry(date_string(now)).or_default();
         d.total += 1;
+        {
+            let x = d
+                .dev
+                .entry(device.unwrap_or("(ohne Namen)").to_string())
+                .or_default();
+            x.q += 1;
+            x.blocked += u32::from(blocked);
+            match proto {
+                "DoH" => x.doh += 1,
+                "DoT" => x.dot += 1,
+                _ => x.dns += 1,
+            }
+            x.last = now;
+        }
         let h = hour_mut(d, now);
         h.q += 1;
         if blocked {
@@ -183,14 +237,50 @@ impl Stats {
     }
 
     /// Antwortzeit einer beantworteten Anfrage: `cache` = aus dem Cache, sonst vom Upstream.
-    pub fn record_time(&self, now: u64, cache: bool, micros: u64) {
+    pub fn record_time(&self, now: u64, device: Option<&str>, cache: bool, micros: u64) {
         let mut g = self.days.lock().unwrap();
-        let h = hour_mut(g.entry(date_string(now)).or_default(), now);
+        let day = g.entry(date_string(now)).or_default();
+        {
+            let x = day
+                .dev
+                .entry(device.unwrap_or("(ohne Namen)").to_string())
+                .or_default();
+            if x.hist.len() < BUCKETS {
+                x.hist.resize(BUCKETS, 0);
+            }
+            x.hist[bucket_of(micros)] += 1;
+        }
+        let h = hour_mut(day, now);
         let v = if cache { &mut h.cache } else { &mut h.up };
         if v.len() < BUCKETS {
             v.resize(BUCKETS, 0);
         }
         v[bucket_of(micros)] += 1;
+    }
+
+    /// Geräte der letzten `days` Tage, zusammengefasst; `today` = nur heute.
+    pub fn devices(&self, now: u64, days: u64) -> HashMap<String, DevAgg> {
+        let g = self.days.lock().unwrap();
+        let today = date_string(now);
+        let mut out: HashMap<String, DevAgg> = HashMap::new();
+        for i in 0..days {
+            let key = date_string(now.saturating_sub(i * 86400));
+            let Some(day) = g.get(&key) else { continue };
+            for (name, x) in &day.dev {
+                let a = out.entry(name.clone()).or_default();
+                a.q += x.q as u64;
+                a.blocked += x.blocked as u64;
+                a.doh += x.doh as u64;
+                a.dot += x.dot as u64;
+                a.dns += x.dns as u64;
+                if key == today {
+                    a.today = x.q as u64;
+                }
+                a.last = a.last.max(x.last);
+                hist_add(&mut a.hist, &x.hist);
+            }
+        }
+        out
     }
 
     /// Zeitverlauf: 1 Tag = die letzten 24 Stunden (rollierend), bis 7 Tage stündlich, darüber täglich.
@@ -351,10 +441,10 @@ mod tests {
         let p = std::env::temp_dir().join(format!("ostrich-stats-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&p);
         let s = Stats::open(Some(p.clone()));
-        s.record(T, Some("tv"), "ads.com", true, false);
-        s.record(T + 5, Some("tv"), "ads.com", true, false);
-        s.record(T + 9, None, "ok.com", false, true);
-        s.record(T - 86400, Some("tv"), "ok.com", false, false); // gestern
+        s.record(T, Some("tv"), "DoH", "ads.com", true, false);
+        s.record(T + 5, Some("tv"), "DoH", "ads.com", true, false);
+        s.record(T + 9, None, "DoH", "ok.com", false, true);
+        s.record(T - 86400, Some("tv"), "DoH", "ok.com", false, false); // gestern
         s.record_upstream_error(T);
         let today = s.summary(T, 1);
         assert_eq!(
@@ -383,7 +473,7 @@ mod tests {
     fn top_list_is_capped() {
         let s = Stats::open(None);
         for i in 0..(TOP_CAP + 50) {
-            s.record(T, None, &format!("d{i}.com"), true, false);
+            s.record(T, None, "DoH", &format!("d{i}.com"), true, false);
         }
         let d = s.summary(T, 1);
         assert_eq!(d.top_blocked.len(), TOP_CAP);
@@ -406,9 +496,9 @@ mod tests {
     fn verlauf_rollierend_stuendlich_und_taeglich() {
         let s = Stats::open(None);
         let t = T + 3600 * 5;
-        s.record(t, None, "a.com", false, true);
-        s.record_time(t, true, 300);
-        s.record(t + 1, None, "b.com", true, false);
+        s.record(t, None, "DoH", "a.com", false, true);
+        s.record_time(t, None, true, 300);
+        s.record(t + 1, None, "DoH", "b.com", true, false);
         let now = T + 3600 * 6;
         // Heute: letzte 24 Stunden, leere Stunden am Anfang entfallen.
         let h = s.series(now, 1);
@@ -423,5 +513,24 @@ mod tests {
         assert_eq!(d[0].q, 2);
         let (c, u) = s.latency_hists(now, 1);
         assert_eq!((c.iter().sum::<u32>(), u.iter().sum::<u32>()), (1, 0));
+    }
+}
+
+#[cfg(test)]
+mod dev_tests {
+    use super::*;
+
+    #[test]
+    fn geraete_summe() {
+        let s = Stats::open(None);
+        let now = 1_800_000_000;
+        s.record(now, Some("a"), "DoH", "x.de", false, false);
+        s.record(now, Some("a"), "DoT", "y.de", true, false);
+        s.record(now, Some("b"), "DoH", "x.de", false, true);
+        let d = s.devices(now, 7);
+        assert_eq!(d["a"].q, 2);
+        assert_eq!(d["a"].blocked, 1);
+        assert_eq!((d["a"].doh, d["a"].dot), (1, 1));
+        assert_eq!(d["b"].today, 1);
     }
 }

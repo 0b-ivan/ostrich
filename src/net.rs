@@ -60,9 +60,12 @@ pub async fn handle_from(
     let Some((slug, device)) = parse_doh_path(&path) else {
         return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n"));
     };
-    if !res.live.slug_ok(slug, crate::querylog::now_secs()) {
-        return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n"));
-    }
+    // Eigener Gerätschlüssel: der Name gehört zum Schlüssel. Alter gemeinsamer Schlüssel: Name aus der Adresse.
+    let device = match res.live.authorize(slug, crate::querylog::now_secs()) {
+        Some(crate::live::Access::Device(n)) => Some(n),
+        Some(crate::live::Access::Legacy) => device,
+        None => return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n")),
+    };
     let wire: Vec<u8> = match *req.method() {
         Method::GET => {
             let q = req.uri().query().unwrap_or("");
@@ -257,9 +260,11 @@ pub async fn serve_dot(
             else {
                 return;
             };
-            if !res.live.slug_ok(&slug, crate::querylog::now_secs()) {
-                return;
-            }
+            let device = match res.live.authorize(&slug, crate::querylog::now_secs()) {
+                Some(crate::live::Access::Device(n)) => Some(n),
+                Some(crate::live::Access::Legacy) => device,
+                None => return,
+            };
             framed_conn(stream, res, device, Some(peer.ip())).await;
         });
     }
