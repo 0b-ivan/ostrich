@@ -344,3 +344,26 @@ async fn ausweichziel_uebernimmt_die_anfrage() {
     assert!(state[1].active);
     assert_eq!(state[1].url, url);
 }
+
+#[tokio::test]
+async fn doh_prueft_parameter_und_groesse() {
+    use base64::{engine::general_purpose::URL_SAFE, Engine};
+
+    let mut f = Filter::default();
+    f.deny.insert("block.test");
+    let (base, slug, c, log) = start(f).await;
+    let url = format!("{base}/dns-query/{slug}");
+    let dns = URL_SAFE.encode(query("block.test"));
+    let (status, reply) = c.get(&format!("{url}?x&dns={dns}&dns=invalid")).await;
+    assert_eq!(status, 200);
+    assert_eq!(reply[3] & 15, 3);
+
+    for invalid in ["dns=%", "dns=&dns=AA", "dns=AA", "name=block.test"] {
+        assert_eq!(c.get(&format!("{url}?{invalid}")).await.0, 400);
+    }
+    let large = vec![0; 4097];
+    let encoded = URL_SAFE.encode(&large);
+    assert_eq!(c.get(&format!("{url}?dns={encoded}")).await.0, 400);
+    assert_eq!(c.post(&url, large).await.0, 413);
+    assert_eq!(log.recent(10).len(), 1);
+}
