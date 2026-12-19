@@ -14,6 +14,17 @@ use tokio_rustls::TlsAcceptor;
 
 const MAX_QUERY: usize = 4096;
 
+pub fn decode_doh_query(query: &str) -> Option<Vec<u8>> {
+    let dns = query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("dns="))?
+        .trim_end_matches('=');
+    if dns.len() > (MAX_QUERY * 4).div_ceil(3) {
+        return None;
+    }
+    URL_SAFE_NO_PAD.decode(dns).ok()
+}
+
 fn reply(status: StatusCode, ctype: &str, body: impl Into<Bytes>) -> Response<Full<Bytes>> {
     Response::builder()
         .status(status)
@@ -36,7 +47,7 @@ pub async fn handle_from(
     res: Arc<Resolver>,
     peer: Option<std::net::IpAddr>,
 ) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
-    let path = req.uri().path().to_string();
+    let path = req.uri().path();
     if path == "/healthz" {
         // 503, wenn kein Upstream erreichbar ist (damit eine Überwachung anschlägt).
         return Ok(if res.upstream.status().iter().any(|(_, ok)| *ok) {
@@ -57,7 +68,7 @@ pub async fn handle_from(
         &res.trusted_proxies,
     );
     // Ungültiger Pfad und falscher Schlüssel sehen gleich aus (404), damit nichts verrät, ob es einen Schlüssel gibt.
-    let Some((slug, device)) = parse_doh_path(&path) else {
+    let Some((slug, device)) = parse_doh_path(path) else {
         return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n"));
     };
     // Eigener Gerätschlüssel: der Name gehört zum Schlüssel. Alter gemeinsamer Schlüssel: Name aus der Adresse.
@@ -67,20 +78,16 @@ pub async fn handle_from(
         None => return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n")),
     };
     let wire: Vec<u8> = match *req.method() {
-        Method::GET => {
-            let q = req.uri().query().unwrap_or("");
-            let dns = q.split('&').find_map(|kv| kv.strip_prefix("dns="));
-            match dns.and_then(|d| URL_SAFE_NO_PAD.decode(d.trim_end_matches('=')).ok()) {
-                Some(w) if w.len() <= MAX_QUERY => w,
-                _ => {
-                    return Ok(reply(
-                        StatusCode::BAD_REQUEST,
-                        "text/plain",
-                        "bad dns param\n",
-                    ))
-                }
+        Method::GET => match req.uri().query().and_then(decode_doh_query) {
+            Some(wire) => wire,
+            None => {
+                return Ok(reply(
+                    StatusCode::BAD_REQUEST,
+                    "text/plain",
+                    "bad dns param\n",
+                ))
             }
-        }
+        },
         Method::POST => {
             let ct = req
                 .headers()
