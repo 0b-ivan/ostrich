@@ -80,9 +80,7 @@ pub async fn load_set(
     let _ = std::fs::create_dir_all(dir);
     for l in lists.iter().filter(|l| l.enabled) {
         let mut err = None;
-        let text = if let Some(id) = l.url.strip_prefix(crate::catalog::BUILTIN_PREFIX) {
-            crate::catalog::builtin_text(id).map(str::to_string)
-        } else if l.url.starts_with("http://") || l.url.starts_with("https://") {
+        let text = if l.url.starts_with("http://") || l.url.starts_with("https://") {
             let path = cache_file(dir, &l.url);
             match fetch_text(client, &l.url).await {
                 Ok(t) => {

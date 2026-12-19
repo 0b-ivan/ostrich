@@ -72,8 +72,50 @@ pub enum Verdict {
     Pass,
 }
 
+/// Zeitfenster zur Prüfung: Tage (Bit 0 = Montag), Beginn und Ende in Minuten.
+#[derive(Debug, Clone, Copy)]
+pub struct Window {
+    pub days: u8,
+    pub from: u16,
+    pub to: u16,
+}
+
+impl Window {
+    /// Liegt die Ortszeit (Sekunden seit 1970, bereits in die Zeitzone verschoben) im Fenster?
+    pub fn contains(&self, local: u64) -> bool {
+        let minute = ((local % 86400) / 60) as u16;
+        let day = ((local / 86400 + 3) % 7) as u8; // 1.1.1970 war ein Donnerstag
+        let on = |d: u8| self.days & (1 << d) != 0;
+        if self.from <= self.to {
+            on(day) && minute >= self.from && minute < self.to
+        } else {
+            // über Mitternacht: der Abend zählt zum Starttag, der Morgen zum Tag danach
+            (on(day) && minute >= self.from) || (on((day + 6) % 7) && minute < self.to)
+        }
+    }
+}
+
+/// Eine Domainmenge, die nur zu bestimmten Zeiten sperrt: im Fenster (`invert` = false) oder außerhalb (`invert` = true).
+#[derive(Debug)]
+pub struct Timed {
+    pub set: Arc<DomainSet>,
+    pub window: Option<Window>,
+    pub invert: bool,
+}
+
+impl Timed {
+    fn active(&self, local: u64) -> bool {
+        match self.window {
+            None => true,
+            Some(w) => w.contains(local) != self.invert,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Filter {
+    /// Kategorien und Dienste mit Sperrzeiten (ohne Zeitplan: immer aktiv).
+    pub timed: Vec<Timed>,
     pub allow: DomainSet,
     pub deny: DomainSet,
     /// Geteilt: Regeländerungen bauen nur allow/deny neu, die große Listenmenge bleibt dieselbe.
@@ -82,12 +124,22 @@ pub struct Filter {
 
 impl Filter {
     pub fn check(&self, qname: &str) -> Verdict {
+        self.check_at(qname, crate::tz::local(crate::querylog::now_secs()))
+    }
+
+    /// Wie `check`, mit der Ortszeit als Eingabe (testbar).
+    pub fn check_at(&self, qname: &str, local: u64) -> Verdict {
         let q = qname.trim_end_matches('.').to_ascii_lowercase();
         if self.allow.matches(&q) {
             Verdict::Allowed
         } else if self.deny.matches(&q) {
             Verdict::Denied
-        } else if self.list.matches(&q) {
+        } else if self.list.matches(&q)
+            || self
+                .timed
+                .iter()
+                .any(|t| t.active(local) && t.set.matches(&q))
+        {
             Verdict::Listed
         } else {
             Verdict::Pass
@@ -112,6 +164,69 @@ mod tests {
         assert_eq!(f.check("EVIL.org"), Verdict::Denied);
         assert_eq!(f.check("example.com"), Verdict::Pass);
         assert_eq!(f.check("notads.example.com"), Verdict::Pass);
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    // 5.1.2026 (Montag) 00:00 UTC
+    const MON: u64 = 1_767_571_200;
+
+    #[test]
+    fn fenster() {
+        let w = Window {
+            days: 0b0011111,
+            from: 18 * 60,
+            to: 20 * 60,
+        }; // Mo–Fr 18–20
+        assert!(w.contains(MON + 18 * 3600));
+        assert!(w.contains(MON + 19 * 3600 + 59 * 60));
+        assert!(!w.contains(MON + 20 * 3600));
+        assert!(!w.contains(MON + 5 * 86400 + 19 * 3600)); // Samstag
+    }
+
+    #[test]
+    fn ueber_mitternacht() {
+        let w = Window {
+            days: 0b0000001,
+            from: 22 * 60,
+            to: 6 * 60,
+        }; // Montagabend bis Dienstagmorgen
+        assert!(w.contains(MON + 23 * 3600));
+        assert!(w.contains(MON + 86400 + 5 * 3600));
+        assert!(!w.contains(MON + 86400 + 7 * 3600));
+        assert!(!w.contains(MON + 5 * 3600)); // Montagmorgen gehört zum Sonntag
+    }
+
+    #[test]
+    fn sperre_nur_im_fenster_und_ausser() {
+        let mut set = DomainSet::new();
+        set.insert("tiktok.com");
+        set.finish();
+        let set = Arc::new(set);
+        let w = Window {
+            days: 0b1111111,
+            from: 18 * 60,
+            to: 20 * 60,
+        };
+        let mut f = Filter::default();
+        f.timed.push(Timed {
+            set: set.clone(),
+            window: Some(w),
+            invert: true,
+        }); // gesperrt außer 18–20
+        assert_eq!(
+            f.check_at("www.tiktok.com", MON + 12 * 3600),
+            Verdict::Listed
+        );
+        assert_eq!(f.check_at("www.tiktok.com", MON + 19 * 3600), Verdict::Pass);
+        f.timed[0].invert = false; // gesperrt nur 18–20
+        assert_eq!(f.check_at("tiktok.com", MON + 12 * 3600), Verdict::Pass);
+        assert_eq!(f.check_at("tiktok.com", MON + 19 * 3600), Verdict::Listed);
+        f.timed[0].window = None; // immer
+        assert_eq!(f.check_at("tiktok.com", MON + 12 * 3600), Verdict::Listed);
     }
 }
 

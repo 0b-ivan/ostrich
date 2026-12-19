@@ -1,7 +1,7 @@
 //! Gemeinsamer Laufzeitzustand: verbindet Store, Filter, Log und Listen-Updates.
 use crate::auth::Sessions;
 use crate::config::Config;
-use crate::filter::{DomainSet, Filter};
+use crate::filter::{DomainSet, Filter, Timed, Window};
 use crate::geo::GeoHandle;
 use crate::live::Live;
 use crate::querylog::QueryLog;
@@ -9,6 +9,7 @@ use crate::state::{normalize_pattern, RuleKind, State, Store};
 use crate::stats::Stats;
 use crate::upstream::HttpsClient;
 use arc_swap::ArcSwap;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug)]
@@ -33,12 +34,34 @@ pub struct App {
     pub cache: Arc<crate::cache::Cache>,
     pub sessions: Sessions,
     pub list_status: Mutex<Vec<ListStatus>>,
+    /// Mengen der Kategorien mit Zeitplan (eigene Menge je Kategorie, damit der Zeitplan ohne Download wechseln kann).
+    pub cat_sets: Mutex<CatSets>,
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)
     pub jwks: Mutex<(u64, String)>,
 }
 
+pub type CatSets = HashMap<String, Arc<DomainSet>>;
+
+/// Zeitfenster zu einer Kennung (Kategorie oder Dienst), falls ein Zeitplan gesetzt ist.
+/// Ein Zeitplan, den es nicht mehr gibt, sperrt vorsichtshalber immer.
+pub fn window_for(st: &State, id: &str) -> (Option<Window>, bool) {
+    let Some(t) = st.timings.iter().find(|t| t.id == id) else {
+        return (None, false);
+    };
+    let w = st
+        .schedules
+        .iter()
+        .find(|s| s.id == t.schedule)
+        .map(|s| Window {
+            days: s.days,
+            from: s.from,
+            to: s.to,
+        });
+    (w, t.invert)
+}
+
 /// Aus Regeln + vorhandener Listenmenge einen Filter bauen (billig, ohne Download).
-pub fn build_filter(st: &State, list: Arc<DomainSet>) -> Filter {
+pub fn build_filter(st: &State, list: Arc<DomainSet>, cats: &CatSets) -> Filter {
     let mut f = Filter {
         list,
         ..Default::default()
@@ -53,22 +76,63 @@ pub fn build_filter(st: &State, list: Arc<DomainSet>) -> Filter {
     }
     f.allow.finish();
     f.deny.finish();
+    for id in &st.services {
+        if let Some(sv) = crate::catalog::service(id) {
+            let (window, invert) = window_for(st, id);
+            f.timed.push(Timed {
+                set: Arc::new(crate::catalog::service_set(sv)),
+                window,
+                invert,
+            });
+        }
+    }
+    for (id, set) in cats {
+        if st.categories.contains(id) {
+            let (window, invert) = window_for(st, id);
+            f.timed.push(Timed {
+                set: set.clone(),
+                window,
+                invert,
+            });
+        }
+    }
     f
 }
 
 impl App {
     pub fn apply_rules(&self) {
         let list = self.filter.load().list.clone();
+        let cats = self.cat_sets.lock().unwrap().clone();
         self.filter
-            .store(Arc::new(build_filter(&self.store.snapshot(), list)));
+            .store(Arc::new(build_filter(&self.store.snapshot(), list, &cats)));
     }
 
     /// Listen neu laden (Download), dann Filter atomar tauschen.
     pub async fn reload_lists(&self) {
         let st = self.store.snapshot();
+        // Kategorien mit Zeitplan bekommen eine eigene Menge, die übrigen gehen in die gemeinsame.
+        let (timed, plain): (Vec<_>, Vec<_>) = crate::catalog::as_lists(&st.categories)
+            .into_iter()
+            .partition(|l| {
+                crate::catalog::CATEGORIES
+                    .iter()
+                    .any(|c| c.url == l.url && st.timings.iter().any(|t| t.id == c.id))
+            });
         let mut all = st.lists.clone();
-        all.extend(crate::catalog::as_lists(&st.categories));
-        let (set, report) = crate::lists::load_set(&self.cfg.data_dir, &self.client, &all).await;
+        all.extend(plain);
+        let (set, mut report) =
+            crate::lists::load_set(&self.cfg.data_dir, &self.client, &all).await;
+        let mut cats = CatSets::new();
+        for l in timed {
+            let (one, r) =
+                crate::lists::load_set(&self.cfg.data_dir, &self.client, std::slice::from_ref(&l))
+                    .await;
+            report.extend(r);
+            if let Some(c) = crate::catalog::CATEGORIES.iter().find(|c| c.url == l.url) {
+                cats.insert(c.id.to_string(), Arc::new(one));
+            }
+        }
+        *self.cat_sets.lock().unwrap() = cats.clone();
         *self.list_status.lock().unwrap() = report
             .into_iter()
             .map(|(name, entries, error)| ListStatus {
@@ -81,6 +145,7 @@ impl App {
         self.filter.store(Arc::new(build_filter(
             &self.store.snapshot(),
             Arc::new(set),
+            &cats,
         )));
     }
 }

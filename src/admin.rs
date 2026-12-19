@@ -28,6 +28,7 @@ const F600: &[u8] = include_bytes!("../assets/plex-mono-600.woff2");
 const MAPJS: &[u8] = include_bytes!("../assets/map.js");
 const LOGJS: &[u8] = include_bytes!("../assets/log.js");
 const COPYJS: &[u8] = include_bytes!("../assets/copy.js");
+const AUTOJS: &[u8] = include_bytes!("../assets/auto.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -357,6 +358,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             "map.js" => ("application/javascript", MAPJS),
             "log.js" => ("application/javascript", LOGJS),
             "copy.js" => ("application/javascript", COPYJS),
+            "auto.js" => ("application/javascript", AUTOJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
@@ -429,7 +431,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         }
         (Method::GET, "/log") => log_page(&app, &query, mode),
         (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
-        (Method::GET, "/lists") => lists_page(&app, mode),
+        (Method::GET, "/lists") => {
+            lists_page(&app, query.get("m").is_some_and(|m| m == "zeit"), mode)
+        }
         (Method::GET, "/setup") => {
             let os = query
                 .get("os")
@@ -812,6 +816,89 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 } else {
                     s.categories.push(id.clone());
                 }
+            });
+            app.reload_lists().await;
+            redirect("/lists", None)
+        }
+        (Method::POST, "/lists/service") => {
+            let id = f("id").to_string();
+            if crate::catalog::service(&id).is_none() {
+                return redirect("/lists", None);
+            }
+            let _ = app.store.update(|s| {
+                if s.services.contains(&id) {
+                    s.services.retain(|c| *c != id);
+                } else {
+                    s.services.push(id.clone());
+                }
+            });
+            app.apply_rules();
+            redirect("/lists", None)
+        }
+        (Method::POST, "/lists/timing") => {
+            let id = f("id").to_string();
+            let is_cat = crate::catalog::find(&id).is_some();
+            if !is_cat && crate::catalog::service(&id).is_none() {
+                return redirect("/lists", None);
+            }
+            let (invert, sid) = match f("value").split_once(':') {
+                Some(("in", sid)) => (false, sid.to_string()),
+                Some(("out", sid)) => (true, sid.to_string()),
+                _ => (false, String::new()),
+            };
+            let _ = app.store.update(|s| {
+                s.timings.retain(|t| t.id != id);
+                if s.schedules.iter().any(|x| x.id == sid) {
+                    s.timings.push(crate::state::Timing {
+                        id: id.clone(),
+                        schedule: sid.clone(),
+                        invert,
+                    });
+                }
+            });
+            if is_cat {
+                app.reload_lists().await;
+            } else {
+                app.apply_rules();
+            }
+            redirect("/lists", None)
+        }
+        (Method::POST, "/schedules/add") => {
+            let name: String = f("name").trim().chars().take(30).collect();
+            let mut days = 0u8;
+            for d in 0..7 {
+                if !f(&format!("d{d}")).is_empty() {
+                    days |= 1 << d;
+                }
+            }
+            let (from, to) = (parse_hm(f("from")), parse_hm(f("to")));
+            let (Some(from), Some(to)) = (from, to) else {
+                return redirect("/lists?m=zeit", None);
+            };
+            if name.is_empty()
+                || days == 0
+                || from == to
+                || app.store.snapshot().schedules.len() >= 20
+            {
+                return redirect("/lists?m=zeit", None);
+            }
+            let id = crate::auth::random_hex(3);
+            let _ = app.store.update(|s| {
+                s.schedules.push(crate::state::Schedule {
+                    id,
+                    name,
+                    days,
+                    from,
+                    to,
+                });
+            });
+            redirect("/lists", None)
+        }
+        (Method::POST, "/schedules/del") => {
+            let id = f("id").to_string();
+            let _ = app.store.update(|s| {
+                s.schedules.retain(|x| x.id != id);
+                s.timings.retain(|t| t.schedule != id);
             });
             app.reload_lists().await;
             redirect("/lists", None)
@@ -1201,6 +1288,84 @@ fn rules_page(app: &App, fehler: Option<&str>, mode: Mode) -> Resp {
     page("rules", "Regeln", &body, true, mode)
 }
 
+/// "HH:MM" in Minuten ab Mitternacht.
+fn parse_hm(s: &str) -> Option<u16> {
+    let (h, m) = s.split_once(':')?;
+    let (h, m): (u16, u16) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+fn hm(min: u16) -> String {
+    format!("{:02}:{:02}", min / 60, min % 60)
+}
+
+fn days_text(mask: u8) -> String {
+    const N: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    match mask {
+        0b1111111 => "täglich".into(),
+        0b0011111 => "Mo–Fr".into(),
+        0b1100000 => "Sa, So".into(),
+        _ => (0..7)
+            .filter(|d| mask & (1 << d) != 0)
+            .map(|d| N[d])
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+/// Auswahl „immer / gesperrt nur zu / gesperrt außer zu“ für eine Kategorie oder einen Dienst.
+fn timing_select(st: &crate::state::State, id: &str) -> String {
+    if st.schedules.is_empty() {
+        return String::new();
+    }
+    let cur = st.timings.iter().find(|t| t.id == id);
+    let sel = |v: &str| {
+        let on = match (cur, v.split_once(':')) {
+            (None, None) => true,
+            (Some(t), Some((m, sid))) => t.schedule == sid && (m == "out") == t.invert,
+            _ => false,
+        };
+        if on {
+            " selected"
+        } else {
+            ""
+        }
+    };
+    let mut o = format!("<form method=\"post\" action=\"/lists/timing\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><select name=\"value\" data-auto aria-label=\"Zeitplan\"><option value=\"\"{}>immer gesperrt</option>", sel(""));
+    for s in &st.schedules {
+        let (a, b) = (format!("in:{}", s.id), format!("out:{}", s.id));
+        o.push_str(&format!(
+            "<option value=\"{a}\"{}>nur {}</option><option value=\"{b}\"{}>außer {}</option>",
+            sel(&a),
+            esc(&s.name),
+            sel(&b),
+            esc(&s.name)
+        ));
+    }
+    o.push_str("</select><button class=\"mini\">OK</button></form>");
+    o
+}
+
+fn timing_note(st: &crate::state::State, id: &str) -> String {
+    let Some(t) = st.timings.iter().find(|t| t.id == id) else {
+        return String::new();
+    };
+    match st.schedules.iter().find(|s| s.id == t.schedule) {
+        Some(s) => format!(
+            "<span class=\"cstat\">{} {} {}–{}</span>",
+            if t.invert {
+                "gesperrt außer"
+            } else {
+                "gesperrt nur"
+            },
+            days_text(s.days),
+            hm(s.from),
+            hm(s.to)
+        ),
+        None => "<span class=\"cstat err\">Zeitplan fehlt, gesperrt</span>".into(),
+    }
+}
+
 /// Kategorien als Schalter: Name, Beschreibung, Zustand und Anzahl der Einträge.
 fn categories_html(st: &crate::state::State, status: &[crate::app::ListStatus]) -> String {
     let mut o = String::from("<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p><ul class=\"cats\">");
@@ -1220,11 +1385,17 @@ fn categories_html(st: &crate::state::State, status: &[crate::app::ListStatus]) 
             },
             (true, None) => "<span class=\"cstat\">wird geladen</span>".to_string(),
         };
+        let timing = if on {
+            timing_select(st, c.id)
+        } else {
+            String::new()
+        };
         o.push_str(&format!(
-            "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span></div>{info}<form method=\"post\" action=\"/lists/category\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
+            "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span>{}{timing}</div>{info}<form method=\"post\" action=\"/lists/category\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
             esc(c.name),
             esc(c.desc),
+            if on { timing_note(st, c.id) } else { String::new() },
             c.id,
             if on { "[ AN ]" } else { "[ AUS ]" }
         ));
@@ -1233,7 +1404,72 @@ fn categories_html(st: &crate::state::State, status: &[crate::app::ListStatus]) 
     o
 }
 
-fn lists_page(app: &App, mode: Mode) -> Resp {
+/// Dienste sperren: ein Schalter je Dienst, mit optionalem Zeitplan.
+fn services_html(st: &crate::state::State) -> String {
+    let mut o = String::from("<h2>Dienste sperren</h2><p class=\"mute\">Sperrt die bekannten Adressen eines Dienstes samt Unteradressen. Die Listen pflege ich von Hand, sie sind nicht vollständig. Apps mit eigenen Servern oder fest eingebauten Adressen kann DNS nicht aufhalten.</p>");
+    let mut group = "";
+    for sv in &crate::catalog::SERVICES {
+        if sv.group != group {
+            if !group.is_empty() {
+                o.push_str("</ul></details>");
+            }
+            group = sv.group;
+            let any_on = crate::catalog::SERVICES
+                .iter()
+                .any(|x| x.group == group && st.services.iter().any(|e| e == x.id));
+            o.push_str(&format!(
+                "<details class=\"grp\"{}><summary>{}</summary><ul class=\"cats\">",
+                if any_on { " open" } else { "" },
+                esc(group)
+            ));
+        }
+        let on = st.services.iter().any(|e| e == sv.id);
+        let timing = if on {
+            timing_select(st, sv.id)
+        } else {
+            String::new()
+        };
+        o.push_str(&format!(
+            "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b>{}{timing}</div><form method=\"post\" action=\"/lists/service\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
+            if on { " on" } else { "" },
+            esc(sv.name),
+            if on { timing_note(st, sv.id) } else { String::new() },
+            sv.id,
+            if on { "[ GESPERRT ]" } else { "[ FREI ]" }
+        ));
+    }
+    o.push_str("</ul></details>");
+    o
+}
+
+/// Zeitpläne anlegen und löschen.
+fn schedules_html(st: &crate::state::State, bad: bool) -> String {
+    let mut o = String::from("<h2>Zeitpläne</h2><p class=\"mute\">Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.</p>");
+    if bad {
+        o.push_str("<p class=\"notice\">Zeitplan nicht angelegt: Name, mindestens ein Tag und zwei verschiedene Uhrzeiten nötig.</p>");
+    }
+    if !st.schedules.is_empty() {
+        o.push_str("<table><tr><th>Name</th><th>Tage</th><th>Zeit</th><th></th></tr>");
+        for sc in &st.schedules {
+            o.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}–{}</td><td><form method=\"post\" action=\"/schedules/del\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
+                esc(&sc.name), days_text(sc.days), hm(sc.from), hm(sc.to), sc.id
+            ));
+        }
+        o.push_str("</table>");
+    }
+    o.push_str("<form method=\"post\" action=\"/schedules/add\" class=\"fields sched\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"Abends\"></label><label>Von<input type=\"time\" name=\"from\" required value=\"18:00\"></label><label>Bis<input type=\"time\" name=\"to\" required value=\"20:00\"></label><fieldset class=\"days\"><legend>Tage</legend>");
+    for (i, n) in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+        .iter()
+        .enumerate()
+    {
+        o.push_str(&format!("<label class=\"dy\"><input type=\"checkbox\" name=\"d{i}\" value=\"1\" checked>{n}</label>"));
+    }
+    o.push_str("</fieldset><button class=\"btn\">[ Anlegen ]</button></form>");
+    o
+}
+
+fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
     let st = app.store.snapshot();
     let status = app.list_status.lock().unwrap().clone();
     let total = app.filter.load().list.len();
@@ -1242,6 +1478,8 @@ fn lists_page(app: &App, mode: Mode) -> Resp {
         app.cfg.list_update_hours
     );
     body.push_str(&categories_html(&st, &status));
+    body.push_str(&services_html(&st));
+    body.push_str(&schedules_html(&st, bad_time));
     body.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if st.lists.is_empty() {
         body.push_str(
@@ -1271,6 +1509,7 @@ fn lists_page(app: &App, mode: Mode) -> Resp {
         }
         body.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
     }
+    body.push_str("<script src=\"/static/auto.js\" defer></script>");
     page("lists", "Listen", &body, true, mode)
 }
 

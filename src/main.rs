@@ -167,6 +167,7 @@ async fn run() -> Result<(), String> {
     let filter = Arc::new(ArcSwap::from_pointee(build_filter(
         &store.snapshot(),
         Arc::new(DomainSet::new()),
+        &Default::default(),
     )));
     // Upstream: Wert aus der Oberfläche (state.toml) vor Wert aus der Config.
     let st = store.snapshot();
@@ -195,6 +196,7 @@ async fn run() -> Result<(), String> {
         client: client.clone(),
         sessions: Sessions::default(),
         list_status: Mutex::new(vec![]),
+        cat_sets: Mutex::new(Default::default()),
         jwks: Mutex::new((0, String::new())),
     });
     app.reload_lists().await;

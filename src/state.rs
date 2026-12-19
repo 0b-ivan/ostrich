@@ -26,6 +26,24 @@ pub struct ListSrc {
     pub enabled: bool,
 }
 
+/// Zeitfenster: Wochentage als Bitmaske (Bit 0 = Montag) und Minuten ab Mitternacht. `from` > `to` geht über Mitternacht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Schedule {
+    pub id: String,
+    pub name: String,
+    pub days: u8,
+    pub from: u16,
+    pub to: u16,
+}
+
+/// Zeitplan für eine Kategorie oder einen Dienst: gesperrt nur im Fenster, oder (`invert`) gesperrt außer im Fenster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Timing {
+    pub id: String,
+    pub schedule: String,
+    pub invert: bool,
+}
+
 /// Ein Gerät mit eigenem Schlüssel. Gespeichert wird nur der Hash, der Schlüssel selbst nie.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceKey {
@@ -40,6 +58,10 @@ pub struct State {
     pub devices: Vec<DeviceKey>,
     /// Eingeschaltete Kategorien (Kennungen aus `catalog`).
     pub categories: Vec<String>,
+    /// Gesperrte Dienste (Kennungen aus `catalog::SERVICES`).
+    pub services: Vec<String>,
+    pub schedules: Vec<Schedule>,
+    pub timings: Vec<Timing>,
     /// Der alte gemeinsame Schlüssel ist abgeschaltet.
     pub legacy_off: bool,
     pub admin_hash: Option<String>,
