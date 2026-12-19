@@ -510,6 +510,50 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             }
             redirect("/settings?m=gespeichert", None)
         }
+        (Method::POST, "/settings/upstream") => {
+            // Wahl: Voreinstellung oder eigene Adresse; leer = kein Ausweichziel.
+            let pick = |sel: &str, custom: &str| -> Option<String> {
+                match sel {
+                    "" => None,
+                    "eigen" => Some(custom.trim().to_string()),
+                    k => crate::views::preset_url(k).map(String::from),
+                }
+            };
+            let Some(up) = pick(f("up"), f("up_url")) else {
+                return redirect("/settings?m=up_url", None);
+            };
+            let fb = pick(f("fb"), f("fb_url"));
+            let Ok(up) = crate::upstream::validate_url(&up) else {
+                return redirect("/settings?m=up_url", None);
+            };
+            let fb = match fb.map(|u| crate::upstream::validate_url(&u)) {
+                Some(Err(_)) => return redirect("/settings?m=up_url", None),
+                Some(Ok(u)) if u != up => Some(u),
+                _ => None,
+            };
+            if app.upstream.probe(&up).await.is_err() {
+                return redirect("/settings?m=up_test", None);
+            }
+            if let Some(u) = &fb {
+                if app.upstream.probe(u).await.is_err() {
+                    return redirect("/settings?m=up_test_fb", None);
+                }
+            }
+            let fbs: Vec<String> = fb.into_iter().collect();
+            let (u2, f2) = (up.clone(), fbs.clone());
+            if app
+                .store
+                .update(|s| {
+                    s.upstream = Some(u2);
+                    s.upstream_fallback = Some(f2);
+                })
+                .is_err()
+            {
+                return redirect("/settings?m=fehler", None);
+            }
+            app.upstream.set(up, fbs);
+            redirect("/settings?m=up_ok", None)
+        }
         (Method::POST, "/settings/rotate") => {
             let now = now_secs();
             let old = app.live.slugs().current.clone();

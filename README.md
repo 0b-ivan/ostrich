@@ -37,6 +37,12 @@ Kopf in den Sand, Werbung weg. Selbst gehosteter DNS-Filter (DoH).
 - **Antwortprüfung** (auch bei Cache-Treffern, vor dem Speichern): Jeder Name einer CNAME-Kette, das Ziel eines HTTPS/SVCB-Alias und der TargetName im Dienstmodus laufen durch Allow/Deny/Listen („CNAME-Tarnung“, „https-ziel“). `ipv4hint` und `ipv6hint` sowie A/AAAA mit privaten, Loopback- oder Link-Local-Adressen für öffentliche Namen werden verworfen („rebinding“, abschaltbar mit `rebinding_protection = false`). Ausnahmen: Namen auf Allow und die Zonen in `local_zones` (Standard: local, lan, home.arpa, internal, localdomain, fritz.box) sowie Namen ohne Punkt. ECH-Schlüssel bleiben unberührt. Eine verworfene Antwort wird wie ein Block beantwortet (bei `0.0.0.0` bekommen HTTPS/SVCB eine leere Antwort) und im Log mit Grund geführt.
 - Die Statistik zählt veraltet gelieferte und vorab erneuerte Antworten.
 
+## Upstream, Monitoring, REST-API
+
+- **Upstream:** Einstellungen → „Upstream“: Voreinstellung (Quad9, Cloudflare Security, Cloudflare, NextDNS) oder eigene https-DoH-Adresse, dazu ein Ausweichziel. Vor dem Speichern geht eine Testanfrage an jede Adresse; gilt sofort ohne Neustart. Ein dort gespeicherter Wert übersteuert `upstream` und `upstream_fallback` aus der Config. Fällt der erste aus, wird er 30 s übersprungen (Timeout mit Ausweichziel 2 s).
+- **Monitoring:** `/healthz` (DoH-Port) liefert 503, wenn kein Upstream erreichbar ist. `/metrics` (Admin-Port, Prometheus) nur mit `metrics_token` und `Authorization: Bearer`.
+- **REST-API:** `/api/v1/` auf dem Admin-Port, nur mit `api_token` (mindestens 32 Zeichen) als Bearer. `GET status|rules|lists|log?limit=|stats?days=`, `POST rules` (`{"kind":"allow|deny","pattern":"x.com"}`), `DELETE rules?pattern=`, `POST lists` (`{"name","url"}`), `DELETE lists?url=`, `POST lists/toggle` (`{"url"}`), `POST lists/reload`. Ohne gültiges Token antwortet der Pfad mit 404.
+
 ## Starten
 
 ```sh

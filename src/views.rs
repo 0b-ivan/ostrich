@@ -617,6 +617,10 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
         Some("eingabe") => "Ungültige Eingabe.",
         Some("gespeichert") => "Gespeichert.",
+        Some("up_ok") => "Upstream gespeichert und aktiv.",
+        Some("up_url") => "Upstream nicht gespeichert: Die Adresse ist ungültig (nur https://, kein lokaler Host).",
+        Some("up_test") => "Upstream nicht gespeichert: Die Testanfrage an den ersten Upstream ist fehlgeschlagen.",
+        Some("up_test_fb") => "Upstream nicht gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
         Some("rotiert") => "Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage.",
         _ => "",
     };
@@ -645,10 +649,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     }
     f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
     b.push_str(&f);
-    b.push_str(&format!(
-        "<h2>Upstream</h2><p class=\"mute\">{}</p>",
-        esc(&app.cfg.upstream)
-    ));
+    b.push_str(&upstream_form(app));
 
     if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
         b.push_str("<h2>iPhone einrichten</h2><p class=\"mute\">Auf dem iPhone in Safari öffnen, Profil laden, dann in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen. Der Gerätename erscheint im Log.</p><form method=\"get\" action=\"/setup/iphone\" class=\"fields\"><label>Gerätename<input name=\"name\" value=\"iphone\" maxlength=\"32\" pattern=\"[A-Za-z0-9_-]+\" required></label><button class=\"btn\">[ iPhone-Profil laden ]</button><button class=\"btn\" formmethod=\"post\" formaction=\"/setup/iphone/qr\">[ QR-Code zeigen ]</button></form>");
@@ -684,6 +685,88 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         c.cache_size, c.serve_stale_hours, c.list_update_hours
     ));
     page("settings", "Einstellungen", &b, true, mode)
+}
+
+/// Voreinstellungen für den Upstream (DoH).
+pub const UPSTREAM_PRESETS: &[(&str, &str)] = &[
+    ("quad9", "https://dns.quad9.net/dns-query"),
+    (
+        "cf-security",
+        "https://security.cloudflare-dns.com/dns-query",
+    ),
+    ("cloudflare", "https://cloudflare-dns.com/dns-query"),
+    ("nextdns", "https://dns.nextdns.io"),
+];
+
+pub fn preset_url(key: &str) -> Option<&'static str> {
+    UPSTREAM_PRESETS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, u)| *u)
+}
+
+fn upstream_form(app: &App) -> String {
+    let t = app.upstream.status();
+    let primary = t.first().map(|(u, _)| u.clone()).unwrap_or_default();
+    let fallback = t.get(1).map(|(u, _)| u.clone());
+    let names = [
+        ("quad9", "Quad9 (filtert Schadseiten)"),
+        ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
+        ("cloudflare", "Cloudflare (ohne Filter)"),
+        ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
+    ];
+    let select = |name: &str, current: Option<&str>, none: bool| {
+        let preset = current.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c));
+        let mut o = String::new();
+        if none {
+            o.push_str(&format!(
+                "<option value=\"\"{}>Keiner</option>",
+                if current.is_none() { " selected" } else { "" }
+            ));
+        }
+        for (k, l) in names {
+            let sel = preset.is_some_and(|(pk, _)| *pk == k);
+            o.push_str(&format!(
+                "<option value=\"{k}\"{}>{l}</option>",
+                if sel { " selected" } else { "" }
+            ));
+        }
+        let custom = current.is_some() && preset.is_none();
+        o.push_str(&format!(
+            "<option value=\"eigen\"{}>Eigene Adresse (unten eintragen)</option>",
+            if custom { " selected" } else { "" }
+        ));
+        let val = if custom { current.unwrap_or("") } else { "" };
+        (
+            format!("<select name=\"{name}\">{o}</select>"),
+            format!(
+                "<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query\" maxlength=\"200\">",
+                esc(val)
+            ),
+        )
+    };
+    let (ps, pi) = select("up", Some(&primary), false);
+    let (fs, fi) = select("fb", fallback.as_deref(), true);
+    let health = |ok: bool| {
+        if ok {
+            "erreichbar"
+        } else {
+            "zuletzt ausgefallen"
+        }
+    };
+    let status: String = t
+        .iter()
+        .map(|(u, ok)| {
+            format!(
+                "<tr><td><code>{}</code></td><td>{}</td></tr>",
+                esc(u),
+                health(*ok)
+            )
+        })
+        .collect();
+    format!(
+        "<h2>Upstream</h2><form method=\"post\" action=\"/settings/upstream\" class=\"fields\"><label>Erster Upstream{ps}</label><label>Eigene Adresse{pi}</label><label>Ausweichziel, wenn der erste ausfällt{fs}</label><label>Eigene Adresse{fi}</label><button class=\"btn\">[ Testen und speichern ]</button></form><p class=\"mute\">Nur DoH über https. Vor dem Speichern schickt Ostrich eine Testanfrage (example.com) an jede Adresse. Die Änderung gilt sofort, ohne Neustart. Eine eigene Adresse gilt nur, wenn oben „Eigene Adresse“ gewählt ist. Die Adresse eines Anbieters bekommt jede Domain zu sehen, die du aufrufst.</p><table>{status}</table>"
+    )
 }
 
 #[cfg(test)]
