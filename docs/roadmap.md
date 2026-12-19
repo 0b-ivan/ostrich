@@ -6,6 +6,7 @@ Stand 20. Dezember 2026. Befunde und Fundstellen stehen im [Review](review-2026-
 
 | Aufgabe | Nutzen und Prüfkriterium | Aufwand | Risiko |
 |---|---|---|---|
+| Zielstand vor der Übernahme festlegen | Auf main entfällt ARMv6. Die Karte ist dort immer enthalten. Entscheiden, welche Ziele weiter unterstützt werden. Die [fünf Konflikte](review-2026-12-20.md#abgleich-mit-main) einzeln auflösen. Filterreihenfolge, Listen, Geräteadressen, alte Zustandsdateien und alle vorgesehenen Builds erneut prüfen. | M | hoch |
 | Hickory aktualisieren | Speicherbedarf und Laufzeit des DNS-Parsers begrenzen. Vor dem Wechsel auf eine Version ab 0.26.2 dieselben synthetischen Nachrichten mit beiden Versionen vergleichen. Alte Cache-Dateien, EDNS, HTTPS/SVCB und ARMv6 prüfen. Beide RustSec-Prüfungen müssen bestehen. | L | hoch |
 | Upstream-Antworten einheitlich prüfen | Nur passende DNS-Antworten übernehmen. Länge, Antwortbit, ID und Frage prüfen. Für SafeSearch, Erneuerungen und normale Antworten dieselben Filter und Rebinding-Regeln anwenden. Fehlerfall und Ausweichziel mit lokalem Upstream testen. | M | hoch |
 | Entzug eines Gerätezugangs durchsetzen | Bei Schreibfehlern in der Oberfläche und API keinen Erfolg melden. Nach erfolgreichem Entzug auch eine schon offene DoT-Verbindung vor der nächsten Anfrage prüfen. Altzugang und Ablaufzeit einbeziehen. | M | hoch |
