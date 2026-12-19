@@ -1,5 +1,5 @@
-use serde::Deserialize;
 use crate::querylog::LogMode;
+use serde::Deserialize;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -7,6 +7,12 @@ use std::path::PathBuf;
 pub struct Config {
     /// Adresse des DoH-Listeners.
     pub listen: String,
+    /// ACME (Let's Encrypt, DNS-01 über Cloudflare): Zertifikat für `acme_domain` und `*.acme_domain`.
+    /// Leer = aus. Das Cloudflare-Token kommt aus der Umgebungsvariable `CLOUDFLARE_API_TOKEN`.
+    pub acme_domain: String,
+    pub acme_email: String,
+    /// `production` (Standard), `staging` oder eine Verzeichnis-URL.
+    pub acme_directory: String,
     /// Zertifikat und Schlüssel (PEM). Ohne beides: Klartext-HTTP (nur für Tests/Reverse-Proxy).
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
@@ -14,6 +20,10 @@ pub struct Config {
     pub dot_listen: String,
     /// Basisdomain für die Geräteerkennung per SNI: `<gerät>.<dot_domain>` (Wildcard-Zertifikat nötig).
     pub dot_domain: String,
+    /// Klassisches DNS (UDP+TCP). Leer = aus, z. B. "127.0.0.1:53" oder "192.168.1.2:53".
+    pub dns_listen: String,
+    /// Erlaubte Clients für Port 53 (CIDR). Leer = Loopback und private Netze.
+    pub dns_allow: Vec<String>,
     /// DoH-Upstream.
     pub upstream: String,
     /// Verzeichnis für heruntergeladene Listen.
@@ -35,6 +45,8 @@ pub struct Config {
     pub access_team: String,
     /// Application-Audience-Tag der Access-Anwendung.
     pub access_aud: String,
+    /// Antwort-Cache: maximale Einträge (0 = aus).
+    pub cache_size: usize,
     /// Query-Log: aus / geblockt / alles.
     pub log_mode: LogMode,
     /// Aufbewahrung der Tagesdateien in Tagen.
@@ -49,6 +61,11 @@ impl Default for Config {
             listen: "0.0.0.0:8443".into(),
             tls_cert: None,
             tls_key: None,
+            acme_domain: String::new(),
+            acme_email: String::new(),
+            acme_directory: String::new(),
+            dns_listen: String::new(),
+            dns_allow: vec![],
             dot_listen: String::new(),
             dot_domain: String::new(),
             upstream: "https://dns.quad9.net/dns-query".into(),
@@ -62,6 +79,7 @@ impl Default for Config {
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),
+            cache_size: 4096,
             log_mode: LogMode::Alles,
             log_retention_days: 7,
             log_ring: 2000,

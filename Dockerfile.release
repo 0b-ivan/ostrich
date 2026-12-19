@@ -1,0 +1,10 @@
+# Release-Image aus fertigen Binaries (siehe .github/workflows/release.yml).
+# Erwartet dist/linux-amd64/ostrich, dist/linux-arm64/ostrich, dist/linux-arm-v6/ostrich.
+FROM alpine:3
+ARG TARGETARCH
+ARG TARGETVARIANT
+COPY dist/linux-${TARGETARCH}${TARGETVARIANT:+-$TARGETVARIANT}/ostrich /usr/local/bin/ostrich
+USER 65534:65534
+VOLUME /data
+ENTRYPOINT ["/usr/local/bin/ostrich"]
+CMD ["/data/ostrich.toml"]

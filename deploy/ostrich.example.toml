@@ -1,7 +1,17 @@
 # Nach ./data/ostrich.toml kopieren.
 listen = "0.0.0.0:8443"
+# TLS entweder mit eigenen Dateien ...
 tls_cert = "/data/fullchain.pem"   # ohne beides: Klartext-HTTP (nur für Tests/Reverse-Proxy)
 tls_key  = "/data/privkey.pem"
+# ... oder automatisch per Let's Encrypt (DNS-01 über Cloudflare, Wildcard). Dann tls_cert/tls_key weglassen.
+# Das Token (Zone:Read + DNS:Edit) kommt aus der Umgebungsvariable CLOUDFLARE_API_TOKEN.
+# acme_domain = "dns.example.com"      # Zertifikat für dns.example.com und *.dns.example.com
+# acme_email = "du@example.com"
+# acme_directory = "staging"           # zum Testen; Standard: production
+
+# Klassisches DNS nur für LAN/Loopback (nie offen ins Internet)
+# dns_listen = "192.168.1.2:53"
+# dns_allow = ["192.168.0.0/16"]       # Standard: Loopback und private Netze
 # DoT (Android "Privater DNS"): Gerät = erstes Label vor dot_domain, Wildcard-Zertifikat nötig
 # dot_listen = "0.0.0.0:853"
 # dot_domain = "dns.example.com"

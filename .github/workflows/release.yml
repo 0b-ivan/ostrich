@@ -1,0 +1,131 @@
+name: Release
+
+# Läuft nur bei einem Tag v*. Es wird nichts automatisch getaggt.
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Binary ${{ matrix.dir }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - dir: linux-amd64
+            arch: amd64
+            target: x86_64-unknown-linux-musl
+            runner: ""
+          - dir: linux-arm64
+            arch: arm64
+            target: aarch64-unknown-linux-musl
+            runner: "qemu-aarch64"
+          - dir: linux-arm-v6
+            arch: armv6
+            target: arm-unknown-linux-musleabihf
+            runner: "qemu-arm -cpu arm1176"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Zig und cargo-zigbuild
+        run: |
+          pip install cargo-zigbuild ziglang
+          sudo apt-get update && sudo apt-get install -y qemu-user
+      - name: Build
+        run: |
+          deploy/build.sh ${{ matrix.arch }}
+          mkdir -p dist/${{ matrix.dir }}
+          cp "target/${{ matrix.target }}/release/ostrich" dist/${{ matrix.dir }}/ostrich
+      - name: Rauchtest
+        run: deploy/smoke.sh "dist/${{ matrix.dir }}/ostrich" ${{ matrix.runner }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ostrich-${{ matrix.dir }}
+          path: dist/${{ matrix.dir }}/ostrich
+          if-no-files-found: error
+
+  image:
+    name: Multi-Arch-Image (ghcr.io)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ostrich-*
+          path: dist
+      - name: Verzeichnisse angleichen
+        run: |
+          for d in dist/ostrich-*; do mv "$d" "dist/${d#dist/ostrich-}"; done
+          chmod +x dist/*/ostrich
+          ls -l dist/*
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/ostrich
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.release
+          platforms: linux/amd64,linux/arm64,linux/arm/v6
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  release:
+    name: GitHub-Release
+    needs: [build, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ostrich-*
+          path: dist
+      - name: Pakete und Changelog
+        run: |
+          mkdir out
+          for d in dist/ostrich-*; do
+            n="${d#dist/ostrich-}"
+            chmod +x "$d/ostrich"
+            tar -C "$d" -czf "out/ostrich-${GITHUB_REF_NAME}-$n.tar.gz" ostrich
+          done
+          (cd out && sha256sum *.tar.gz > SHA256SUMS)
+          prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          {
+            echo "## Änderungen"
+            if [ -n "$prev" ]; then git log --no-merges --pretty='- %s' "$prev..${GITHUB_REF_NAME}"; else git log --no-merges --pretty='- %s' "${GITHUB_REF_NAME}"; fi
+            echo
+            echo "Image: \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/ostrich:${GITHUB_REF_NAME#v}\`"
+          } > CHANGELOG.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: CHANGELOG.md
+          files: out/*
+          prerelease: ${{ contains(github.ref_name, '-') }}

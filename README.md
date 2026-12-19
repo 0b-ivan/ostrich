@@ -2,11 +2,11 @@
 
 Kopf in den Sand, Werbung weg. Selbst gehosteter DNS-Filter (DoH).
 
-**Stand: Phase 0 (Spike).** DoH (GET + POST, HTTP/1.1 + h2), eine oder mehrere Blocklisten (Hosts, AdBlock `||domain^`, Domainliste), Allow/Deny, Gerät über den URL-Pfad (`/dns-query/<gerät>`), Upstream DoH (Quad9). Geblockt = NXDOMAIN. Query-Log (RAM-Ringpuffer plus Tagesdatei `data/log/log-JJJJ-MM-TT.ndjson.gz`, Retention, Zähler; `log_mode`, `log_retention_days` in der Config). Admin-Oberfläche (serverseitiges HTML, ohne JavaScript): Log, Regeln, Listen, Geräte. DoT (Port 853, Gerät aus dem SNI: `<gerät>.<dot_domain>`, braucht ein Wildcard-Zertifikat). Noch kein Cache.
+**Stand: Phase 0 (Spike).** DoH (GET + POST, HTTP/1.1 + h2), eine oder mehrere Blocklisten (Hosts, AdBlock `||domain^`, Domainliste), Allow/Deny, Gerät über den URL-Pfad (`/dns-query/<gerät>`), Upstream DoH (Quad9). Geblockt = NXDOMAIN. Query-Log (RAM-Ringpuffer plus Tagesdatei `data/log/log-JJJJ-MM-TT.ndjson.gz`, Retention, Zähler; `log_mode`, `log_retention_days` in der Config). Admin-Oberfläche (serverseitiges HTML, ohne JavaScript): Log, Regeln, Listen, Geräte. DoT (Port 853, Gerät aus dem SNI: `<gerät>.<dot_domain>`, braucht ein Wildcard-Zertifikat). Antwort-Cache (nach dem Filter, TTL-bewusst). Klassisches DNS auf Port 53 nur für erlaubte Netze (`dns_listen`, `dns_allow`). TLS wahlweise mit eigenen Dateien oder automatisch per Let's Encrypt mit Cloudflare DNS-01 (`acme_domain`, Wildcard), Erneuerung und Neuladen ohne Neustart.
 
 ## Oberfläche (Mockup)
 
-> **Die Bilder zeigen ein Mockup mit Demo-Daten**, nicht die echte Oberfläche. Gebaut sind bisher Log, Regeln, Listen und Geräte; die Karte und die Statistik fehlen noch.
+> **Die Bilder zeigen ein Mockup mit Demo-Daten**, nicht die echte Oberfläche. Gebaut sind bisher Log, Regeln, Listen, Geräte und Einstellungen; die Karte und die Statistik fehlen noch.
 
 | Log (Desktop) | Karte (Desktop) |
 |---|---|
@@ -35,6 +35,11 @@ Handy: Private DNS / DoH-URL `https://dns.example.com:8443/dns-query/mein-handy`
 
 Test: `curl --http2 -H 'content-type: application/dns-message' --data-binary @query.bin https://…/dns-query/x`
 
-ARMv6 (Pi Zero): `deploy/build-armv6.sh`.
+Statische Binaries: `pip install cargo-zigbuild ziglang`, dann `deploy/build.sh amd64|arm64|armv6` (Zig ersetzt die C-Toolchain, nichts weiter nötig). armv6 ist der Pi Zero.
 
 Lizenz: AGPL-3.0.
+
+## CI und Release
+
+- Bei jedem PR: `cargo fmt --check`, Clippy, Tests, dazu ARMv6-Build mit Rauchtest unter QEMU (`.github/workflows/ci.yml`).
+- Bei einem Tag `v*`: Binaries für amd64, arm64 und armv6, Multi-Arch-Image `ghcr.io/0b-ivan/ostrich` und GitHub-Release mit Changelog aus den Commits (`.github/workflows/release.yml`). Ein Tag wird nie automatisch gesetzt.

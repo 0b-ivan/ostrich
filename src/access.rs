@@ -4,7 +4,9 @@ use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use serde_json::Value;
 
 fn b64(s: &str) -> Result<Vec<u8>, String> {
-    URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')).map_err(|_| "base64".to_string())
+    URL_SAFE_NO_PAD
+        .decode(s.trim_end_matches('='))
+        .map_err(|_| "base64".to_string())
 }
 
 /// `Ok(kid)` des Tokens, ohne etwas zu prüfen (um den passenden Schlüssel zu finden).
@@ -28,7 +30,10 @@ pub fn verify(token: &str, jwks: &str, aud: &str, iss: &str, now: u64) -> Result
     let key = jwks
         .get("keys")
         .and_then(Value::as_array)
-        .and_then(|ks| ks.iter().find(|k| k.get("kid").and_then(Value::as_str) == Some(kid)))
+        .and_then(|ks| {
+            ks.iter()
+                .find(|k| k.get("kid").and_then(Value::as_str) == Some(kid))
+        })
         .ok_or("unbekannter kid")?;
     let n = b64(key.get("n").and_then(Value::as_str).ok_or("n")?)?;
     let e = b64(key.get("e").and_then(Value::as_str).ok_or("e")?)?;
@@ -53,7 +58,11 @@ pub fn verify(token: &str, jwks: &str, aud: &str, iss: &str, now: u64) -> Result
         Some(exp) if exp > now => {}
         _ => return Err("abgelaufen".into()),
     }
-    if claims.get("nbf").and_then(Value::as_u64).is_some_and(|nbf| nbf > now + 60) {
+    if claims
+        .get("nbf")
+        .and_then(Value::as_u64)
+        .is_some_and(|nbf| nbf > now + 60)
+    {
         return Err("nbf".into());
     }
     Ok(())

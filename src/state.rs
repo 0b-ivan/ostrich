@@ -39,11 +39,16 @@ pub struct Store {
 
 /// Domain normalisieren: klein, ohne `*.`-Präfix und Punkt am Ende. `None` bei Unsinn.
 pub fn normalize_pattern(p: &str) -> Option<String> {
-    let p = p.trim().trim_start_matches("*.").trim_end_matches('.').to_ascii_lowercase();
+    let p = p
+        .trim()
+        .trim_start_matches("*.")
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
     let ok = !p.is_empty()
         && p.len() <= 253
         && p.contains('.')
-        && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_');
+        && p.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_');
     ok.then_some(p)
 }
 
@@ -55,7 +60,10 @@ impl Store {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => seed,
             Err(e) => return Err(format!("{path:?}: {e}")),
         };
-        Ok(Self { path, inner: Mutex::new(st) })
+        Ok(Self {
+            path,
+            inner: Mutex::new(st),
+        })
     }
 
     pub fn snapshot(&self) -> State {
@@ -84,7 +92,10 @@ mod tests {
     use super::*;
     #[test]
     fn normalize() {
-        assert_eq!(normalize_pattern(" *.Ads.Example.com. "), Some("ads.example.com".into()));
+        assert_eq!(
+            normalize_pattern(" *.Ads.Example.com. "),
+            Some("ads.example.com".into())
+        );
         assert_eq!(normalize_pattern("localhost"), None);
         assert_eq!(normalize_pattern("a b.com"), None);
     }
@@ -93,8 +104,21 @@ mod tests {
         let p = std::env::temp_dir().join(format!("ostrich-st-{}.toml", std::process::id()));
         let _ = std::fs::remove_file(&p);
         let s = Store::open(p.clone(), State::default()).unwrap();
-        s.update(|st| st.rules.push(Rule { kind: RuleKind::Deny, pattern: "x.com".into() })).unwrap();
-        s.update(|st| st.lists.push(ListSrc { name: "L".into(), url: "https://l".into(), enabled: true })).unwrap();
+        s.update(|st| {
+            st.rules.push(Rule {
+                kind: RuleKind::Deny,
+                pattern: "x.com".into(),
+            })
+        })
+        .unwrap();
+        s.update(|st| {
+            st.lists.push(ListSrc {
+                name: "L".into(),
+                url: "https://l".into(),
+                enabled: true,
+            })
+        })
+        .unwrap();
         let s2 = Store::open(p.clone(), State::default()).unwrap();
         let st = s2.snapshot();
         assert_eq!(st.rules.len(), 1);

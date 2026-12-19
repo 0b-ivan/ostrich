@@ -4,7 +4,11 @@ use crate::filter::DomainSet;
 pub fn parse_into(text: &str, set: &mut DomainSet) {
     for raw in text.lines() {
         let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with('!') || line.starts_with('[') {
+        if line.is_empty()
+            || line.starts_with('#')
+            || line.starts_with('!')
+            || line.starts_with('[')
+        {
             continue;
         }
         if let Some(rest) = line.strip_prefix("||") {
@@ -25,7 +29,14 @@ pub fn parse_into(text: &str, set: &mut DomainSet) {
                     if d.starts_with('#') {
                         break;
                     }
-                    if !matches!(d, "localhost" | "localhost.localdomain" | "local" | "broadcasthost" | "0.0.0.0") {
+                    if !matches!(
+                        d,
+                        "localhost"
+                            | "localhost.localdomain"
+                            | "local"
+                            | "broadcasthost"
+                            | "0.0.0.0"
+                    ) {
                         push(d, set);
                     }
                 }
@@ -39,27 +50,10 @@ fn push(d: &str, set: &mut DomainSet) {
     let d = d.trim().trim_start_matches("*.");
     let ok = d.contains('.')
         && d.len() <= 253
-        && d.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_');
+        && d.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_');
     if ok {
         set.insert(d);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn formats() {
-        let mut s = DomainSet::new();
-        parse_into(
-            "# c\n0.0.0.0 a.example.com b.example.com # x\n127.0.0.1 localhost\n||c.example.net^\n||d.example.net^$third-party\nplain.example.org\n! comment\n",
-            &mut s,
-        );
-        for d in ["a.example.com", "b.example.com", "c.example.net", "plain.example.org"] {
-            assert!(s.matches(d), "{d}");
-        }
-        assert!(!s.matches("localhost"));
-        assert_eq!(s.len(), 5);
     }
 }
 
@@ -76,7 +70,11 @@ fn cache_file(dir: &Path, src: &str) -> std::path::PathBuf {
 
 /// Lädt alle aktiven Listen in eine Menge. Download-Fehler fallen auf die Plattenkopie zurück.
 /// Gibt zusätzlich je Liste (name, Einträge, Fehler?) zurück.
-pub async fn load_set(dir: &Path, client: &HttpsClient, lists: &[ListSrc]) -> (DomainSet, Vec<(String, usize, Option<String>)>) {
+pub async fn load_set(
+    dir: &Path,
+    client: &HttpsClient,
+    lists: &[ListSrc],
+) -> (DomainSet, Vec<(String, usize, Option<String>)>) {
     let mut set = DomainSet::new();
     let mut report = vec![];
     let _ = std::fs::create_dir_all(dir);
@@ -90,19 +88,53 @@ pub async fn load_set(dir: &Path, client: &HttpsClient, lists: &[ListSrc]) -> (D
                     Some(t)
                 }
                 Err(e) => {
-                    err = Some(format!("Download fehlgeschlagen ({e}), Plattenkopie wird genutzt"));
+                    err = Some(format!(
+                        "Download fehlgeschlagen ({e}), Plattenkopie wird genutzt"
+                    ));
                     std::fs::read_to_string(&path).ok()
                 }
             }
         } else {
-            std::fs::read_to_string(&l.url).map_err(|e| err = Some(e.to_string())).ok()
+            std::fs::read_to_string(&l.url)
+                .map_err(|e| err = Some(e.to_string()))
+                .ok()
         };
         let before = set.len();
         if let Some(t) = text {
             parse_into(&t, &mut set);
         }
-        eprintln!("liste {}: {} Einträge{}", l.name, set.len() - before, err.as_deref().map(|e| format!(" ({e})")).unwrap_or_default());
+        eprintln!(
+            "liste {}: {} Einträge{}",
+            l.name,
+            set.len() - before,
+            err.as_deref()
+                .map(|e| format!(" ({e})"))
+                .unwrap_or_default()
+        );
         report.push((l.name.clone(), set.len() - before, err));
     }
     (set, report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn formats() {
+        let mut s = DomainSet::new();
+        parse_into(
+            "# c\n0.0.0.0 a.example.com b.example.com # x\n127.0.0.1 localhost\n||c.example.net^\n||d.example.net^$third-party\nplain.example.org\n! comment\n",
+            &mut s,
+        );
+        for d in [
+            "a.example.com",
+            "b.example.com",
+            "c.example.net",
+            "plain.example.org",
+        ] {
+            assert!(s.matches(d), "{d}");
+        }
+        assert!(!s.matches("localhost"));
+        assert_eq!(s.len(), 5);
+    }
 }

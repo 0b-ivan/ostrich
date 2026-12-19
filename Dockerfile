@@ -1,4 +1,4 @@
-# Native Build (amd64/arm64). ARMv6 (Pi Zero): siehe deploy/build-armv6.sh
+# Native Build (amd64/arm64). Statische Binaries für alle Ziele (auch ARMv6): deploy/build.sh
 FROM rust:alpine AS build
 RUN apk add --no-cache musl-dev build-base
 WORKDIR /src

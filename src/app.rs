@@ -29,7 +29,10 @@ pub struct App {
 
 /// Aus Regeln + vorhandener Listenmenge einen Filter bauen (billig, ohne Download).
 pub fn build_filter(st: &State, list: Arc<DomainSet>) -> Filter {
-    let mut f = Filter { list, ..Default::default() };
+    let mut f = Filter {
+        list,
+        ..Default::default()
+    };
     for r in &st.rules {
         if let Some(p) = normalize_pattern(&r.pattern) {
             match r.kind {
@@ -44,16 +47,27 @@ pub fn build_filter(st: &State, list: Arc<DomainSet>) -> Filter {
 impl App {
     pub fn apply_rules(&self) {
         let list = self.filter.load().list.clone();
-        self.filter.store(Arc::new(build_filter(&self.store.snapshot(), list)));
+        self.filter
+            .store(Arc::new(build_filter(&self.store.snapshot(), list)));
     }
 
     /// Listen neu laden (Download), dann Filter atomar tauschen.
     pub async fn reload_lists(&self) {
         let st = self.store.snapshot();
-        let (set, report) = crate::lists::load_set(&self.cfg.data_dir, &self.client, &st.lists).await;
-        *self.list_status.lock().unwrap() =
-            report.into_iter().map(|(name, entries, error)| ListStatus { name, entries, error }).collect();
+        let (set, report) =
+            crate::lists::load_set(&self.cfg.data_dir, &self.client, &st.lists).await;
+        *self.list_status.lock().unwrap() = report
+            .into_iter()
+            .map(|(name, entries, error)| ListStatus {
+                name,
+                entries,
+                error,
+            })
+            .collect();
         // Regeln erneut lesen, falls sich während des Downloads etwas geändert hat.
-        self.filter.store(Arc::new(build_filter(&self.store.snapshot(), Arc::new(set))));
+        self.filter.store(Arc::new(build_filter(
+            &self.store.snapshot(),
+            Arc::new(set),
+        )));
     }
 }
