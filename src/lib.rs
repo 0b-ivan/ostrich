@@ -24,6 +24,7 @@ pub mod resolver;
 pub mod state;
 pub mod stats;
 pub mod tls;
+pub mod tz;
 pub mod upstream;
 pub mod views;
 pub mod worldmap;

@@ -61,9 +61,10 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         }
     };
     let mut body = format!(
-        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a></span></div><p class=\"mute\">Zahlen nach UTC-Tagen, alle 5 Minuten gesichert.</p>",
+        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a></span></div><p class=\"mute\">Zahlen nach Tagen in der Zeitzone {tz}, alle 5 Minuten gesichert.</p>",
         sel(1),
-        sel(7)
+        sel(7),
+        tz = crate::admin::esc(&crate::tz::name())
     );
     body.push_str("<div class=\"counters\">");
     for (n, l) in [

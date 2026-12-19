@@ -171,7 +171,7 @@ pub fn now_secs() -> u64 {
 }
 
 /// (Jahr, Monat, Tag) aus Unix-Sekunden, UTC (Algorithmus von H. Hinnant).
-fn civil(ts: u64) -> (i64, u32, u32) {
+pub(crate) fn civil(ts: u64) -> (i64, u32, u32) {
     let z = (ts / 86400) as i64 + 719468;
     let era = z.div_euclid(146097);
     let doe = z.rem_euclid(146097);
@@ -189,8 +189,9 @@ pub fn date_string(ts: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Uhrzeit in der konfigurierten Zeitzone (siehe `tz`).
 pub fn time_string(ts: u64) -> String {
-    let s = ts % 86400;
+    let s = crate::tz::local(ts) % 86400;
     format!("{:02}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60)
 }
 

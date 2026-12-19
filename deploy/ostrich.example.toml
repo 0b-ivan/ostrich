@@ -46,6 +46,10 @@ admin_user = "admin"
 # server_lon = 12.37
 # server_name = "Falkenstein"
 
+# Zeitzone für Log und Statistik (Anzeige; gespeichert wird UTC). Datei aus tzdata oder POSIX-String.
+# Leer = Umgebungsvariable TZ, sonst UTC.
+timezone = "Europe/Berlin"      # oder "CET-1CEST,M3.5.0,M10.5.0/3" (braucht keine tzdata)
+
 # Query-Log
 log_mode = "alles"          # aus | geblockt | alles
 log_retention_days = 7

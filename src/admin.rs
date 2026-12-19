@@ -602,11 +602,12 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         })
         .collect();
     let mut body = format!(
-        "<div class=\"row\"><h1>Log</h1><span class=\"meta\">Zeiten in UTC</span></div><p class=\"mute\">{} Anfragen heute (UTC), davon {} geblockt ({:.1} %)</p>\
+        "<div class=\"row\"><h1>Log</h1><span class=\"meta\">Zeiten in {tz}</span></div><p class=\"mute\">{} Anfragen heute, davon {} geblockt ({:.1} %)</p>\
 <form method=\"get\" action=\"/log\" class=\"fields\"><label>Aktion<select name=\"aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select></label>\
 <label>Gerät<select name=\"geraet\"><option value=\"\">Alle Geräte</option>{dev_opts}</select></label>\
 <label>Suche<input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\"></label><button class=\"btn\">[ Filtern ]</button></form>",
         c.total, c.blocked, pct,
+        tz = esc(&crate::tz::name()),
         a1 = sel("alle", aktion), a2 = sel("geblockt", aktion), a3 = sel("erlaubt", aktion), qv = esc(&suche)
     );
     if rows.is_empty() {
@@ -720,7 +721,7 @@ fn devices_page(app: &App, mode: Mode) -> Resp {
     if v.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Anfragen im Log.</p>");
     } else {
-        body.push_str("<table><tr><th>Gerät</th><th>Anfragen</th><th>Geblockt</th><th>Zuletzt (UTC)</th><th></th></tr>");
+        body.push_str("<table><tr><th>Gerät</th><th>Anfragen</th><th>Geblockt</th><th>Zuletzt</th><th></th></tr>");
         for (name, d) in v {
             let link = if name.starts_with('(') {
                 String::new()
