@@ -6,7 +6,7 @@ use hyper::{Method, Request};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,14 @@ pub fn https_client() -> HttpsClient {
     Client::builder(TokioExecutor::new()).build(https)
 }
 
+pub struct TargetStatus {
+    pub url: String,
+    pub ok: bool,
+    pub ms: Option<u32>,
+    /// Wird gerade genutzt (der erste gesunde).
+    pub active: bool,
+}
+
 /// Wie lange ein ausgefallener Upstream übersprungen wird.
 const COOLDOWN: Duration = Duration::from_secs(30);
 
@@ -31,6 +39,8 @@ struct Target {
     url: String,
     /// Sekunden seit `born`, bis zu denen dieser Upstream als ausgefallen gilt (0 = gesund).
     bad_until: AtomicU64,
+    /// Dauer der letzten erfolgreichen Antwort in ms (0 = noch keine gemessen).
+    last_ms: AtomicU32,
 }
 
 /// Upstream-Liste mit Ausfallsicherung: der erste gesunde gewinnt, ein Fehler stellt ihn
@@ -67,6 +77,7 @@ impl Upstream {
                 Arc::new(Target {
                     url,
                     bad_until: AtomicU64::new(0),
+                    last_ms: AtomicU32::new(0),
                 })
             })
             .collect();
@@ -74,13 +85,39 @@ impl Upstream {
     }
 
     /// Testanfrage (example.com A) an diese Adresse; die Antwort muss eine gültige DNS-Antwort sein.
-    pub async fn probe(&self, url: &str) -> Result<(), String> {
+    pub async fn probe(&self, url: &str) -> Result<u32, String> {
         let q = probe_query();
+        let t0 = Instant::now();
         let r = self.query_one(url, q.clone(), 4).await?;
         if r.len() < 12 || r[0..2] != q[0..2] || r[2] & 0x80 == 0 || r[3] & 0x0f != 0 {
             return Err("Antwort ist keine gültige DNS-Antwort".into());
         }
-        Ok(())
+        Ok(t0.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32)
+    }
+
+    /// Gemessene Zeit (z. B. aus `probe`) für einen Upstream merken.
+    pub fn note_ms(&self, url: &str, ms: u32) {
+        if let Some(t) = self.targets.load().iter().find(|t| t.url == url) {
+            t.last_ms.store(ms, Ordering::Relaxed);
+        }
+    }
+
+    /// Zustand je Upstream für die Oberfläche.
+    pub fn status_full(&self) -> Vec<TargetStatus> {
+        let now = self.now();
+        let t = self.targets.load();
+        let active = t
+            .iter()
+            .position(|x| x.bad_until.load(Ordering::Relaxed) <= now);
+        t.iter()
+            .enumerate()
+            .map(|(i, x)| TargetStatus {
+                url: x.url.clone(),
+                ok: x.bad_until.load(Ordering::Relaxed) <= now,
+                ms: Some(x.last_ms.load(Ordering::Relaxed)).filter(|m| *m > 0),
+                active: active == Some(i),
+            })
+            .collect()
     }
 
     fn now(&self) -> u64 {
@@ -114,9 +151,14 @@ impl Upstream {
         let mut last = String::from("kein Upstream");
         for i in order {
             let Some(t) = targets.get(i) else { continue };
+            let t0 = Instant::now();
             match self.query_one(&t.url, wire.clone(), timeout).await {
                 Ok(r) => {
                     t.bad_until.store(0, Ordering::Relaxed);
+                    t.last_ms.store(
+                        t0.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32,
+                        Ordering::Relaxed,
+                    );
                     return Ok(r);
                 }
                 Err(e) => {

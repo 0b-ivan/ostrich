@@ -79,3 +79,12 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .panel{background:var(--panel);border:1px solid var(--line);padding:16px;margin:16px 0}
 .legend{margin-top:8px}
 .chartbox{margin:8px 0 24px;max-width:640px}.chart{display:block;width:100%;height:auto}.chart text{font-family:inherit}
+.uprow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px 16px;align-items:end;margin:12px 0}
+.uprow label{display:flex;flex-direction:column;gap:4px;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+.uprow select,.uprow input{width:100%}
+.upstate{min-height:44px;display:flex;align-items:center;font-size:.9rem}
+.upstate .down{text-decoration:underline}
+.upcustom{grid-column:1 / -1;display:none!important}
+.uprow:has(select option[value=eigen]:checked) .upcustom{display:flex!important}
+@supports not selector(:has(*)){.upcustom{display:flex!important}}
+@media(max-width:700px){.uprow{grid-template-columns:1fr}.upstate{min-height:0}}

@@ -676,10 +676,9 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
         Some("eingabe") => "Ungültige Eingabe.",
         Some("gespeichert") => "Gespeichert.",
-        Some("up_ok") => "Upstream gespeichert und aktiv.",
-        Some("up_url") => "Upstream nicht gespeichert: Die Adresse ist ungültig (nur https://, kein lokaler Host).",
-        Some("up_test") => "Upstream nicht gespeichert: Die Testanfrage an den ersten Upstream ist fehlgeschlagen.",
-        Some("up_test_fb") => "Upstream nicht gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
+        Some("up_url") => "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host).",
+        Some("up_test") => "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen.",
+        Some("up_test_fb") => "Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
         Some("rotiert") => "Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage.",
         _ => "",
     };
@@ -706,9 +705,9 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     } else {
         f.push_str("<h2>Karte</h2><p class=\"mute\">Dieser Build enthält das Karten-Modul nicht (kleiner Build für den Pi Zero).</p>");
     }
+    f.push_str(&upstream_fields(app));
     f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
     b.push_str(&f);
-    b.push_str(&upstream_form(app));
 
     if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
         b.push_str("<h2>iPhone einrichten</h2><p class=\"mute\">Auf dem iPhone in Safari öffnen, Profil laden, dann in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen. Der Gerätename erscheint im Log.</p><form method=\"get\" action=\"/setup/iphone\" class=\"fields\"><label>Gerätename<input name=\"name\" value=\"iphone\" maxlength=\"32\" pattern=\"[A-Za-z0-9_-]+\" required></label><button class=\"btn\">[ iPhone-Profil laden ]</button><button class=\"btn\" formmethod=\"post\" formaction=\"/setup/iphone/qr\">[ QR-Code zeigen ]</button></form>");
@@ -764,23 +763,23 @@ pub fn preset_url(key: &str) -> Option<&'static str> {
         .map(|(_, u)| *u)
 }
 
-fn upstream_form(app: &App) -> String {
-    let t = app.upstream.status();
-    let primary = t.first().map(|(u, _)| u.clone()).unwrap_or_default();
-    let fallback = t.get(1).map(|(u, _)| u.clone());
+/// Zwei Zeilen: Upstream und Ausweichziel, je mit Auswahl und Zustand. Das Feld „Eigene Adresse“ steht direkt
+/// unter der Auswahl und erscheint, wenn „Eigene Adresse“ gewählt ist (CSS, ohne Skript).
+fn upstream_fields(app: &App) -> String {
+    let st = app.upstream.status_full();
     let names = [
         ("quad9", "Quad9 (filtert Schadseiten)"),
         ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
         ("cloudflare", "Cloudflare (ohne Filter)"),
         ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
     ];
-    let select = |name: &str, current: Option<&str>, none: bool| {
-        let preset = current.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c));
+    let row = |title: &str, name: &str, cur: Option<&crate::upstream::TargetStatus>| {
+        let preset = cur.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c.url));
         let mut o = String::new();
-        if none {
+        if name == "fb" {
             o.push_str(&format!(
                 "<option value=\"\"{}>Keiner</option>",
-                if current.is_none() { " selected" } else { "" }
+                if cur.is_none() { " selected" } else { "" }
             ));
         }
         for (k, l) in names {
@@ -790,41 +789,47 @@ fn upstream_form(app: &App) -> String {
                 if sel { " selected" } else { "" }
             ));
         }
-        let custom = current.is_some() && preset.is_none();
+        let custom = cur.is_some() && preset.is_none();
         o.push_str(&format!(
-            "<option value=\"eigen\"{}>Eigene Adresse (unten eintragen)</option>",
+            "<option value=\"eigen\"{}>Eigene Adresse …</option>",
             if custom { " selected" } else { "" }
         ));
-        let val = if custom { current.unwrap_or("") } else { "" };
-        (
-            format!("<select name=\"{name}\">{o}</select>"),
-            format!(
-                "<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query\" maxlength=\"200\">",
-                esc(val)
-            ),
+        let val = if custom {
+            cur.map(|c| c.url.as_str()).unwrap_or("")
+        } else {
+            ""
+        };
+        let state = match cur {
+            None => "<span class=\"mute\">kein Ausweichziel</span>".to_string(),
+            Some(c) => {
+                let mut t = vec![if c.ok {
+                    "erreichbar"
+                } else {
+                    "zuletzt ausgefallen"
+                }
+                .to_string()];
+                if let Some(ms) = c.ms {
+                    t.push(format!("{ms} ms"));
+                }
+                if c.active {
+                    t.push("aktiv".into());
+                }
+                format!(
+                    "<span class=\"{}\">{}</span>",
+                    if c.ok { "ok" } else { "down" },
+                    t.join(" · ")
+                )
+            }
+        };
+        format!(
+            "<div class=\"uprow\"><label>{title}<select name=\"{name}\">{o}</select></label><div class=\"upstate\">{state}</div><label class=\"upcustom\">Eigene Adresse<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query\" maxlength=\"200\"></label></div>",
+            esc(val)
         )
     };
-    let (ps, pi) = select("up", Some(&primary), false);
-    let (fs, fi) = select("fb", fallback.as_deref(), true);
-    let health = |ok: bool| {
-        if ok {
-            "erreichbar"
-        } else {
-            "zuletzt ausgefallen"
-        }
-    };
-    let status: String = t
-        .iter()
-        .map(|(u, ok)| {
-            format!(
-                "<tr><td><code>{}</code></td><td>{}</td></tr>",
-                esc(u),
-                health(*ok)
-            )
-        })
-        .collect();
     format!(
-        "<h2>Upstream</h2><form method=\"post\" action=\"/settings/upstream\" class=\"fields\"><label>Erster Upstream{ps}</label><label>Eigene Adresse{pi}</label><label>Ausweichziel, wenn der erste ausfällt{fs}</label><label>Eigene Adresse{fi}</label><button class=\"btn\">[ Testen und speichern ]</button></form><p class=\"mute\">Nur DoH über https. Vor dem Speichern schickt Ostrich eine Testanfrage (example.com) an jede Adresse. Die Änderung gilt sofort, ohne Neustart. Eine eigene Adresse gilt nur, wenn oben „Eigene Adresse“ gewählt ist. Die Adresse eines Anbieters bekommt jede Domain zu sehen, die du aufrufst.</p><table>{status}</table>"
+        "<h2>Upstream</h2>{}{}<p class=\"mute\">Nur DoH über https. Jede Adresse wird beim Speichern getestet. Der Anbieter sieht jede Domain, die du aufrufst.</p>",
+        row("Upstream", "up", st.first()),
+        row("Ausweichziel", "fb", st.get(1)),
     )
 }
 

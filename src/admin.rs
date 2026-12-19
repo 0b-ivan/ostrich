@@ -471,17 +471,58 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             if !matches!(days, 1 | 7 | 30) {
                 return redirect("/settings?m=eingabe", None);
             }
+            let mut upstream_ms: Option<(String, u32, Option<String>, Option<u32>)> = None;
             let map = match f("map") {
                 "an" => Some(true),
                 "aus" => Some(false),
                 _ => None,
             };
+            // Upstream (nur wenn das Formular die Felder mitschickt): prüfen und testen, bevor etwas gespeichert wird.
+            let mut new_up: Option<(String, Vec<String>)> = None;
+            if form.contains_key("up") {
+                let pick = |sel: &str, custom: &str| -> Option<String> {
+                    match sel {
+                        "" => None,
+                        "eigen" => Some(custom.trim().to_string()),
+                        k => crate::views::preset_url(k).map(String::from),
+                    }
+                };
+                let Some(up) = pick(f("up"), f("up_url")) else {
+                    return redirect("/settings?m=up_url", None);
+                };
+                let Ok(up) = crate::upstream::validate_url(&up) else {
+                    return redirect("/settings?m=up_url", None);
+                };
+                let fb = match pick(f("fb"), f("fb_url")).map(|u| crate::upstream::validate_url(&u))
+                {
+                    Some(Err(_)) => return redirect("/settings?m=up_url", None),
+                    Some(Ok(u)) if u != up => Some(u),
+                    _ => None,
+                };
+                let ms_up = match app.upstream.probe(&up).await {
+                    Ok(ms) => ms,
+                    Err(_) => return redirect("/settings?m=up_test", None),
+                };
+                let mut ms_fb = None;
+                if let Some(u) = &fb {
+                    match app.upstream.probe(u).await {
+                        Ok(ms) => ms_fb = Some(ms),
+                        Err(_) => return redirect("/settings?m=up_test_fb", None),
+                    }
+                }
+                new_up = Some((up.clone(), fb.iter().cloned().collect()));
+                upstream_ms = Some((up, ms_up, fb, ms_fb));
+            }
             if app
                 .store
                 .update(|s| {
                     s.block_response = Some(blk);
                     s.log_mode = Some(m);
                     s.log_retention_days = Some(days);
+                    if let Some((u, fbs)) = &new_up {
+                        s.upstream = Some(u.clone());
+                        s.upstream_fallback = Some(fbs.clone());
+                    }
                     if crate::geo::AVAILABLE {
                         if let Some(on) = map {
                             s.map_enabled = Some(on);
@@ -491,6 +532,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 .is_err()
             {
                 return redirect("/settings?m=fehler", None);
+            }
+            if let (Some((u, fbs)), Some((_, ms_up, fb, ms_fb))) = (new_up, upstream_ms) {
+                app.upstream.set(u.clone(), fbs);
+                app.upstream.note_ms(&u, ms_up);
+                if let (Some(fb), Some(ms)) = (fb, ms_fb) {
+                    app.upstream.note_ms(&fb, ms);
+                }
             }
             app.live.set_block(blk);
             app.log.set_mode(m);
@@ -509,50 +557,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 }
             }
             redirect("/settings?m=gespeichert", None)
-        }
-        (Method::POST, "/settings/upstream") => {
-            // Wahl: Voreinstellung oder eigene Adresse; leer = kein Ausweichziel.
-            let pick = |sel: &str, custom: &str| -> Option<String> {
-                match sel {
-                    "" => None,
-                    "eigen" => Some(custom.trim().to_string()),
-                    k => crate::views::preset_url(k).map(String::from),
-                }
-            };
-            let Some(up) = pick(f("up"), f("up_url")) else {
-                return redirect("/settings?m=up_url", None);
-            };
-            let fb = pick(f("fb"), f("fb_url"));
-            let Ok(up) = crate::upstream::validate_url(&up) else {
-                return redirect("/settings?m=up_url", None);
-            };
-            let fb = match fb.map(|u| crate::upstream::validate_url(&u)) {
-                Some(Err(_)) => return redirect("/settings?m=up_url", None),
-                Some(Ok(u)) if u != up => Some(u),
-                _ => None,
-            };
-            if app.upstream.probe(&up).await.is_err() {
-                return redirect("/settings?m=up_test", None);
-            }
-            if let Some(u) = &fb {
-                if app.upstream.probe(u).await.is_err() {
-                    return redirect("/settings?m=up_test_fb", None);
-                }
-            }
-            let fbs: Vec<String> = fb.into_iter().collect();
-            let (u2, f2) = (up.clone(), fbs.clone());
-            if app
-                .store
-                .update(|s| {
-                    s.upstream = Some(u2);
-                    s.upstream_fallback = Some(f2);
-                })
-                .is_err()
-            {
-                return redirect("/settings?m=fehler", None);
-            }
-            app.upstream.set(up, fbs);
-            redirect("/settings?m=up_ok", None)
         }
         (Method::POST, "/settings/rotate") => {
             let now = now_secs();
