@@ -1,5 +1,6 @@
 //! TLS-Konfiguration mit Hot-Reload: Zertifikat neu laden, ohne Listener neu zu starten.
 use arc_swap::ArcSwap;
+use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,16 +10,15 @@ pub fn server_config(
     key: &Path,
     alpn: &[&str],
 ) -> Result<rustls::ServerConfig, String> {
-    let certs = rustls_pemfile::certs(&mut std::io::BufReader::new(
-        std::fs::File::open(cert).map_err(|e| format!("{cert:?}: {e}"))?,
-    ))
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(|e| e.to_string())?;
-    let key = rustls_pemfile::private_key(&mut std::io::BufReader::new(
-        std::fs::File::open(key).map_err(|e| format!("{key:?}: {e}"))?,
-    ))
-    .map_err(|e| e.to_string())?
-    .ok_or("kein privater Schlüssel gefunden")?;
+    let certs = CertificateDer::pem_file_iter(cert)
+        .map_err(|e| format!("{cert:?}: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let key = PrivateKeyDer::pem_file_iter(key)
+        .map_err(|e| format!("{key:?}: {e}"))?
+        .next()
+        .ok_or("kein privater Schlüssel gefunden")?
+        .map_err(|e| e.to_string())?;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -63,8 +63,8 @@ impl TlsSet {
 
 /// Ablaufdatum (Unix-Sekunden) des ersten Zertifikats einer PEM-Datei.
 pub fn cert_not_after(pem_path: &Path) -> Result<u64, String> {
-    let data = std::fs::read(pem_path).map_err(|e| format!("{pem_path:?}: {e}"))?;
-    let der = rustls_pemfile::certs(&mut &data[..])
+    let der = CertificateDer::pem_file_iter(pem_path)
+        .map_err(|e| format!("{pem_path:?}: {e}"))?
         .next()
         .ok_or("kein Zertifikat")?
         .map_err(|e| e.to_string())?;
@@ -91,6 +91,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ostrich-tls-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         write_cert(&dir, "a.test");
+        assert!(cert_not_after(&dir.join("c.pem")).is_ok());
         let set = TlsSet::load(&dir.join("c.pem"), &dir.join("k.pem")).unwrap();
         let before = set.doh.load_full();
         write_cert(&dir, "b.test");
@@ -99,6 +100,7 @@ mod tests {
         let current = set.doh.load_full();
         std::fs::write(dir.join("c.pem"), "kaputt").unwrap();
         assert!(set.reload().is_err());
+        assert!(cert_not_after(&dir.join("c.pem")).is_err());
         assert!(Arc::ptr_eq(&current, &set.doh.load_full()));
         assert_eq!(set.dot.load().alpn_protocols, vec![b"dot".to_vec()]);
         let _ = std::fs::remove_dir_all(&dir);
