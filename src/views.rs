@@ -46,12 +46,44 @@ fn rank(title: &str, rows: &[(String, u64)], total: u64) -> String {
     s
 }
 
-fn ms_text(us: Option<u64>) -> String {
+/// Zeit in Mikrosekunden als (Zahl, Einheit): „0,3“ ms, „<0,1“ ms, „70“ ms, „1,2“ s.
+fn ms_parts(us: Option<u64>) -> (String, &'static str) {
     match us {
-        None => "–".into(),
-        Some(us) if us < 1000 => format!("≈ {:.1} ms", us as f64 / 1000.0).replace('.', ","),
-        Some(us) => format!("≈ {} ms", num(us / 1000)),
+        None => ("–".into(), ""),
+        Some(us) if us < 100 => ("<0,1".into(), "ms"),
+        Some(us) if us < 10_000 => (format!("{:.1}", us as f64 / 1000.0).replace('.', ","), "ms"),
+        Some(us) if us < 1_000_000 => (num(us / 1000), "ms"),
+        Some(us) => (format!("{:.1}", us as f64 / 1e6).replace('.', ","), "s"),
     }
+}
+
+fn ms_text(us: Option<u64>) -> String {
+    let (n, u) = ms_parts(us);
+    if u.is_empty() {
+        n
+    } else {
+        format!("{n} {u}")
+    }
+}
+
+/// Große Kennzahl: Zahl, kleine Einheit dahinter (nie umbrochen), Beschriftung, optionaler Zusatz.
+fn kpi(value: &str, unit: &str, label: &str, sub: &str) -> String {
+    format!(
+        "<div class=\"kpi\"><div class=\"v\">{}<span class=\"u\">{}</span></div><div class=\"l\">{}</div><div class=\"s\">{}</div></div>",
+        esc(value),
+        if unit.is_empty() { String::new() } else { format!(" {}", esc(unit)) },
+        esc(label),
+        esc(sub)
+    )
+}
+
+/// Ein Diagramm in zwei Breiten; CSS blendet je nach Bildschirm eines aus.
+fn dual(f: impl Fn(f64) -> String) -> String {
+    format!(
+        "<div class=\"chartbox\"><div class=\"cw\">{}</div><div class=\"cn\">{}</div></div>",
+        f(crate::charts::WIDE),
+        f(crate::charts::NARROW)
+    )
 }
 
 pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
@@ -63,10 +95,7 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let now = now_secs();
     let d = app.stats.summary(now, days);
     let pts = app.stats.series(now, days);
-    let (hc, hu) = (
-        crate::charts::cache_hist(&pts),
-        crate::charts::up_hist(&pts),
-    );
+    let (hc, hu) = app.stats.latency_hists(now, days);
     let sel = |n: u64| {
         if n == days {
             " aria-current=\"page\""
@@ -75,68 +104,94 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         }
     };
     let mut body = format!(
-        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div><p class=\"mute\">Zahlen nach Tagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Antwortzeiten sind Schätzwerte aus Zeit-Eimern, nicht aus einzelnen Anfragen.</p>",
+        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div>",
         sel(1),
         sel(7),
-        sel(30),
-        tz = crate::admin::esc(&crate::tz::name())
+        sel(30)
     );
-    // Cache-Quote: Anteil der Anfragen ohne Block, die aus dem Cache kamen (nie über 100 %).
+    // Vier große Kennzahlen. Cache-Quote: Anteil der Anfragen ohne Block, die aus dem Cache kamen (nie über 100 %).
     let answered = d.total.saturating_sub(d.blocked);
-    body.push_str("<div class=\"counters\">");
-    for (n, l) in [
-        (num(d.total), "Anfragen"),
-        (num(d.blocked), "Geblockt"),
-        (pct(d.blocked, d.total), "Block-Rate"),
-        (pct(d.cache_hits.min(answered), answered), "Cache-Quote"),
-        (ms_text(quantile_us(&hc, 0.5)), "Median Cache"),
-        (ms_text(quantile_us(&hu, 0.5)), "Median Upstream"),
-        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
-        (num(d.upstream_errors), "Upstream-Fehler (Anfragen)"),
-        (num(d.refresh_errors), "Fehler im Hintergrund"),
-        (num(d.stale_served), "Veraltet geliefert"),
-        (num(d.prefetches), "Vorab erneuert"),
-    ] {
-        body.push_str(&format!("<div class=\"counter\"><div class=\"big\">{n}</div><div class=\"meta\">{l}</div></div>"));
+    let mut both = hc.clone();
+    for (i, v) in hu.iter().enumerate() {
+        if both.len() <= i {
+            both.resize(i + 1, 0);
+        }
+        both[i] += v;
     }
-    body.push_str("</div>");
-
-    body.push_str("<h2>Anfragen</h2><p class=\"mute\">Grau: alle Anfragen, weiß: davon geblockt.</p><div class=\"chartbox\">");
-    body.push_str(&crate::charts::requests(
-        &pts,
-        "Anfragen und Geblocktes im Zeitverlauf",
+    let (mv, mu) = ms_parts(quantile_us(&both, 0.5));
+    let rate = pct(d.blocked, d.total);
+    let quote = pct(d.cache_hits.min(answered), answered);
+    body.push_str("<div class=\"kpis\">");
+    body.push_str(&kpi(&num(d.total), "", "Anfragen", ""));
+    body.push_str(&kpi(quote.trim_end_matches(" %"), "%", "Cache-Quote", ""));
+    body.push_str(&kpi(
+        &mv,
+        mu,
+        "Antwortzeit (Median)",
+        &format!(
+            "Cache {} · Upstream {}",
+            ms_text(quantile_us(&hc, 0.5)),
+            ms_text(quantile_us(&hu, 0.5))
+        ),
     ));
-    body.push_str("</div><h2>Antwortzeit</h2><p class=\"mute\">Je Stunde (bis 7 Tage) oder Tag, logarithmische Achse. Cache-Treffer brauchen Mikrosekunden, Upstream-Antworten Millisekunden.</p><div class=\"chartbox\">");
-    body.push_str(&crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf"));
-    body.push_str("</div><h2>Verteilung der Antwortzeit</h2><p class=\"mute\">Anteil der Antworten je Zeitbereich in ms. Weiß: Cache, grau: Upstream.</p><div class=\"chartbox\">");
-    body.push_str(&crate::charts::histogram(
-        &hc,
-        &hu,
-        "Verteilung der Antwortzeiten",
-    ));
+    body.push_str(&kpi(&num(d.blocked), "", "Geblockt", &rate));
     body.push_str("</div>");
+    // Nebenwerte in einer schmalen Zeile.
+    let minor = [
+        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
+        (num(d.upstream_errors), "Upstream-Fehler"),
+        (num(d.refresh_errors), "Hintergrund-Fehler"),
+        (num(d.stale_served), "veraltet geliefert"),
+        (num(d.prefetches), "vorab erneuert"),
+    ];
+    body.push_str("<p class=\"minor\">");
+    for (v, l) in &minor {
+        body.push_str(&format!(
+            "<span class=\"nw\"><b>{}</b> {}</span>",
+            esc(v),
+            l
+        ));
+    }
+    body.push_str("</p>");
 
-    // Upstream-Zustand
-    let st = app.upstream.status();
-    let active = st.iter().position(|(_, ok)| *ok);
-    let line = match active {
-        Some(0) => "Der erste Upstream antwortet.".to_string(),
-        Some(_) => "Der erste Upstream ist ausgefallen, das Ausweichziel übernimmt.".to_string(),
-        None => "Alle Upstreams sind zuletzt ausgefallen.".to_string(),
+    let span = match days {
+        1 => "letzte 24 Stunden",
+        7 => "7 Tage, stündlich",
+        _ => "30 Tage, täglich",
     };
     body.push_str(&format!(
-        "<h2>Upstream</h2><p class=\"mute\">{line}</p><table>"
+        "<h2>Anfragen <span class=\"mute\">· {span} · grau alle, weiß geblockt</span></h2>"
     ));
-    for (i, (u, ok)) in st.iter().enumerate() {
+    body.push_str(&dual(|w| {
+        crate::charts::requests(&pts, "Anfragen und Geblocktes im Zeitverlauf", w)
+    }));
+    body.push_str("<h2>Antwortzeit <span class=\"mute\">· Median und p95</span></h2>");
+    body.push_str(&dual(|w| {
+        crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf", w)
+    }));
+    body.push_str("<h2>Verteilung der Antwortzeit <span class=\"mute\">· weiß Cache, grau Upstream</span></h2>");
+    body.push_str(&dual(|w| {
+        crate::charts::histogram(&hc, &hu, "Verteilung der Antwortzeiten", w)
+    }));
+
+    // Upstream-Zustand
+    let st = app.upstream.status_full();
+    body.push_str("<h2>Upstream</h2><table>");
+    for (i, t) in st.iter().enumerate() {
+        let mut state = vec![match (t.ok, t.active) {
+            (true, true) => "aktiv",
+            (true, false) => "bereit",
+            _ => "ausgefallen",
+        }
+        .to_string()];
+        if let Some(m) = t.ms {
+            state.push(format!("{m} ms"));
+        }
         body.push_str(&format!(
-            "<tr><td><code>{}</code></td><td>{} · {}</td></tr>",
-            esc(u),
-            if i == 0 { "erster" } else { "Ausweich" },
-            match (*ok, active == Some(i)) {
-                (true, true) => "aktiv",
-                (true, false) => "bereit",
-                _ => "zuletzt ausgefallen",
-            }
+            "<tr><td>{}. <code>{}</code></td><td class=\"nw\">{}</td></tr>",
+            i + 1,
+            esc(t.url.split('/').nth(2).unwrap_or(&t.url)),
+            state.join(" · ")
         ));
     }
     body.push_str("</table>");
@@ -152,6 +207,10 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         d.total.saturating_sub(d.blocked),
     ));
     body.push_str(&rank("Geräte nach Anfragen", &top(&d.devices, 10), d.total));
+    body.push_str(&format!(
+        "<details class=\"meta hint\"><summary>Hinweise</summary><p>Zahlen nach Kalendertagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.</p></details>",
+        tz = crate::admin::esc(&crate::tz::name())
+    ));
     page("stats", "Statistik", &body, true, mode)
 }
 
@@ -235,8 +294,7 @@ fn server_panel(app: &App, now: u64, close: &str) -> String {
     );
 
     // Upstream
-    let pts = app.stats.series(now, 1);
-    let hu = crate::charts::up_hist(&pts);
+    let (_, hu) = app.stats.latency_hists(now, 1);
     let ms = |p: f64| {
         crate::stats::quantile_us(&hu, p)
             .map(|us| format!("≈ {} ms", num(us / 1000).replace('.', "")))

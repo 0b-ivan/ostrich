@@ -193,38 +193,47 @@ impl Stats {
         v[bucket_of(micros)] += 1;
     }
 
-    /// Zeitverlauf der letzten `days` Tage: bis 7 Tage stündlich, darüber täglich. Älteste zuerst, ohne
-    /// Stunden, die noch nicht begonnen haben.
+    /// Zeitverlauf: 1 Tag = die letzten 24 Stunden (rollierend), bis 7 Tage stündlich, darüber täglich.
+    /// Älteste zuerst. Leere Punkte am Anfang entfallen (die Achse beginnt bei der ersten Stunde mit Daten).
     pub fn series(&self, now: u64, days: u64) -> Vec<Point> {
         let g = self.days.lock().unwrap();
-        let cur = hour_of(now);
-        let mut out = vec![];
-        for back in (0..days).rev() {
-            let key = date_string(now.saturating_sub(back * 86400));
-            let day = g.get(&key);
-            let md = format!("{}.{}.", &key[8..10], &key[5..7]);
-            let hours: &[Hour] = day.map(|d| d.hours.as_slice()).unwrap_or(&[]);
-            if days <= 7 {
-                for h in 0..24usize {
-                    if back == 0 && h > cur {
-                        break;
-                    }
-                    let x = hours.get(h).cloned().unwrap_or_default();
-                    out.push(Point {
-                        label: format!("{md} {h:02}:00"),
-                        q: x.q as u64,
-                        blocked: x.blocked as u64,
-                        errors: x.errors as u64,
-                        cache: x.cache,
-                        up: x.up,
-                    });
-                }
-            } else {
+        let hour_point = |ts: u64| {
+            let key = date_string(ts);
+            let h = hour_of(ts);
+            let x = g
+                .get(&key)
+                .and_then(|d| d.hours.get(h))
+                .cloned()
+                .unwrap_or_default();
+            Point {
+                label: format!("{}.{}. {h:02}:00", &key[8..10], &key[5..7]),
+                q: x.q as u64,
+                blocked: x.blocked as u64,
+                errors: x.errors as u64,
+                cache: x.cache,
+                up: x.up,
+            }
+        };
+        let mut out: Vec<Point> = vec![];
+        if days <= 1 {
+            for i in (0..24u64).rev() {
+                out.push(hour_point(now.saturating_sub(i * 3600)));
+            }
+        } else if days <= 7 {
+            let cur = hour_of(now) as u64;
+            // Von (days-1) Tage vor heute 00:00 bis zur aktuellen Stunde.
+            let total = (days - 1) * 24 + cur + 1;
+            for i in (0..total).rev() {
+                out.push(hour_point(now.saturating_sub(i * 3600)));
+            }
+        } else {
+            for back in (0..days).rev() {
+                let key = date_string(now.saturating_sub(back * 86400));
                 let mut p = Point {
-                    label: md,
+                    label: format!("{}.{}.", &key[8..10], &key[5..7]),
                     ..Default::default()
                 };
-                for x in hours {
+                for x in g.get(&key).map(|d| d.hours.as_slice()).unwrap_or(&[]) {
                     p.q += x.q as u64;
                     p.blocked += x.blocked as u64;
                     p.errors += x.errors as u64;
@@ -234,7 +243,28 @@ impl Stats {
                 out.push(p);
             }
         }
+        let empty = |p: &Point| p.q == 0 && p.errors == 0 && p.cache.is_empty() && p.up.is_empty();
+        let first = out
+            .iter()
+            .position(|p| !empty(p))
+            .unwrap_or(out.len().saturating_sub(1));
+        out.drain(..first);
         out
+    }
+
+    /// Antwortzeit-Eimer (Cache, Upstream) der letzten `days` Kalendertage inklusive heute.
+    pub fn latency_hists(&self, now: u64, days: u64) -> (Vec<u32>, Vec<u32>) {
+        let g = self.days.lock().unwrap();
+        let (mut c, mut u) = (vec![], vec![]);
+        for i in 0..days {
+            if let Some(d) = g.get(&date_string(now.saturating_sub(i * 86400))) {
+                for h in &d.hours {
+                    hist_add(&mut c, &h.cache);
+                    hist_add(&mut u, &h.up);
+                }
+            }
+        }
+        (c, u)
     }
 
     /// Eine abgelaufene Antwort wurde ausgeliefert (Serve-Stale).
@@ -373,20 +403,25 @@ mod tests {
     }
 
     #[test]
-    fn verlauf_stuendlich_und_taeglich() {
+    fn verlauf_rollierend_stuendlich_und_taeglich() {
         let s = Stats::open(None);
-        s.record(T + 3600 * 5, None, "a.com", false, true);
-        s.record_time(T + 3600 * 5, true, 300);
-        s.record(T + 3600 * 5 + 1, None, "b.com", true, false);
+        let t = T + 3600 * 5;
+        s.record(t, None, "a.com", false, true);
+        s.record_time(t, true, 300);
+        s.record(t + 1, None, "b.com", true, false);
         let now = T + 3600 * 6;
+        // Heute: letzte 24 Stunden, leere Stunden am Anfang entfallen.
         let h = s.series(now, 1);
-        // Von 00:00 bis zur aktuellen Stunde (Ortszeit; die Zeitzone ist global).
-        assert_eq!(h.len(), hour_of(now) + 1);
-        let i = hour_of(T + 3600 * 5);
-        assert_eq!((h[i].q, h[i].blocked), (2, 1));
-        assert_eq!(h[i].cache.iter().sum::<u32>(), 1);
+        assert_eq!(h.len(), 2); // Stunde mit Daten und die danach
+        assert_eq!((h[0].q, h[0].blocked), (2, 1));
+        assert_eq!(h[0].cache.iter().sum::<u32>(), 1);
+        // 7 Tage: ebenfalls erst ab der ersten Stunde mit Daten.
+        assert_eq!(s.series(now, 7).len(), 2);
+        // 30 Tage: täglich, bis zum ersten Tag mit Daten.
         let d = s.series(now, 30);
-        assert_eq!(d.len(), 30);
-        assert_eq!(d[29].q, 2);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].q, 2);
+        let (c, u) = s.latency_hists(now, 1);
+        assert_eq!((c.iter().sum::<u32>(), u.iter().sum::<u32>()), (1, 0));
     }
 }
