@@ -1,3 +1,4 @@
+import gzip
 import os
 import secrets
 import socket
@@ -32,6 +33,9 @@ def ostrich(folder):
         admin = f"{host}:{admin_addr[1]}"
         doh = f"{host}:{b.getsockname()[1]}"
     (folder / "state.toml").write_text("legacy_off = true\ncategories = []\n")
+    geo = folder / "geo"
+    geo.mkdir()
+    (geo / "dbip-city-lite.csv.gz").write_bytes(gzip.compress(f"{host},{host},DE\n".encode()))
     (folder / "ostrich.toml").write_text(f"""
 data_dir = "."
 admin_listen = "{admin}"
@@ -39,7 +43,9 @@ listen = "{doh}"
 upstream = "https://localhost:0/dns-query"
 list_update_hours = 0
 preheat_top = 0
-map_enabled = false
+map_db_url = "https://localhost:0/dbip.csv.gz"
+server_lat = 51.0
+server_lon = 10.0
 """)
     password = secrets.token_urlsafe()
     with subprocess.Popen(
@@ -198,6 +204,33 @@ def reset_stats(page):
     expect(page.locator(".loglist li:not(.head)")).to_have_count(3)
 
 
+def check_map(page, admin):
+    def set_map(value):
+        # Ohne Upstream-Felder löst das Speichern keine externe Testanfrage aus.
+        response = page.request.post(
+            admin + "/settings/save",
+            headers={"Origin": admin},
+            form={"value": "nxdomain", "mode": "alles", "days": "7", "map": value},
+            max_redirects=0,
+        )
+        assert response.status == 303 and response.headers["location"] == "/settings?m=gespeichert"
+        page.goto(admin + "/settings")
+        expect(page.locator(f'input[name="map"][value="{value}"]')).to_be_checked()
+
+    link = page.get_by_role("link", name="Karte", exact=True)
+    expect(link).to_have_count(0)
+    set_map("an")
+    link.click()
+    expect(page.locator("h1")).to_have_text("Karte")
+    expect(page.locator("#mapc svg").first).to_be_visible()
+    expect(page.locator(".notice")).to_have_text("Noch keine Anfragen mit Standort.")
+    screenshot(page, "karte")
+    set_map("aus")
+    expect(link).to_have_count(0)
+    for path in ("/map", "/map/events"):
+        assert page.request.get(admin + path, max_redirects=0).status == 404
+
+
 def check(page, folder, admin, doh, password):
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(admin + "/") else r.abort())
     # Den Formularversand prüfen, ohne den externen Listenabruf auszulösen.
@@ -239,6 +272,7 @@ def check(page, folder, admin, doh, password):
     expect(page.get_by_label("Alles")).to_be_checked()
     screenshot(page, "einstellungen")
     reset_stats(page)
+    check_map(page, admin)
     page.get_by_role("button", name="Abmelden").click()
     expect(page.locator("h1")).to_have_text("Anmelden")
 

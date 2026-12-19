@@ -37,6 +37,6 @@ Stand 20. Dezember 2026. Befunde und Fundstellen stehen im [Review](review-2026-
 | Aufgabe | Nutzen und Prüfkriterium | Aufwand | Risiko |
 |---|---|---|---|
 | Cache und Statistik unter Last messen | p50, p95 und Speicher bei voller Belegung, Verdrängung, Export und parallelem Zugriff auf amd64 und arm64 messen. Erst danach Sperrdauer oder Datenhaltung ändern. | M | niedrig |
-| Oberfläche mit lokalen Testquellen prüfen | Kategorie wirklich abrufen, gültige Einstellungen speichern und die Karte mit kleinen lokalen Standortdaten betreiben. Tastaturwege, Zeittexte und Tabellen für Diagramme prüfen. | M | niedrig |
+| Oberfläche mit lokalen Testquellen prüfen | Kategorie wirklich abrufen, Einstellungen mit lokalem Upstream speichern und Anfragen mit Teststandorten auf der Karte prüfen. Tastaturwege, Zeittexte und Tabellen für Diagramme prüfen. | M | niedrig |
 | Container ohne Root im Betrieb prüfen | Hohe interne Ports und getrennte Netze mit den vorhandenen Proxys erproben. DoT, Client-Zuordnung und Schreibrechte des Datenverzeichnisses prüfen. | M | hoch |
 | Ausfall und Erholung länger beobachten | Externe Auflösung getrennt von Prozesszustand und Rückstellzeit überwachen. Neustart, abgelaufenen Cache, Wiederanlauf und zweiten Knoten im Testnetz vergleichen. | L | mittel |

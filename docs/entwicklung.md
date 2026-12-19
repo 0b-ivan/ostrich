@@ -20,6 +20,8 @@ Die Integrationstests starten lokale Listener auf freien Ports. Zertifikate und 
 
 **Oberfläche** in Chromium, mit Python ab 3.11 in einer eigenen Umgebung. Die Bilder für 1280 und 390 Pixel liegen danach in `target/ui/`. Mit `CHROMIUM_PATH` kannst du ein vorhandenes Chromium auswählen.
 
+Der Test schaltet die Karte über `/settings/save` ein und wieder aus. Dabei bleiben die Upstream-Felder weg. Die Standortdaten stammen aus einer kleinen lokalen Testdatei.
+
 ```sh
 cargo build --locked
 python3 -m pip install playwright==1.62.0
