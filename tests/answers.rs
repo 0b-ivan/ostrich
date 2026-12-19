@@ -183,3 +183,20 @@ async fn allow_beats_rebinding_and_plain_a_passes() {
     let m = ask(&r, "hint.org.", RecordType::HTTPS).await;
     assert_eq!(m.answers().len(), 1);
 }
+
+#[tokio::test]
+async fn stats_count_cache_hits_and_times() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let r = resolver(BlockResponse::NxDomain, calls.clone()).await;
+    for _ in 0..4 {
+        ask(&r, "fine.org.", RecordType::A).await;
+    }
+    ask(&r, "ads.tracker.example.", RecordType::A).await;
+    let now = ostrich::querylog::now_secs();
+    let d = r.stats.summary(now, 1);
+    assert_eq!((d.total, d.blocked, d.cache_hits), (5, 1, 3));
+    let pts = r.stats.series(now, 1);
+    let cache: u32 = pts.iter().flat_map(|p| p.cache.iter()).sum();
+    let up: u32 = pts.iter().flat_map(|p| p.up.iter()).sum();
+    assert_eq!((cache, up), (3, 1));
+}

@@ -30,6 +30,8 @@ pub struct Config {
     pub trusted_proxies: Vec<String>,
     /// DoH-Upstream.
     pub upstream: String,
+    /// Ausweich-Upstreams (DoH-URLs), der Reihe nach, wenn `upstream` ausfällt. Leer = keine.
+    pub upstream_fallback: Vec<String>,
     /// Verzeichnis für heruntergeladene Listen.
     pub data_dir: PathBuf,
     /// Blocklisten: URL (http/https) oder lokaler Pfad.
@@ -43,6 +45,10 @@ pub struct Config {
     /// Admin-UI lokal (Passwort-Login). Leer = aus.
     pub admin_listen: String,
     pub admin_user: String,
+    /// Bearer-Token für `/metrics` (Prometheus) auf dem Admin-Port. Leer = `/metrics` aus (404).
+    pub metrics_token: String,
+    /// Token für die REST-API (`/api/v1/`, Bearer). Mindestens 32 Zeichen, sonst ist die API aus.
+    pub api_token: String,
     /// Admin-UI hinter Cloudflare Access (JWT-Prüfung statt Login). Leer = aus.
     pub access_listen: String,
     /// z. B. `meinteam.cloudflareaccess.com`
@@ -99,6 +105,7 @@ impl Default for Config {
             dot_listen: String::new(),
             dot_domain: String::new(),
             upstream: "https://dns.quad9.net/dns-query".into(),
+            upstream_fallback: vec![],
             data_dir: "/data".into(),
             lists: vec![],
             list_update_hours: 24,
@@ -106,6 +113,8 @@ impl Default for Config {
             deny: vec![],
             admin_listen: "127.0.0.1:8080".into(),
             admin_user: "admin".into(),
+            metrics_token: String::new(),
+            api_token: String::new(),
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),

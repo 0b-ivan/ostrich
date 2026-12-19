@@ -37,6 +37,9 @@ pub struct State {
     pub log_mode: Option<LogMode>,
     pub log_retention_days: Option<u64>,
     pub map_enabled: Option<bool>,
+    /// Upstream aus der Oberfläche (übersteuert die Config). `upstream_fallback`: Some(leer) = bewusst keiner.
+    pub upstream: Option<String>,
+    pub upstream_fallback: Option<Vec<String>>,
     /// Pfad-Schlüssel der DoH-Adresse; der vorige gilt bis `old_slug_until` weiter.
     pub slug: Option<String>,
     pub old_slug: Option<String>,

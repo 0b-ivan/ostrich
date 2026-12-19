@@ -2,7 +2,7 @@
 use crate::admin::{esc, page, page_head, Mode, Resp};
 use crate::app::App;
 use crate::querylog::{now_secs, time_string};
-use crate::stats::top;
+use crate::stats::{quantile_us, top};
 use std::collections::HashMap;
 
 fn num(n: u64) -> String {
@@ -46,13 +46,27 @@ fn rank(title: &str, rows: &[(String, u64)], total: u64) -> String {
     s
 }
 
+fn ms_text(us: Option<u64>) -> String {
+    match us {
+        None => "–".into(),
+        Some(us) if us < 1000 => format!("≈ {:.1} ms", us as f64 / 1000.0).replace('.', ","),
+        Some(us) => format!("≈ {} ms", num(us / 1000)),
+    }
+}
+
 pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
-    let days: u64 = if q.get("tage").map(String::as_str) == Some("7") {
-        7
-    } else {
-        1
+    let days: u64 = match q.get("tage").map(String::as_str) {
+        Some("7") => 7,
+        Some("30") => 30,
+        _ => 1,
     };
-    let d = app.stats.summary(now_secs(), days);
+    let now = now_secs();
+    let d = app.stats.summary(now, days);
+    let pts = app.stats.series(now, days);
+    let (hc, hu) = (
+        crate::charts::cache_hist(&pts),
+        crate::charts::up_hist(&pts),
+    );
     let sel = |n: u64| {
         if n == days {
             " aria-current=\"page\""
@@ -61,27 +75,72 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         }
     };
     let mut body = format!(
-        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a></span></div><p class=\"mute\">Zahlen nach Tagen in der Zeitzone {tz}, alle 5 Minuten gesichert.</p>",
+        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div><p class=\"mute\">Zahlen nach Tagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Antwortzeiten sind Schätzwerte aus Zeit-Eimern, nicht aus einzelnen Anfragen.</p>",
         sel(1),
         sel(7),
+        sel(30),
         tz = crate::admin::esc(&crate::tz::name())
     );
+    // Cache-Quote: Anteil der Anfragen ohne Block, die aus dem Cache kamen (nie über 100 %).
+    let answered = d.total.saturating_sub(d.blocked);
     body.push_str("<div class=\"counters\">");
     for (n, l) in [
         (num(d.total), "Anfragen"),
         (num(d.blocked), "Geblockt"),
         (pct(d.blocked, d.total), "Block-Rate"),
-        (
-            pct(d.cache_hits, d.total.saturating_sub(d.blocked)),
-            "Aus dem Cache",
-        ),
+        (pct(d.cache_hits.min(answered), answered), "Cache-Quote"),
+        (ms_text(quantile_us(&hc, 0.5)), "Median Cache"),
+        (ms_text(quantile_us(&hu, 0.5)), "Median Upstream"),
+        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
+        (num(d.upstream_errors), "Upstream-Fehler (Anfragen)"),
+        (num(d.refresh_errors), "Fehler im Hintergrund"),
         (num(d.stale_served), "Veraltet geliefert"),
         (num(d.prefetches), "Vorab erneuert"),
-        (num(d.upstream_errors), "Upstream-Fehler"),
     ] {
         body.push_str(&format!("<div class=\"counter\"><div class=\"big\">{n}</div><div class=\"meta\">{l}</div></div>"));
     }
     body.push_str("</div>");
+
+    body.push_str("<h2>Anfragen</h2><p class=\"mute\">Grau: alle Anfragen, weiß: davon geblockt.</p><div class=\"chartbox\">");
+    body.push_str(&crate::charts::requests(
+        &pts,
+        "Anfragen und Geblocktes im Zeitverlauf",
+    ));
+    body.push_str("</div><h2>Antwortzeit</h2><p class=\"mute\">Je Stunde (bis 7 Tage) oder Tag, logarithmische Achse. Cache-Treffer brauchen Mikrosekunden, Upstream-Antworten Millisekunden.</p><div class=\"chartbox\">");
+    body.push_str(&crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf"));
+    body.push_str("</div><h2>Verteilung der Antwortzeit</h2><p class=\"mute\">Anteil der Antworten je Zeitbereich in ms. Weiß: Cache, grau: Upstream.</p><div class=\"chartbox\">");
+    body.push_str(&crate::charts::histogram(
+        &hc,
+        &hu,
+        "Verteilung der Antwortzeiten",
+    ));
+    body.push_str("</div>");
+
+    // Upstream-Zustand
+    let st = app.upstream.status();
+    let active = st.iter().position(|(_, ok)| *ok);
+    let line = match active {
+        Some(0) => "Der erste Upstream antwortet.".to_string(),
+        Some(_) => "Der erste Upstream ist ausgefallen, das Ausweichziel übernimmt.".to_string(),
+        None => "Alle Upstreams sind zuletzt ausgefallen.".to_string(),
+    };
+    body.push_str(&format!(
+        "<h2>Upstream</h2><p class=\"mute\">{line}</p><table>"
+    ));
+    for (i, (u, ok)) in st.iter().enumerate() {
+        body.push_str(&format!(
+            "<tr><td><code>{}</code></td><td>{} · {}</td></tr>",
+            esc(u),
+            if i == 0 { "erster" } else { "Ausweich" },
+            match (*ok, active == Some(i)) {
+                (true, true) => "aktiv",
+                (true, false) => "bereit",
+                _ => "zuletzt ausgefallen",
+            }
+        ));
+    }
+    body.push_str("</table>");
+
     body.push_str(&rank(
         "Meist geblockte Domains",
         &top(&d.top_blocked, 10),
@@ -617,6 +676,10 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
         Some("eingabe") => "Ungültige Eingabe.",
         Some("gespeichert") => "Gespeichert.",
+        Some("up_ok") => "Upstream gespeichert und aktiv.",
+        Some("up_url") => "Upstream nicht gespeichert: Die Adresse ist ungültig (nur https://, kein lokaler Host).",
+        Some("up_test") => "Upstream nicht gespeichert: Die Testanfrage an den ersten Upstream ist fehlgeschlagen.",
+        Some("up_test_fb") => "Upstream nicht gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
         Some("rotiert") => "Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage.",
         _ => "",
     };
@@ -645,10 +708,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     }
     f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
     b.push_str(&f);
-    b.push_str(&format!(
-        "<h2>Upstream</h2><p class=\"mute\">{}</p>",
-        esc(&app.cfg.upstream)
-    ));
+    b.push_str(&upstream_form(app));
 
     if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
         b.push_str("<h2>iPhone einrichten</h2><p class=\"mute\">Auf dem iPhone in Safari öffnen, Profil laden, dann in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen. Der Gerätename erscheint im Log.</p><form method=\"get\" action=\"/setup/iphone\" class=\"fields\"><label>Gerätename<input name=\"name\" value=\"iphone\" maxlength=\"32\" pattern=\"[A-Za-z0-9_-]+\" required></label><button class=\"btn\">[ iPhone-Profil laden ]</button><button class=\"btn\" formmethod=\"post\" formaction=\"/setup/iphone/qr\">[ QR-Code zeigen ]</button></form>");
@@ -684,6 +744,88 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         c.cache_size, c.serve_stale_hours, c.list_update_hours
     ));
     page("settings", "Einstellungen", &b, true, mode)
+}
+
+/// Voreinstellungen für den Upstream (DoH).
+pub const UPSTREAM_PRESETS: &[(&str, &str)] = &[
+    ("quad9", "https://dns.quad9.net/dns-query"),
+    (
+        "cf-security",
+        "https://security.cloudflare-dns.com/dns-query",
+    ),
+    ("cloudflare", "https://cloudflare-dns.com/dns-query"),
+    ("nextdns", "https://dns.nextdns.io"),
+];
+
+pub fn preset_url(key: &str) -> Option<&'static str> {
+    UPSTREAM_PRESETS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, u)| *u)
+}
+
+fn upstream_form(app: &App) -> String {
+    let t = app.upstream.status();
+    let primary = t.first().map(|(u, _)| u.clone()).unwrap_or_default();
+    let fallback = t.get(1).map(|(u, _)| u.clone());
+    let names = [
+        ("quad9", "Quad9 (filtert Schadseiten)"),
+        ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
+        ("cloudflare", "Cloudflare (ohne Filter)"),
+        ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
+    ];
+    let select = |name: &str, current: Option<&str>, none: bool| {
+        let preset = current.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c));
+        let mut o = String::new();
+        if none {
+            o.push_str(&format!(
+                "<option value=\"\"{}>Keiner</option>",
+                if current.is_none() { " selected" } else { "" }
+            ));
+        }
+        for (k, l) in names {
+            let sel = preset.is_some_and(|(pk, _)| *pk == k);
+            o.push_str(&format!(
+                "<option value=\"{k}\"{}>{l}</option>",
+                if sel { " selected" } else { "" }
+            ));
+        }
+        let custom = current.is_some() && preset.is_none();
+        o.push_str(&format!(
+            "<option value=\"eigen\"{}>Eigene Adresse (unten eintragen)</option>",
+            if custom { " selected" } else { "" }
+        ));
+        let val = if custom { current.unwrap_or("") } else { "" };
+        (
+            format!("<select name=\"{name}\">{o}</select>"),
+            format!(
+                "<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query\" maxlength=\"200\">",
+                esc(val)
+            ),
+        )
+    };
+    let (ps, pi) = select("up", Some(&primary), false);
+    let (fs, fi) = select("fb", fallback.as_deref(), true);
+    let health = |ok: bool| {
+        if ok {
+            "erreichbar"
+        } else {
+            "zuletzt ausgefallen"
+        }
+    };
+    let status: String = t
+        .iter()
+        .map(|(u, ok)| {
+            format!(
+                "<tr><td><code>{}</code></td><td>{}</td></tr>",
+                esc(u),
+                health(*ok)
+            )
+        })
+        .collect();
+    format!(
+        "<h2>Upstream</h2><form method=\"post\" action=\"/settings/upstream\" class=\"fields\"><label>Erster Upstream{ps}</label><label>Eigene Adresse{pi}</label><label>Ausweichziel, wenn der erste ausfällt{fs}</label><label>Eigene Adresse{fi}</label><button class=\"btn\">[ Testen und speichern ]</button></form><p class=\"mute\">Nur DoH über https. Vor dem Speichern schickt Ostrich eine Testanfrage (example.com) an jede Adresse. Die Änderung gilt sofort, ohne Neustart. Eine eigene Adresse gilt nur, wenn oben „Eigene Adresse“ gewählt ist. Die Adresse eines Anbieters bekommt jede Domain zu sehen, die du aufrufst.</p><table>{status}</table>"
+    )
 }
 
 #[cfg(test)]

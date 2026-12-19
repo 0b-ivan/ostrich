@@ -265,11 +265,88 @@ pub async fn handle(
     Ok(route(req, app, mode).await)
 }
 
+/// Prometheus-Text. Nur mit gesetztem `metrics_token` und passendem `Authorization: Bearer`,
+/// weil der Admin-Port hinter einem öffentlichen Proxy hängen kann. Die Tageszähler fallen um
+/// Mitternacht (Zeitzone der Statistik) auf 0.
+fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
+    let want = app.cfg.metrics_token.as_bytes();
+    let got = req
+        .headers()
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    if want.is_empty()
+        || !(want.len() == got.len()
+            && want
+                .iter()
+                .zip(got.bytes())
+                .fold(0u8, |a, (x, y)| a | (x ^ y))
+                == 0)
+    {
+        return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n");
+    }
+    let d = app.stats.summary(now_secs(), 1);
+    let mut o = String::new();
+    for (name, help, v) in [
+        ("queries", "Anfragen heute", d.total),
+        ("blocked", "Geblockte Anfragen heute", d.blocked),
+        ("cache_hits", "Cache-Treffer heute", d.cache_hits),
+        (
+            "upstream_errors",
+            "Upstream-Fehler heute",
+            d.upstream_errors,
+        ),
+        (
+            "stale_served",
+            "Veraltet gelieferte Antworten heute",
+            d.stale_served,
+        ),
+        ("prefetches", "Vorab erneuerte Einträge heute", d.prefetches),
+    ] {
+        o.push_str(&format!(
+            "# HELP ostrich_{name}_today {help}\n# TYPE ostrich_{name}_today gauge\nostrich_{name}_today {v}\n"
+        ));
+    }
+    o.push_str("# HELP ostrich_list_entries Einträge je Blockliste (0 = Fehler)\n# TYPE ostrich_list_entries gauge\n");
+    for l in app.list_status.lock().unwrap().iter() {
+        let n = if l.error.is_some() { 0 } else { l.entries };
+        o.push_str(&format!(
+            "ostrich_list_entries{{list=\"{}\"}} {n}\n",
+            l.name.replace(['\\', '"'], "")
+        ));
+    }
+    resp(StatusCode::OK, "text/plain; version=0.0.4", o.into_bytes())
+}
+
 async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     if path == "/healthz" {
         return resp(StatusCode::OK, "text/plain", "ok\n");
+    }
+    if path.starts_with("/api/v1/") {
+        let bearer = req
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .unwrap_or("")
+            .to_string();
+        if !crate::api::token_ok(&app, &bearer) {
+            // Ohne gültiges Token (oder bei abgeschalteter API) sieht der Pfad nicht anders aus als jeder andere.
+            return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n");
+        }
+        let query = parse_form(req.uri().query().unwrap_or(""));
+        let body = match Limited::new(req.into_body(), 16 * 1024).collect().await {
+            Ok(b) => b.to_bytes(),
+            Err(_) => return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n"),
+        };
+        let (code, json) = crate::api::handle(&app, &method, &path, &query, &body).await;
+        return resp(code, "application/json", json.into_bytes());
+    }
+    if path == "/metrics" {
+        return metrics(&app, &req);
     }
     if let Some(f) = path.strip_prefix("/static/") {
         let (ct, b): (&str, &[u8]) = match f {
@@ -432,6 +509,50 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 }
             }
             redirect("/settings?m=gespeichert", None)
+        }
+        (Method::POST, "/settings/upstream") => {
+            // Wahl: Voreinstellung oder eigene Adresse; leer = kein Ausweichziel.
+            let pick = |sel: &str, custom: &str| -> Option<String> {
+                match sel {
+                    "" => None,
+                    "eigen" => Some(custom.trim().to_string()),
+                    k => crate::views::preset_url(k).map(String::from),
+                }
+            };
+            let Some(up) = pick(f("up"), f("up_url")) else {
+                return redirect("/settings?m=up_url", None);
+            };
+            let fb = pick(f("fb"), f("fb_url"));
+            let Ok(up) = crate::upstream::validate_url(&up) else {
+                return redirect("/settings?m=up_url", None);
+            };
+            let fb = match fb.map(|u| crate::upstream::validate_url(&u)) {
+                Some(Err(_)) => return redirect("/settings?m=up_url", None),
+                Some(Ok(u)) if u != up => Some(u),
+                _ => None,
+            };
+            if app.upstream.probe(&up).await.is_err() {
+                return redirect("/settings?m=up_test", None);
+            }
+            if let Some(u) = &fb {
+                if app.upstream.probe(u).await.is_err() {
+                    return redirect("/settings?m=up_test_fb", None);
+                }
+            }
+            let fbs: Vec<String> = fb.into_iter().collect();
+            let (u2, f2) = (up.clone(), fbs.clone());
+            if app
+                .store
+                .update(|s| {
+                    s.upstream = Some(u2);
+                    s.upstream_fallback = Some(f2);
+                })
+                .is_err()
+            {
+                return redirect("/settings?m=fehler", None);
+            }
+            app.upstream.set(up, fbs);
+            redirect("/settings?m=up_ok", None)
         }
         (Method::POST, "/settings/rotate") => {
             let now = now_secs();

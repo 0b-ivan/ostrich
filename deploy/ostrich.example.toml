@@ -18,6 +18,8 @@ tls_key  = "/data/privkey.pem"
 # Reverse-Proxys, deren X-Forwarded-For für die Client-Adresse gilt (Standard: Loopback und private Netze)
 # trusted_proxies = ["172.16.0.0/12"]
 upstream = "https://dns.quad9.net/dns-query"
+# Ausweich-Upstreams, falls der erste ausfällt (iOS hat keinen eigenen Ausweich-DNS).
+# upstream_fallback = ["https://security.cloudflare-dns.com/dns-query"]
 data_dir = "/data"
 lists = [
   "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
@@ -56,3 +58,6 @@ timezone = "Europe/Berlin"      # oder "CET-1CEST,M3.5.0,M10.5.0/3" (braucht kei
 # Query-Log
 log_mode = "alles"          # aus | geblockt | alles
 log_retention_days = 7
+
+# Prometheus: GET /metrics auf dem Admin-Port mit "Authorization: Bearer <token>". Leer = aus.
+# metrics_token = ""

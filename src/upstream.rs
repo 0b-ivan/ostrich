@@ -1,10 +1,14 @@
 //! DoH-Upstream (RFC 8484, POST) mit offener Verbindung (Keep-Alive).
+use arc_swap::ArcSwap;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 
@@ -20,39 +24,178 @@ pub fn https_client() -> HttpsClient {
     Client::builder(TokioExecutor::new()).build(https)
 }
 
+/// Wie lange ein ausgefallener Upstream übersprungen wird.
+const COOLDOWN: Duration = Duration::from_secs(30);
+
+struct Target {
+    url: String,
+    /// Sekunden seit `born`, bis zu denen dieser Upstream als ausgefallen gilt (0 = gesund).
+    bad_until: AtomicU64,
+}
+
+/// Upstream-Liste mit Ausfallsicherung: der erste gesunde gewinnt, ein Fehler stellt ihn
+/// `COOLDOWN` lang zurück, dann kommt der nächste an die Reihe. Sind alle zurückgestellt,
+/// werden trotzdem alle der Reihe nach versucht.
+#[derive(Clone)]
 pub struct Upstream {
     client: HttpsClient,
-    url: String,
+    /// Geteilt zwischen allen Klonen: `set` wirkt sofort überall, ohne Neustart.
+    targets: Arc<ArcSwap<Vec<Arc<Target>>>>,
+    born: Instant,
 }
 
 impl Upstream {
     pub fn new(client: HttpsClient, url: String) -> Self {
-        Self { client, url }
+        Self::with_fallbacks(client, url, vec![])
+    }
+
+    pub fn with_fallbacks(client: HttpsClient, url: String, fallbacks: Vec<String>) -> Self {
+        let u = Self {
+            client,
+            targets: Arc::new(ArcSwap::from_pointee(vec![])),
+            born: Instant::now(),
+        };
+        u.set(url, fallbacks);
+        u
+    }
+
+    /// Upstream und Ausweichziele austauschen (gilt für die nächste Anfrage).
+    pub fn set(&self, url: String, fallbacks: Vec<String>) {
+        let t = std::iter::once(url)
+            .chain(fallbacks)
+            .map(|url| {
+                Arc::new(Target {
+                    url,
+                    bad_until: AtomicU64::new(0),
+                })
+            })
+            .collect();
+        self.targets.store(Arc::new(t));
+    }
+
+    /// Testanfrage (example.com A) an diese Adresse; die Antwort muss eine gültige DNS-Antwort sein.
+    pub async fn probe(&self, url: &str) -> Result<(), String> {
+        let q = probe_query();
+        let r = self.query_one(url, q.clone(), 4).await?;
+        if r.len() < 12 || r[0..2] != q[0..2] || r[2] & 0x80 == 0 || r[3] & 0x0f != 0 {
+            return Err("Antwort ist keine gültige DNS-Antwort".into());
+        }
+        Ok(())
+    }
+
+    fn now(&self) -> u64 {
+        self.born.elapsed().as_secs() + 1
+    }
+
+    /// Reihenfolge der Versuche: gesunde zuerst (in Konfig-Reihenfolge), dann die zurückgestellten.
+    fn order(&self) -> Vec<usize> {
+        let now = self.now();
+        let t = self.targets.load();
+        let (ok, bad): (Vec<usize>, Vec<usize>) =
+            (0..t.len()).partition(|&i| t[i].bad_until.load(Ordering::Relaxed) <= now);
+        ok.into_iter().chain(bad).collect()
+    }
+
+    /// `(Adresse, gesund)` je Upstream, für Anzeige und Gesundheitsprüfung.
+    pub fn status(&self) -> Vec<(String, bool)> {
+        let now = self.now();
+        self.targets
+            .load()
+            .iter()
+            .map(|t| (t.url.clone(), t.bad_until.load(Ordering::Relaxed) <= now))
+            .collect()
     }
 
     pub async fn query(&self, wire: Vec<u8>) -> Result<Vec<u8>, String> {
+        let targets = self.targets.load_full();
+        let order = self.order();
+        // Mit Ausweichziel kurz warten, allein wie bisher 5 s.
+        let timeout = if targets.len() > 1 { 2 } else { 5 };
+        let mut last = String::from("kein Upstream");
+        for i in order {
+            let Some(t) = targets.get(i) else { continue };
+            match self.query_one(&t.url, wire.clone(), timeout).await {
+                Ok(r) => {
+                    t.bad_until.store(0, Ordering::Relaxed);
+                    return Ok(r);
+                }
+                Err(e) => {
+                    t.bad_until
+                        .store(self.now() + COOLDOWN.as_secs(), Ordering::Relaxed);
+                    last = e;
+                }
+            }
+        }
+        Err(last)
+    }
+
+    async fn query_one(&self, url: &str, wire: Vec<u8>, secs: u64) -> Result<Vec<u8>, String> {
         let req = Request::builder()
             .method(Method::POST)
-            .uri(&self.url)
+            .uri(url)
             .header("content-type", "application/dns-message")
             .header("accept", "application/dns-message")
             .body(Full::new(Bytes::from(wire)))
             .map_err(|e| e.to_string())?;
         let fut = self.client.request(req);
-        let resp = tokio::time::timeout(std::time::Duration::from_secs(5), fut)
+        let resp = tokio::time::timeout(Duration::from_secs(secs), fut)
             .await
             .map_err(|_| "upstream timeout".to_string())?
             .map_err(|e| format!("upstream: {e}"))?;
         if !resp.status().is_success() {
             return Err(format!("upstream status {}", resp.status()));
         }
-        let body = resp
-            .into_body()
-            .collect()
+        let body = tokio::time::timeout(Duration::from_secs(secs), resp.into_body().collect())
             .await
+            .map_err(|_| "upstream timeout".to_string())?
             .map_err(|e| e.to_string())?;
         Ok(body.to_bytes().to_vec())
     }
+}
+
+/// DNS-Anfrage „example.com A“ als Testanfrage.
+fn probe_query() -> Vec<u8> {
+    let mut q = vec![0xab, 0xcd, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0];
+    for l in ["example", "com"] {
+        q.push(l.len() as u8);
+        q.extend_from_slice(l.as_bytes());
+    }
+    q.extend_from_slice(&[0, 0, 1, 0, 1]);
+    q
+}
+
+/// Prüft eine Upstream-Adresse: nur `https://`, kein Benutzername, Host weder Loopback noch privat.
+pub fn validate_url(s: &str) -> Result<String, String> {
+    let s = s.trim();
+    let uri: hyper::Uri = s.parse().map_err(|_| "keine gültige URL".to_string())?;
+    if uri.scheme_str() != Some("https") {
+        return Err("nur https:// erlaubt".into());
+    }
+    let auth = uri.authority().ok_or("Host fehlt")?;
+    if auth.as_str().contains('@') {
+        return Err("Benutzername in der URL nicht erlaubt".into());
+    }
+    let host = auth.host().trim_matches(['[', ']']);
+    if host.is_empty() || s.len() > 200 {
+        return Err("Host fehlt oder URL zu lang".into());
+    }
+    if host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
+        return Err("lokaler Host nicht erlaubt".into());
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        let bad = match ip {
+            std::net::IpAddr::V4(v) => {
+                v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified()
+            }
+            std::net::IpAddr::V6(v) => {
+                v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00
+            }
+        };
+        if bad {
+            return Err("private oder lokale Adresse nicht erlaubt".into());
+        }
+    }
+    Ok(s.to_string())
 }
 
 /// Einfaches Laden einer URL (Listen-Download).
@@ -170,4 +313,47 @@ pub async fn fetch_to_file(
         }
     }
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ausfall_stellt_upstream_zurueck() {
+        let u = Upstream::with_fallbacks(
+            https_client(),
+            "http://127.0.0.1:1/a".into(),
+            vec!["http://127.0.0.1:1/b".into()],
+        );
+        assert!(u.status().iter().all(|(_, ok)| *ok));
+        assert!(u.query(vec![0; 12]).await.is_err());
+        assert!(u.status().iter().all(|(_, ok)| !*ok));
+        // Alle zurückgestellt: es wird trotzdem versucht (kein Dauer-Aus).
+        assert_eq!(u.order().len(), 2);
+    }
+
+    #[test]
+    fn url_pruefung() {
+        assert!(validate_url("https://dns.quad9.net/dns-query").is_ok());
+        assert!(validate_url("http://dns.quad9.net/dns-query").is_err());
+        assert!(validate_url("https://u:p@x.net/").is_err());
+        assert!(validate_url("https://127.0.0.1/dns-query").is_err());
+        assert!(validate_url("https://192.168.1.1/dns-query").is_err());
+        assert!(validate_url("https://localhost/dns-query").is_err());
+        assert!(validate_url("https://1.1.1.1/dns-query").is_ok());
+        assert!(validate_url("quatsch").is_err());
+    }
+
+    #[tokio::test]
+    async fn set_tauscht_sofort() {
+        let u = Upstream::new(https_client(), "https://a.example/q".into());
+        u.set(
+            "https://b.example/q".into(),
+            vec!["https://c.example/q".into()],
+        );
+        let s = u.status();
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].0, "https://b.example/q");
+    }
 }

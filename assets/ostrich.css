@@ -78,3 +78,4 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .btn.sm{padding:0 10px;min-height:32px}
 .panel{background:var(--panel);border:1px solid var(--line);padding:16px;margin:16px 0}
 .legend{margin-top:8px}
+.chartbox{margin:8px 0 24px;max-width:640px}.chart{display:block;width:100%;height:auto}.chart text{font-family:inherit}

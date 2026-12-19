@@ -16,6 +16,15 @@ use std::time::{Duration, Instant};
 
 #[tokio::main]
 async fn main() {
+    // `ostrich ctl …`: Kommandozeile für die REST-API (kein Server).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("ctl") {
+        if let Err(e) = ostrich::ctl::run(args[1..].to_vec()).await {
+            eprintln!("fehler: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(e) = run().await {
         eprintln!("fehler: {e}");
         std::process::exit(1);
@@ -152,7 +161,17 @@ async fn run() -> Result<(), String> {
         &store.snapshot(),
         Arc::new(DomainSet::new()),
     )));
+    // Upstream: Wert aus der Oberfläche (state.toml) vor Wert aus der Config.
+    let st = store.snapshot();
+    let upstream = upstream::Upstream::with_fallbacks(
+        client.clone(),
+        st.upstream.clone().unwrap_or_else(|| cfg.upstream.clone()),
+        st.upstream_fallback
+            .clone()
+            .unwrap_or_else(|| cfg.upstream_fallback.clone()),
+    );
     let app = Arc::new(App {
+        upstream: upstream.clone(),
         cfg: cfg.clone(),
         store,
         filter: filter.clone(),
@@ -206,7 +225,7 @@ async fn run() -> Result<(), String> {
         })
         .map_err(|e| format!("trusted_proxies: {e}"))?,
         filter,
-        upstream: upstream::Upstream::new(client.clone(), cfg.upstream.clone()),
+        upstream,
     });
 
     // Cache: beim Start von der Platte laden, alle 10 Minuten und beim Beenden sichern.

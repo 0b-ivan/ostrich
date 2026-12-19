@@ -27,6 +27,8 @@ pub struct App {
     pub stats: Arc<Stats>,
     pub geo: Arc<GeoHandle>,
     pub client: HttpsClient,
+    /// Derselbe Upstream wie im Resolver (Klon mit gemeinsamer Liste).
+    pub upstream: crate::upstream::Upstream,
     pub sessions: Sessions,
     pub list_status: Mutex<Vec<ListStatus>>,
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)
