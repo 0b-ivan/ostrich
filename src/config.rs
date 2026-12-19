@@ -45,6 +45,8 @@ pub struct Config {
     /// Admin-UI lokal (Passwort-Login). Leer = aus.
     pub admin_listen: String,
     pub admin_user: String,
+    /// Bearer-Token für `/metrics` (Prometheus) auf dem Admin-Port. Leer = `/metrics` aus (404).
+    pub metrics_token: String,
     /// Admin-UI hinter Cloudflare Access (JWT-Prüfung statt Login). Leer = aus.
     pub access_listen: String,
     /// z. B. `meinteam.cloudflareaccess.com`
@@ -109,6 +111,7 @@ impl Default for Config {
             deny: vec![],
             admin_listen: "127.0.0.1:8080".into(),
             admin_user: "admin".into(),
+            metrics_token: String::new(),
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),
