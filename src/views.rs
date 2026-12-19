@@ -46,12 +46,44 @@ fn rank(title: &str, rows: &[(String, u64)], total: u64) -> String {
     s
 }
 
-fn ms_text(us: Option<u64>) -> String {
+/// Zeit in Mikrosekunden als (Zahl, Einheit): „0,3“ ms, „<0,1“ ms, „70“ ms, „1,2“ s.
+fn ms_parts(us: Option<u64>) -> (String, &'static str) {
     match us {
-        None => "–".into(),
-        Some(us) if us < 1000 => format!("≈ {:.1} ms", us as f64 / 1000.0).replace('.', ","),
-        Some(us) => format!("≈ {} ms", num(us / 1000)),
+        None => ("–".into(), ""),
+        Some(us) if us < 100 => ("<0,1".into(), "ms"),
+        Some(us) if us < 10_000 => (format!("{:.1}", us as f64 / 1000.0).replace('.', ","), "ms"),
+        Some(us) if us < 1_000_000 => (num(us / 1000), "ms"),
+        Some(us) => (format!("{:.1}", us as f64 / 1e6).replace('.', ","), "s"),
     }
+}
+
+fn ms_text(us: Option<u64>) -> String {
+    let (n, u) = ms_parts(us);
+    if u.is_empty() {
+        n
+    } else {
+        format!("{n} {u}")
+    }
+}
+
+/// Große Kennzahl: Zahl, kleine Einheit dahinter (nie umbrochen), Beschriftung, optionaler Zusatz.
+fn kpi(value: &str, unit: &str, label: &str, sub: &str) -> String {
+    format!(
+        "<div class=\"kpi\"><div class=\"v\">{}<span class=\"u\">{}</span></div><div class=\"l\">{}</div><div class=\"s\">{}</div></div>",
+        esc(value),
+        if unit.is_empty() { String::new() } else { format!(" {}", esc(unit)) },
+        esc(label),
+        esc(sub)
+    )
+}
+
+/// Ein Diagramm in zwei Breiten; CSS blendet je nach Bildschirm eines aus.
+fn dual(f: impl Fn(f64) -> String) -> String {
+    format!(
+        "<div class=\"chartbox\"><div class=\"cw\">{}</div><div class=\"cn\">{}</div></div>",
+        f(crate::charts::WIDE),
+        f(crate::charts::NARROW)
+    )
 }
 
 pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
@@ -63,10 +95,7 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let now = now_secs();
     let d = app.stats.summary(now, days);
     let pts = app.stats.series(now, days);
-    let (hc, hu) = (
-        crate::charts::cache_hist(&pts),
-        crate::charts::up_hist(&pts),
-    );
+    let (hc, hu) = app.stats.latency_hists(now, days);
     let sel = |n: u64| {
         if n == days {
             " aria-current=\"page\""
@@ -75,68 +104,94 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         }
     };
     let mut body = format!(
-        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div><p class=\"mute\">Zahlen nach Tagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Antwortzeiten sind Schätzwerte aus Zeit-Eimern, nicht aus einzelnen Anfragen.</p>",
+        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div>",
         sel(1),
         sel(7),
-        sel(30),
-        tz = crate::admin::esc(&crate::tz::name())
+        sel(30)
     );
-    // Cache-Quote: Anteil der Anfragen ohne Block, die aus dem Cache kamen (nie über 100 %).
+    // Vier große Kennzahlen. Cache-Quote: Anteil der Anfragen ohne Block, die aus dem Cache kamen (nie über 100 %).
     let answered = d.total.saturating_sub(d.blocked);
-    body.push_str("<div class=\"counters\">");
-    for (n, l) in [
-        (num(d.total), "Anfragen"),
-        (num(d.blocked), "Geblockt"),
-        (pct(d.blocked, d.total), "Block-Rate"),
-        (pct(d.cache_hits.min(answered), answered), "Cache-Quote"),
-        (ms_text(quantile_us(&hc, 0.5)), "Median Cache"),
-        (ms_text(quantile_us(&hu, 0.5)), "Median Upstream"),
-        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
-        (num(d.upstream_errors), "Upstream-Fehler (Anfragen)"),
-        (num(d.refresh_errors), "Fehler im Hintergrund"),
-        (num(d.stale_served), "Veraltet geliefert"),
-        (num(d.prefetches), "Vorab erneuert"),
-    ] {
-        body.push_str(&format!("<div class=\"counter\"><div class=\"big\">{n}</div><div class=\"meta\">{l}</div></div>"));
+    let mut both = hc.clone();
+    for (i, v) in hu.iter().enumerate() {
+        if both.len() <= i {
+            both.resize(i + 1, 0);
+        }
+        both[i] += v;
     }
-    body.push_str("</div>");
-
-    body.push_str("<h2>Anfragen</h2><p class=\"mute\">Grau: alle Anfragen, weiß: davon geblockt.</p><div class=\"chartbox\">");
-    body.push_str(&crate::charts::requests(
-        &pts,
-        "Anfragen und Geblocktes im Zeitverlauf",
+    let (mv, mu) = ms_parts(quantile_us(&both, 0.5));
+    let rate = pct(d.blocked, d.total);
+    let quote = pct(d.cache_hits.min(answered), answered);
+    body.push_str("<div class=\"kpis\">");
+    body.push_str(&kpi(&num(d.total), "", "Anfragen", ""));
+    body.push_str(&kpi(quote.trim_end_matches(" %"), "%", "Cache-Quote", ""));
+    body.push_str(&kpi(
+        &mv,
+        mu,
+        "Antwortzeit (Median)",
+        &format!(
+            "Cache {} · Upstream {}",
+            ms_text(quantile_us(&hc, 0.5)),
+            ms_text(quantile_us(&hu, 0.5))
+        ),
     ));
-    body.push_str("</div><h2>Antwortzeit</h2><p class=\"mute\">Je Stunde (bis 7 Tage) oder Tag, logarithmische Achse. Cache-Treffer brauchen Mikrosekunden, Upstream-Antworten Millisekunden.</p><div class=\"chartbox\">");
-    body.push_str(&crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf"));
-    body.push_str("</div><h2>Verteilung der Antwortzeit</h2><p class=\"mute\">Anteil der Antworten je Zeitbereich in ms. Weiß: Cache, grau: Upstream.</p><div class=\"chartbox\">");
-    body.push_str(&crate::charts::histogram(
-        &hc,
-        &hu,
-        "Verteilung der Antwortzeiten",
-    ));
+    body.push_str(&kpi(&num(d.blocked), "", "Geblockt", &rate));
     body.push_str("</div>");
+    // Nebenwerte in einer schmalen Zeile.
+    let minor = [
+        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
+        (num(d.upstream_errors), "Upstream-Fehler"),
+        (num(d.refresh_errors), "Hintergrund-Fehler"),
+        (num(d.stale_served), "veraltet geliefert"),
+        (num(d.prefetches), "vorab erneuert"),
+    ];
+    body.push_str("<p class=\"minor\">");
+    for (v, l) in &minor {
+        body.push_str(&format!(
+            "<span class=\"nw\"><b>{}</b> {}</span>",
+            esc(v),
+            l
+        ));
+    }
+    body.push_str("</p>");
 
-    // Upstream-Zustand
-    let st = app.upstream.status();
-    let active = st.iter().position(|(_, ok)| *ok);
-    let line = match active {
-        Some(0) => "Der erste Upstream antwortet.".to_string(),
-        Some(_) => "Der erste Upstream ist ausgefallen, das Ausweichziel übernimmt.".to_string(),
-        None => "Alle Upstreams sind zuletzt ausgefallen.".to_string(),
+    let span = match days {
+        1 => "letzte 24 Stunden",
+        7 => "7 Tage, stündlich",
+        _ => "30 Tage, täglich",
     };
     body.push_str(&format!(
-        "<h2>Upstream</h2><p class=\"mute\">{line}</p><table>"
+        "<h2>Anfragen <span class=\"mute\">· {span} · grau alle, weiß geblockt</span></h2>"
     ));
-    for (i, (u, ok)) in st.iter().enumerate() {
+    body.push_str(&dual(|w| {
+        crate::charts::requests(&pts, "Anfragen und Geblocktes im Zeitverlauf", w)
+    }));
+    body.push_str("<h2>Antwortzeit <span class=\"mute\">· Median und p95</span></h2>");
+    body.push_str(&dual(|w| {
+        crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf", w)
+    }));
+    body.push_str("<h2>Verteilung der Antwortzeit <span class=\"mute\">· weiß Cache, grau Upstream</span></h2>");
+    body.push_str(&dual(|w| {
+        crate::charts::histogram(&hc, &hu, "Verteilung der Antwortzeiten", w)
+    }));
+
+    // Upstream-Zustand
+    let st = app.upstream.status_full();
+    body.push_str("<h2>Upstream</h2><table>");
+    for (i, t) in st.iter().enumerate() {
+        let mut state = vec![match (t.ok, t.active) {
+            (true, true) => "aktiv",
+            (true, false) => "bereit",
+            _ => "ausgefallen",
+        }
+        .to_string()];
+        if let Some(m) = t.ms {
+            state.push(format!("{m} ms"));
+        }
         body.push_str(&format!(
-            "<tr><td><code>{}</code></td><td>{} · {}</td></tr>",
-            esc(u),
-            if i == 0 { "erster" } else { "Ausweich" },
-            match (*ok, active == Some(i)) {
-                (true, true) => "aktiv",
-                (true, false) => "bereit",
-                _ => "zuletzt ausgefallen",
-            }
+            "<tr><td>{}. <code>{}</code></td><td class=\"nw\">{}</td></tr>",
+            i + 1,
+            esc(t.url.split('/').nth(2).unwrap_or(&t.url)),
+            state.join(" · ")
         ));
     }
     body.push_str("</table>");
@@ -152,7 +207,160 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         d.total.saturating_sub(d.blocked),
     ));
     body.push_str(&rank("Geräte nach Anfragen", &top(&d.devices, 10), d.total));
+    body.push_str(&format!(
+        "<details class=\"meta hint\"><summary>Hinweise</summary><p>Zahlen nach Kalendertagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.</p></details>",
+        tz = crate::admin::esc(&crate::tz::name())
+    ));
     page("stats", "Statistik", &body, true, mode)
+}
+
+fn bytes_text(b: u64) -> String {
+    match b {
+        0..=1023 => format!("{b} B"),
+        1024..=1_048_575 => format!("{} KiB", b / 1024),
+        1_048_576..=1_073_741_823 => format!("{:.1} MiB", b as f64 / 1_048_576.0).replace('.', ","),
+        _ => format!("{:.1} GiB", b as f64 / 1_073_741_824.0).replace('.', ","),
+    }
+}
+
+fn duration_text(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs} s"),
+        60..=3599 => format!("{} Min", secs / 60),
+        3600..=86399 => format!("{} Std {} Min", secs / 3600, secs % 3600 / 60),
+        _ => format!("{} Tage {} Std", secs / 86400, secs % 86400 / 3600),
+    }
+}
+
+/// Infofeld zum Server-Punkt auf der Karte: Cache, Ressourcen des Prozesses, Upstream, Listen.
+fn server_panel(app: &App, now: u64, close: &str) -> String {
+    let dash = || "–".to_string();
+    let d = app.stats.summary(now, 1);
+    let answered = d.total.saturating_sub(d.blocked);
+    let mut o = format!(
+        "<div class=\"panel\"><div class=\"row\"><h2>Ostrich-Server</h2><a class=\"btn sm\" href=\"{close}\">[ Schließen ]</a></div>"
+    );
+
+    // Cache
+    let c = &app.cache;
+    o.push_str("<h3>Cache</h3>");
+    o.push_str(&kv(&[
+        (
+            format!("{} / {}", num(c.len() as u64), num(c.capacity() as u64)),
+            "Einträge",
+        ),
+        (pct(d.cache_hits.min(answered), answered), "Treffer heute"),
+        (num(d.stale_served), "Veraltet geliefert"),
+        (num(d.prefetches), "Vorab erneuert"),
+        (
+            c.preheated()
+                .map(|(q, n)| format!("{} / {}", num(q as u64), num(n as u64)))
+                .unwrap_or_else(dash),
+            "Vorgewärmt (Anfr. / Dom.)",
+        ),
+    ]));
+
+    // Ressourcen
+    let (cpu_min, cpu_all) = crate::sysinfo::cpu_percent();
+    let pc = |v: Option<f64>| {
+        v.map(|v| format!("{v:.1} %").replace('.', ","))
+            .unwrap_or_else(dash)
+    };
+    o.push_str("<h3>Ressourcen (Ostrich-Prozess)</h3>");
+    o.push_str(&kv(&[
+        (
+            crate::sysinfo::rss_bytes()
+                .map(bytes_text)
+                .unwrap_or_else(dash),
+            "RAM",
+        ),
+        (pc(cpu_min), "CPU, letzte Minute"),
+        (pc(cpu_all), "CPU, seit Start"),
+        (
+            duration_text(crate::sysinfo::uptime().as_secs()),
+            "Laufzeit",
+        ),
+        (
+            crate::sysinfo::threads().map(num).unwrap_or_else(dash),
+            "Threads",
+        ),
+        (
+            bytes_text(crate::sysinfo::dir_size(&app.cfg.data_dir)),
+            "Daten auf der Platte",
+        ),
+    ]));
+    o.push_str(
+        "<p class=\"meta\">CPU in Prozent eines Kerns. RAM und Threads nur unter Linux.</p>",
+    );
+
+    // Upstream
+    let (_, hu) = app.stats.latency_hists(now, 1);
+    let ms = |p: f64| {
+        crate::stats::quantile_us(&hu, p)
+            .map(|us| format!("≈ {} ms", num(us / 1000).replace('.', "")))
+            .unwrap_or_else(dash)
+    };
+    o.push_str("<h3>Upstream</h3>");
+    o.push_str(&kv(&[
+        (ms(0.5), "Median heute"),
+        (ms(0.95), "p95 heute"),
+        (num(d.upstream_errors), "Fehler (Anfragen)"),
+        (num(d.refresh_errors), "Fehler im Hintergrund"),
+    ]));
+    let mut rows: Vec<(String, String)> = vec![];
+    for (i, t) in app.upstream.status_full().iter().enumerate() {
+        let mut state = vec![match (t.ok, t.active) {
+            (true, true) => "aktiv",
+            (true, false) => "bereit",
+            _ => "ausgefallen",
+        }
+        .to_string()];
+        if let Some(m) = t.ms {
+            state.push(format!("{m} ms"));
+        }
+        let host = t.url.split('/').nth(2).unwrap_or(&t.url);
+        rows.push((state.join(" · "), format!("{}. {host}", i + 1)));
+    }
+    o.push_str(&kv(&rows));
+
+    // Listen
+    let ls = app.list_status.lock().unwrap().clone();
+    let total: usize = ls.iter().map(|l| l.entries).sum();
+    o.push_str("<h3>Blocklisten</h3>");
+    o.push_str(&kv(&[
+        (num(total as u64), "Einträge gesamt"),
+        (num(ls.len() as u64), "Listen"),
+    ]));
+    if !ls.is_empty() {
+        o.push_str("<table>");
+        for l in &ls {
+            o.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td></tr>",
+                esc(&l.name),
+                match &l.error {
+                    Some(e) => format!("Fehler: {}", esc(e)),
+                    None => num(l.entries as u64),
+                }
+            ));
+        }
+        o.push_str("</table>");
+    }
+    o.push_str("<p><a class=\"btn\" href=\"/stats\">[ Zur Statistik ]</a></p></div>");
+    o
+}
+
+/// Zwei Spalten: Bezeichnung, Wert. Kompakter als Kacheln, am Handy lesbar.
+fn kv<S: AsRef<str>, T: AsRef<str>>(rows: &[(S, T)]) -> String {
+    let mut t = String::from("<table class=\"kv\">");
+    for (v, l) in rows {
+        t.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td></tr>",
+            esc(l.as_ref()),
+            esc(v.as_ref())
+        ));
+    }
+    t.push_str("</table>");
+    t
 }
 
 /// Kleine Zähler-Kacheln wie in der Statistik.
@@ -237,6 +445,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     };
     let sel_dev = q.get("dev").filter(|d| !d.is_empty()).map(String::as_str);
     let sel_tgt = q.get("ort").filter(|d| !d.is_empty()).map(String::as_str);
+    let sel_server = q.get("server").map(String::as_str) == Some("1");
 
     let mut body = String::from("<div class=\"row\"><h1>Karte</h1></div>");
     body.push_str("<p class=\"mute\">Von deinen Geräten über den Ostrich-Server zu den Servern, die sie erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.</p>");
@@ -295,6 +504,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let sel = match (sel_dev, sel_tgt) {
         (Some(d), _) => format!("&amp;dev={}", crate::worldmap::urlenc(d)),
         (_, Some(o)) => format!("&amp;ort={}", crate::worldmap::urlenc(o)),
+        _ if sel_server => "&amp;server=1".to_string(),
         _ => String::new(),
     };
     let lv = if live { "&amp;live=1" } else { "" };
@@ -396,7 +606,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         u8::from(live),
         render(&scene)
     ));
-    body.push_str(&format!("<p class=\"meta legend\">● Ostrich-Server (Standort {}) &nbsp;■ Gerät &nbsp;Live: Ring = Anfrage auf dem Weg zum Ziel, gefüllter Punkt = Antwort auf dem Rückweg (aus dem Cache: nur bis zum Server). Weiße durchgezogene Linie: aktiv in den letzten 5 Minuten. Gestrichelt: nicht aktiv, je länger her, desto blasser.<br>Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk-Standorte sind oft nur grob, bei reinem Landtreffer gestrichelter Kreis. Geräte im lokalen Netz haben keinen Standort.</p>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
+    body.push_str(&format!("<p class=\"meta legend\">● Server &nbsp;■ Gerät &nbsp;○ Anfrage &nbsp;• Antwort &nbsp;━ aktiv &nbsp;┅ inaktiv</p><details class=\"meta\"><summary>Mehr</summary><p>Server-Standort: {}. Ring = Anfrage auf dem Weg zum Ziel, Punkt = Antwort auf dem Rückweg (aus dem Cache nur bis zum Server). Linie durchgezogen: in den letzten 5 Minuten aktiv, gestrichelt und blasser: länger her. Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk ist oft nur grob (bei reinem Landtreffer gestrichelter Kreis), Geräte im lokalen Netz haben keinen Standort. Geblockte Anfragen haben keinen Zielstandort.</p></details>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
     if server.is_none() && app.geo.loaded() {
         body.push_str("<p class=\"notice\">Der Server-Standort ist unbekannt. Setze <code>public_host</code> oder <code>server_lat</code> und <code>server_lon</code> in der Konfiguration.</p>");
     }
@@ -481,6 +691,8 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             "<p><a class=\"btn\" href=\"/log?geraet={}\">[ Im Log zeigen ]</a></p></div>",
             crate::worldmap::urlenc(dev)
         ));
+    } else if sel_server {
+        body.push_str(&server_panel(app, now, &mk(view, false)));
     } else if let Some(key) = sel_tgt {
         let mine: Vec<_> = ev.iter().filter(|e| e.target.key() == key).collect();
         let label = mine
@@ -524,7 +736,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let located = ev.len() as u64;
     let blocked_today = app.stats.summary(now, 1).blocked;
     body.push_str(&format!(
-        "<p class=\"mute\">{} Anfragen mit Standort. Heute {} geblockt, ohne Standort. Seit dem Start gezählt.</p><h2>Länder</h2>",
+        "<p class=\"mute\">{} Anfragen · {} geblockt heute</p><h2>Länder</h2>",
         num(located),
         num(blocked_today)
     ));
@@ -676,10 +888,9 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
         Some("eingabe") => "Ungültige Eingabe.",
         Some("gespeichert") => "Gespeichert.",
-        Some("up_ok") => "Upstream gespeichert und aktiv.",
-        Some("up_url") => "Upstream nicht gespeichert: Die Adresse ist ungültig (nur https://, kein lokaler Host).",
-        Some("up_test") => "Upstream nicht gespeichert: Die Testanfrage an den ersten Upstream ist fehlgeschlagen.",
-        Some("up_test_fb") => "Upstream nicht gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
+        Some("up_url") => "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host).",
+        Some("up_test") => "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen.",
+        Some("up_test_fb") => "Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
         Some("rotiert") => "Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage.",
         _ => "",
     };
@@ -706,9 +917,9 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     } else {
         f.push_str("<h2>Karte</h2><p class=\"mute\">Dieser Build enthält das Karten-Modul nicht (kleiner Build für den Pi Zero).</p>");
     }
+    f.push_str(&upstream_fields(app));
     f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
     b.push_str(&f);
-    b.push_str(&upstream_form(app));
 
     if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
         b.push_str("<h2>iPhone einrichten</h2><p class=\"mute\">Auf dem iPhone in Safari öffnen, Profil laden, dann in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen. Der Gerätename erscheint im Log.</p><form method=\"get\" action=\"/setup/iphone\" class=\"fields\"><label>Gerätename<input name=\"name\" value=\"iphone\" maxlength=\"32\" pattern=\"[A-Za-z0-9_-]+\" required></label><button class=\"btn\">[ iPhone-Profil laden ]</button><button class=\"btn\" formmethod=\"post\" formaction=\"/setup/iphone/qr\">[ QR-Code zeigen ]</button></form>");
@@ -764,23 +975,23 @@ pub fn preset_url(key: &str) -> Option<&'static str> {
         .map(|(_, u)| *u)
 }
 
-fn upstream_form(app: &App) -> String {
-    let t = app.upstream.status();
-    let primary = t.first().map(|(u, _)| u.clone()).unwrap_or_default();
-    let fallback = t.get(1).map(|(u, _)| u.clone());
+/// Zwei Zeilen: Upstream und Ausweichziel, je mit Auswahl und Zustand. Das Feld „Eigene Adresse“ steht direkt
+/// unter der Auswahl und erscheint, wenn „Eigene Adresse“ gewählt ist (CSS, ohne Skript).
+fn upstream_fields(app: &App) -> String {
+    let st = app.upstream.status_full();
     let names = [
         ("quad9", "Quad9 (filtert Schadseiten)"),
         ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
         ("cloudflare", "Cloudflare (ohne Filter)"),
         ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
     ];
-    let select = |name: &str, current: Option<&str>, none: bool| {
-        let preset = current.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c));
+    let row = |title: &str, name: &str, cur: Option<&crate::upstream::TargetStatus>| {
+        let preset = cur.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c.url));
         let mut o = String::new();
-        if none {
+        if name == "fb" {
             o.push_str(&format!(
                 "<option value=\"\"{}>Keiner</option>",
-                if current.is_none() { " selected" } else { "" }
+                if cur.is_none() { " selected" } else { "" }
             ));
         }
         for (k, l) in names {
@@ -790,41 +1001,47 @@ fn upstream_form(app: &App) -> String {
                 if sel { " selected" } else { "" }
             ));
         }
-        let custom = current.is_some() && preset.is_none();
+        let custom = cur.is_some() && preset.is_none();
         o.push_str(&format!(
-            "<option value=\"eigen\"{}>Eigene Adresse (unten eintragen)</option>",
+            "<option value=\"eigen\"{}>Eigene Adresse …</option>",
             if custom { " selected" } else { "" }
         ));
-        let val = if custom { current.unwrap_or("") } else { "" };
-        (
-            format!("<select name=\"{name}\">{o}</select>"),
-            format!(
-                "<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query\" maxlength=\"200\">",
-                esc(val)
-            ),
+        let val = if custom {
+            cur.map(|c| c.url.as_str()).unwrap_or("")
+        } else {
+            ""
+        };
+        let state = match cur {
+            None => "<span class=\"mute\">kein Ausweichziel</span>".to_string(),
+            Some(c) => {
+                let mut t = vec![if c.ok {
+                    "erreichbar"
+                } else {
+                    "zuletzt ausgefallen"
+                }
+                .to_string()];
+                if let Some(ms) = c.ms {
+                    t.push(format!("{ms} ms"));
+                }
+                if c.active {
+                    t.push("aktiv".into());
+                }
+                format!(
+                    "<span class=\"{}\">{}</span>",
+                    if c.ok { "ok" } else { "down" },
+                    t.join(" · ")
+                )
+            }
+        };
+        format!(
+            "<div class=\"uprow\"><label>{title}<select name=\"{name}\">{o}</select></label><div class=\"upstate\">{state}</div><label class=\"upcustom\">Eigene Adresse<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query\" maxlength=\"200\"></label></div>",
+            esc(val)
         )
     };
-    let (ps, pi) = select("up", Some(&primary), false);
-    let (fs, fi) = select("fb", fallback.as_deref(), true);
-    let health = |ok: bool| {
-        if ok {
-            "erreichbar"
-        } else {
-            "zuletzt ausgefallen"
-        }
-    };
-    let status: String = t
-        .iter()
-        .map(|(u, ok)| {
-            format!(
-                "<tr><td><code>{}</code></td><td>{}</td></tr>",
-                esc(u),
-                health(*ok)
-            )
-        })
-        .collect();
     format!(
-        "<h2>Upstream</h2><form method=\"post\" action=\"/settings/upstream\" class=\"fields\"><label>Erster Upstream{ps}</label><label>Eigene Adresse{pi}</label><label>Ausweichziel, wenn der erste ausfällt{fs}</label><label>Eigene Adresse{fi}</label><button class=\"btn\">[ Testen und speichern ]</button></form><p class=\"mute\">Nur DoH über https. Vor dem Speichern schickt Ostrich eine Testanfrage (example.com) an jede Adresse. Die Änderung gilt sofort, ohne Neustart. Eine eigene Adresse gilt nur, wenn oben „Eigene Adresse“ gewählt ist. Die Adresse eines Anbieters bekommt jede Domain zu sehen, die du aufrufst.</p><table>{status}</table>"
+        "<h2>Upstream</h2>{}{}<p class=\"mute\">Nur DoH über https. Jede Adresse wird beim Speichern getestet. Der Anbieter sieht jede Domain, die du aufrufst.</p>",
+        row("Upstream", "up", st.first()),
+        row("Ausweichziel", "fb", st.get(1)),
     )
 }
 

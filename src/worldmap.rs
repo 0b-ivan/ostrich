@@ -418,7 +418,8 @@ pub fn render(sc: &Scene) -> String {
     if let Some((name, _, _, p)) = server {
         let _ = write!(
             nodes,
-            "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.2}\" class=\"sr\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r0:.2}\" class=\"sv\"><title>Ostrich-Server: {}</title></circle>",
+            "<a href=\"{}&amp;server=1\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.2}\" class=\"sr\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r0:.2}\" class=\"sv\"><title>Ostrich-Server: {}</title></circle></a>",
+            sc.link,
             p.0,
             p.1,
             9.0 / k,

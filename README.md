@@ -144,7 +144,7 @@ Im Container: `docker compose exec -e OSTRICH_TOKEN=... ostrich ostrich ctl rule
 
 ## Upstream
 
-Einstellungen → „Upstream“: Voreinstellung (Quad9, Cloudflare Security, Cloudflare, NextDNS) oder eigene `https://`-DoH-Adresse, dazu ein Ausweichziel. Vor dem Speichern geht eine Testanfrage an jede Adresse. Die Änderung gilt sofort. Fällt der erste Upstream aus, wird er 30 s übersprungen (Timeout mit Ausweichziel 2 s). Jeder Upstream sieht jede Domain, die du aufrufst.
+Einstellungen → „Upstream“ (zwei Zeilen, Upstream und Ausweichziel, je mit Zustand und letzter Antwortzeit): Voreinstellung (Quad9, Cloudflare Security, Cloudflare, NextDNS) oder eigene `https://`-DoH-Adresse, dazu ein Ausweichziel. Vor dem Speichern geht eine Testanfrage an jede Adresse. Die Änderung gilt sofort. Fällt der erste Upstream aus, wird er 30 s übersprungen (Timeout mit Ausweichziel 2 s). Jeder Upstream sieht jede Domain, die du aufrufst.
 
 ## Bauen
 

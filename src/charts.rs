@@ -3,17 +3,19 @@
 use crate::stats::{quantile_us, Point, BOUNDS_US, BUCKETS};
 use std::fmt::Write;
 
-const W: f64 = 400.0;
 const LEFT: f64 = 38.0;
 const RIGHT: f64 = 8.0;
+/// Breite des Diagramms in Einheiten: am Handy schmal, am Desktop breit, damit die Schrift gleich groß bleibt.
+pub const WIDE: f64 = 840.0;
+pub const NARROW: f64 = 360.0;
 const TOP: f64 = 8.0;
 const LINE: &str = "#6b6b6b";
 const TEXT: &str = "#c4c4c4";
 const MID: &str = "#a8a8a8";
 
-fn open(h: f64, title: &str) -> String {
+fn open(w: f64, h: f64, title: &str) -> String {
     format!(
-        "<svg class=\"chart\" viewBox=\"0 0 {W} {h}\" role=\"img\" aria-label=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">",
+        "<svg class=\"chart\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">",
         crate::admin::esc(title)
     )
 }
@@ -26,7 +28,7 @@ fn text(x: f64, y: f64, anchor: &str, s: &str) -> String {
 }
 
 /// Beschriftung der Zeitachse: erster, mittlerer und letzter Punkt. Liegt alles am selben Tag, nur die Uhrzeit.
-fn x_labels(pts: &[Point], y: f64) -> String {
+fn x_labels(pts: &[Point], y: f64, w: f64) -> String {
     if pts.is_empty() {
         return String::new();
     }
@@ -43,14 +45,14 @@ fn x_labels(pts: &[Point], y: f64) -> String {
     let mut s = text(LEFT, y, "start", &short(&pts[0].label));
     if n > 2 {
         s += &text(
-            LEFT + (W - LEFT - RIGHT) / 2.0,
+            LEFT + (w - LEFT - RIGHT) / 2.0,
             y,
             "middle",
             &short(&pts[n / 2].label),
         );
     }
     if n > 1 {
-        s += &text(W - RIGHT, y, "end", &short(&pts[n - 1].label));
+        s += &text(w - RIGHT, y, "end", &short(&pts[n - 1].label));
     }
     s
 }
@@ -71,22 +73,22 @@ fn nice_max(v: u64) -> u64 {
 }
 
 /// Anfragen (grau) und davon geblockt (weiß) je Stunde oder Tag.
-pub fn requests(pts: &[Point], title: &str) -> String {
+pub fn requests(pts: &[Point], title: &str, w: f64) -> String {
     let h = 150.0;
     let (bottom, plot_h) = (h - 18.0, h - 18.0 - TOP);
     let max = nice_max(pts.iter().map(|p| p.q).max().unwrap_or(1));
-    let mut s = open(h, title);
+    let mut s = open(w, h, title);
     for (frac, v) in [(0.0, 0), (0.5, max / 2), (1.0, max)] {
         let y = bottom - plot_h * frac;
         let _ = write!(
             s,
             "<line x1=\"{LEFT}\" x2=\"{:.1}\" y1=\"{y:.1}\" y2=\"{y:.1}\" stroke=\"{LINE}\" stroke-width=\"0.5\"/>",
-            W - RIGHT
+            w - RIGHT
         );
         s += &text(LEFT - 4.0, y + 4.0, "end", &v.to_string());
     }
     let n = pts.len().max(1) as f64;
-    let slot = (W - LEFT - RIGHT) / n;
+    let slot = (w - LEFT - RIGHT) / n;
     let bw = (slot * 0.8).max(1.0);
     for (i, p) in pts.iter().enumerate() {
         let x = LEFT + slot * i as f64 + (slot - bw) / 2.0;
@@ -102,7 +104,7 @@ pub fn requests(pts: &[Point], title: &str) -> String {
             );
         }
     }
-    s += &x_labels(pts, h - 4.0);
+    s += &x_labels(pts, h - 4.0, w);
     s += "</svg>";
     s
 }
@@ -125,113 +127,125 @@ pub fn up_hist(pts: &[Point]) -> Vec<u32> {
     hist_sum(pts, |p| &p.up)
 }
 
-/// Antwortzeit als Median (durchgezogen) und p95 (gestrichelt), Cache weiß, Upstream grau. Logarithmische
-/// Achse von 0,1 ms bis 2 s, weil zwischen Cache und Upstream Größenordnungen liegen.
-pub fn latency(pts: &[Point], title: &str) -> String {
-    let h = 190.0;
-    let (bottom, plot_h) = (h - 18.0 - 30.0, h - 18.0 - 30.0 - TOP);
-    let (lo, hi) = (-1.0f64, 3.4f64);
-    let y_of = |us: u64| {
-        let ms = (us as f64 / 1000.0).max(0.1);
-        let t = ((ms.log10() - lo) / (hi - lo)).clamp(0.0, 1.0);
+/// Antwortzeit als Median (durchgezogen) und p95 (gestrichelt), Cache weiß und Upstream grau, beide direkt
+/// beschriftet. Logarithmische Achse, deren Bereich sich an die Daten anpasst (mindestens zwei Zehnerpotenzen).
+/// Stunden ohne Antworten werden übersprungen, die Linie verbindet die Stunden mit Daten.
+pub fn latency(pts: &[Point], title: &str, w: f64) -> String {
+    let h = 200.0;
+    let (bottom, plot_h) = (h - 34.0, h - 34.0 - TOP);
+    let quant = |p: &Point, cache: bool, q: f64| {
+        quantile_us(if cache { &p.cache } else { &p.up }, q)
+            .map(|us| (us as f64 / 1000.0).max(0.05))
+    };
+    let all: Vec<f64> = pts
+        .iter()
+        .flat_map(|p| {
+            [(true, 0.5), (true, 0.95), (false, 0.5), (false, 0.95)]
+                .into_iter()
+                .filter_map(move |(c, q)| quant(p, c, q))
+        })
+        .collect();
+    let mn = all.iter().cloned().fold(f64::INFINITY, f64::min);
+    let mx = all.iter().cloned().fold(0.0f64, f64::max);
+    let (mut lo, mut hi) = if all.is_empty() {
+        (-1.0, 2.0)
+    } else {
+        (mn.log10().floor(), mx.log10().ceil())
+    };
+    lo = lo.max(-1.0);
+    if hi - lo < 2.0 {
+        hi = lo + 2.0;
+    }
+    let y_of = |ms: f64| {
+        let t = ((ms.max(0.05).log10() - lo) / (hi - lo)).clamp(0.0, 1.0);
         bottom - plot_h * t
     };
-    let mut s = open(h, title);
-    for (ms, label) in [
-        (0.1, "0,1"),
-        (1.0, "1"),
-        (10.0, "10"),
-        (100.0, "100"),
-        (1000.0, "1000"),
-    ] {
-        let y = y_of((ms * 1000.0) as u64);
+    let mut s = open(w, h, title);
+    let mut e = lo;
+    while e <= hi + 1e-9 {
+        let ms = 10f64.powf(e);
+        let y = y_of(ms);
         let _ = write!(
             s,
             "<line x1=\"{LEFT}\" x2=\"{:.1}\" y1=\"{y:.1}\" y2=\"{y:.1}\" stroke=\"{LINE}\" stroke-width=\"0.5\"/>",
-            W - RIGHT
+            w - RIGHT
         );
-        s += &text(LEFT - 4.0, y + 4.0, "end", label);
+        let label = if ms < 1.0 {
+            "0,1".to_string()
+        } else {
+            format!("{ms:.0}")
+        };
+        s += &text(LEFT - 4.0, y + 4.0, "end", &label);
+        e += 1.0;
     }
     s += &text(LEFT, TOP + 2.0, "start", "ms");
     let n = pts.len().max(1) as f64;
-    let slot = (W - LEFT - RIGHT) / n;
+    let slot = (w - LEFT - RIGHT) / n;
     let x_of = |i: usize| LEFT + slot * (i as f64 + 0.5);
-    type Series<'a> = (&'a dyn Fn(&Point) -> &Vec<u32>, f64, &'a str, &'a str);
-    let series: [Series; 4] = [
-        (&|p| &p.up, 0.95, MID, "4 3"),
-        (&|p| &p.up, 0.5, MID, ""),
-        (&|p| &p.cache, 0.95, "#ffffff", "4 3"),
-        (&|p| &p.cache, 0.5, "#ffffff", ""),
-    ];
-    for (pick, q, color, dash) in series {
-        let mut seg: Vec<(f64, f64)> = vec![];
-        let flush = |seg: &mut Vec<(f64, f64)>, s: &mut String| {
-            match seg.len() {
-                0 => {}
-                1 => {
-                    let _ = write!(
-                        s,
-                        "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"1.6\" fill=\"{color}\"/>",
-                        seg[0].0, seg[0].1
-                    );
-                }
-                _ => {
-                    let pts: Vec<String> =
-                        seg.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
-                    let d = if dash.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" stroke-dasharray=\"{dash}\"")
-                    };
-                    let _ = write!(
-                        s,
-                        "<polyline points=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.3\"{d}/>",
-                        pts.join(" ")
-                    );
-                }
+    for (cache, name, color) in [(false, "Upstream", MID), (true, "Cache", "#ffffff")] {
+        for (q, dash, sw) in [(0.95, "4 3", 1.0), (0.5, "", 1.8)] {
+            let line: Vec<(f64, f64)> = pts
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| quant(p, cache, q).map(|ms| (x_of(i), y_of(ms))))
+                .collect();
+            if line.len() >= 2 {
+                let coords: Vec<String> =
+                    line.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
+                let d = if dash.is_empty() {
+                    String::new()
+                } else {
+                    format!(" stroke-dasharray=\"{dash}\" stroke-opacity=\"0.7\"")
+                };
+                let _ = write!(
+                    s,
+                    "<polyline points=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{sw}\"{d}/>",
+                    coords.join(" ")
+                );
             }
-            seg.clear();
-        };
-        for (i, p) in pts.iter().enumerate() {
-            match quantile_us(pick(p), q) {
-                Some(us) => seg.push((x_of(i), y_of(us))),
-                None => flush(&mut seg, &mut s),
+            if q == 0.5 {
+                for (x, y) in &line {
+                    let _ = write!(
+                        s,
+                        "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"2.2\" fill=\"{color}\"/>"
+                    );
+                }
+                // Direkte Beschriftung am letzten Punkt.
+                if let Some((x, y)) = line.last() {
+                    let ty = if cache { y + 14.0 } else { y - 7.0 };
+                    s += &format!(
+                        "<text x=\"{:.1}\" y=\"{ty:.1}\" text-anchor=\"end\" fill=\"{color}\" font-size=\"12\" font-weight=\"600\" stroke=\"#141414\" stroke-width=\"3\" paint-order=\"stroke\">{name} Median</text>",
+                        x - 4.0
+                    );
+                }
             }
         }
-        flush(&mut seg, &mut s);
     }
-    s += &x_labels(pts, bottom + 14.0);
-    // Legende
-    let ly = h - 22.0;
-    for (i, (label, color)) in [("Cache", "#ffffff"), ("Upstream", MID)].iter().enumerate() {
-        let x = LEFT + i as f64 * 110.0;
-        let _ = write!(
-            s,
-            "<line x1=\"{x}\" x2=\"{}\" y1=\"{ly}\" y2=\"{ly}\" stroke=\"{color}\" stroke-width=\"2\"/>",
-            x + 16.0
-        );
-        s += &text(x + 22.0, ly + 4.0, "start", label);
-    }
-    let ly2 = h - 6.0;
+    s += &x_labels(pts, bottom + 14.0, w);
+    let ly = h - 6.0;
     let _ = write!(
         s,
-        "<line x1=\"{LEFT}\" x2=\"{}\" y1=\"{ly2}\" y2=\"{ly2}\" stroke=\"{TEXT}\" stroke-width=\"1.3\"/>",
-        LEFT + 16.0
+        "<line x1=\"{LEFT}\" x2=\"{}\" y1=\"{}\" y2=\"{}\" stroke=\"{TEXT}\" stroke-width=\"1.8\"/>",
+        LEFT + 16.0,
+        ly - 4.0,
+        ly - 4.0
     );
-    s += &text(LEFT + 22.0, ly2 + 4.0, "start", "Median");
+    s += &text(LEFT + 22.0, ly, "start", "Median");
     let _ = write!(
         s,
-        "<line x1=\"{}\" x2=\"{}\" y1=\"{ly2}\" y2=\"{ly2}\" stroke=\"{TEXT}\" stroke-width=\"1.3\" stroke-dasharray=\"4 3\"/>",
-        LEFT + 110.0,
-        LEFT + 126.0
+        "<line x1=\"{}\" x2=\"{}\" y1=\"{}\" y2=\"{}\" stroke=\"{TEXT}\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>",
+        LEFT + 90.0,
+        LEFT + 106.0,
+        ly - 4.0,
+        ly - 4.0
     );
-    s += &text(LEFT + 132.0, ly2 + 4.0, "start", "p95");
+    s += &text(LEFT + 112.0, ly, "start", "p95");
     s += "</svg>";
     s
 }
 
 /// Verteilung der Antwortzeiten im Zeitraum: je Eimer der Anteil an allen Cache- bzw. Upstream-Antworten.
-pub fn histogram(cache: &[u32], up: &[u32], title: &str) -> String {
+pub fn histogram(cache: &[u32], up: &[u32], title: &str, w: f64) -> String {
     let h = 150.0;
     let (bottom, plot_h) = (h - 20.0, h - 20.0 - TOP);
     let share = |v: &[u32]| {
@@ -248,13 +262,13 @@ pub fn histogram(cache: &[u32], up: &[u32], title: &str) -> String {
         .fold(0.0f64, f64::max)
         .max(0.1);
     let top = (max * 10.0).ceil() / 10.0;
-    let mut s = open(h, title);
+    let mut s = open(w, h, title);
     for frac in [0.0, 0.5, 1.0] {
         let y = bottom - plot_h * frac;
         let _ = write!(
             s,
             "<line x1=\"{LEFT}\" x2=\"{:.1}\" y1=\"{y:.1}\" y2=\"{y:.1}\" stroke=\"{LINE}\" stroke-width=\"0.5\"/>",
-            W - RIGHT
+            w - RIGHT
         );
         s += &text(
             LEFT - 4.0,
@@ -263,7 +277,7 @@ pub fn histogram(cache: &[u32], up: &[u32], title: &str) -> String {
             &format!("{:.0} %", top * frac * 100.0),
         );
     }
-    let slot = (W - LEFT - RIGHT) / BUCKETS as f64;
+    let slot = (w - LEFT - RIGHT) / BUCKETS as f64;
     let bw = slot * 0.4;
     for i in 0..BUCKETS {
         for (k, (v, c)) in [(sc[i], "#ffffff"), (su[i], LINE)].into_iter().enumerate() {
@@ -319,14 +333,14 @@ mod tests {
         a.up = vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0];
         let pts = vec![a, p("19.12. 06:00", 0, 0), p("19.12. 07:00", 4, 1)];
         for svg in [
-            requests(&pts, "A"),
-            latency(&pts, "B"),
-            histogram(&cache_hist(&pts), &up_hist(&pts), "C"),
+            requests(&pts, "A", WIDE),
+            latency(&pts, "B", NARROW),
+            histogram(&cache_hist(&pts), &up_hist(&pts), "C", WIDE),
         ] {
             assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"));
             assert!(!svg.contains("style="));
             assert!(!svg.contains("NaN") && !svg.contains("inf"));
         }
-        assert!(requests(&[], "leer").contains("</svg>"));
+        assert!(requests(&[], "leer", NARROW).contains("</svg>"));
     }
 }

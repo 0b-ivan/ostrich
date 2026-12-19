@@ -73,6 +73,8 @@ pub struct Cache {
     cap: usize,
     stale: Duration,
     map: Mutex<HashMap<Key, Entry>>,
+    /// Letztes Vorwärmen: (angestoßene Anfragen, Domains).
+    preheated: Mutex<Option<(usize, usize)>>,
 }
 
 impl Cache {
@@ -81,7 +83,21 @@ impl Cache {
             cap,
             stale: Duration::ZERO,
             map: Mutex::new(HashMap::new()),
+            preheated: Mutex::new(None),
         }
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.cap
+    }
+
+    pub fn note_preheat(&self, queries: usize, domains: usize) {
+        *self.preheated.lock().unwrap() = Some((queries, domains));
+    }
+
+    /// (angestoßene Anfragen, Domains) des Vorwärmens nach dem Start, falls es schon lief.
+    pub fn preheated(&self) -> Option<(usize, usize)> {
+        *self.preheated.lock().unwrap()
     }
 
     /// Wie lange abgelaufene Einträge noch ausgeliefert werden dürfen (0 = nie).
