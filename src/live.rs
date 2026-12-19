@@ -66,7 +66,7 @@ pub enum Access {
 /// SHA-256 eines Schlüssels als Hex. Nur der Hash wird gespeichert.
 pub fn hash_key(key: &str) -> String {
     let d = ring::digest::digest(&ring::digest::SHA256, key.as_bytes());
-    d.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+    crate::auth::hex(d.as_ref())
 }
 
 /// Neuer Gerätschlüssel: 16 Zeichen Base32 (a-z, 2-7) = 80 Bit.
