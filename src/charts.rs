@@ -249,10 +249,14 @@ pub fn histogram(cache: &[u32], up: &[u32], title: &str, w: f64) -> String {
     let h = 150.0;
     let (bottom, plot_h) = (h - 20.0, h - 20.0 - TOP);
     let share = |v: &[u32]| {
-        let t: u32 = v.iter().sum();
-        v.iter()
-            .map(|c| if t == 0 { 0.0 } else { *c as f64 / t as f64 })
-            .collect::<Vec<_>>()
+        let mut shares = [0.0; BUCKETS];
+        let total: u64 = v.iter().map(|&n| u64::from(n)).sum();
+        if total > 0 {
+            for (part, &n) in shares.iter_mut().zip(v) {
+                *part = f64::from(n) / total as f64;
+            }
+        }
+        shares
     };
     let (sc, su) = (share(cache), share(up));
     let max = sc
@@ -324,6 +328,17 @@ mod tests {
         assert_eq!(nice_max(7), 10);
         assert_eq!(nice_max(130), 200);
         assert_eq!(nice_max(1136), 2000);
+    }
+
+    #[test]
+    fn histogramm_mit_fehlenden_messwerten() {
+        let leer = [0; BUCKETS];
+        let mut voll = leer;
+        voll[0] = 1;
+        let svg = |cache: &[u32], up: &[u32]| histogram(cache, up, "Zeit", NARROW);
+        assert_eq!(svg(&[], &[]), svg(&leer, &leer));
+        assert_eq!(svg(&[1], &[]), svg(&voll, &leer));
+        assert_eq!(svg(&[], &voll), svg(&leer, &voll));
     }
 
     #[test]
