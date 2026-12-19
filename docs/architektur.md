@@ -53,7 +53,7 @@ Der Filter liegt vor dem Cache, nicht dahinter. Dadurch ändert eine neue Regel 
 
 ## Karte
 
-Optional (Cargo-Feature `map`, Config `map_enabled`). Zu jeder erlaubten, nicht gecachten oder gecachten Antwort schlägt Ostrich das Land und die Stadt der Ziel-IP in der Standort-Datenbank nach (DB-IP Lite City, monatlich geladen nach `data/geo/`, grob 130 MB Download, geschätzt 100 bis 200 MB RAM, nicht gemessen). Geblockte Anfragen haben keinen Standort. Die Karte selbst ist serverseitig erzeugtes SVG (Natural Earth, Public Domain). Die Live-Ansicht holt neue Anfragen per `/map/events` und zeigt keine Domains, nur Gerät und Zielort. Der Pi-Zero-Build enthält die Karte nicht.
+Optional (Config `map_enabled`). Zu jeder erlaubten, nicht gecachten oder gecachten Antwort schlägt Ostrich das Land und die Stadt der Ziel-IP in der Standort-Datenbank nach (DB-IP Lite City, monatlich geladen nach `data/geo/`, grob 130 MB Download, geschätzt 100 bis 200 MB RAM, nicht gemessen). Geblockte Anfragen haben keinen Standort. Die Karte selbst ist serverseitig erzeugtes SVG (Natural Earth, Public Domain). Die Live-Ansicht holt neue Anfragen per `/map/events` und zeigt keine Domains, nur Gerät und Zielort. Der Pi-Zero-Build enthält die Karte nicht.
 
 ## Dateien unter `data/`
 

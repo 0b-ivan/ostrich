@@ -653,10 +653,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                         s.upstream = Some(u.clone());
                         s.upstream_fallback = Some(fbs.clone());
                     }
-                    if crate::geo::AVAILABLE {
-                        if let Some(on) = map {
-                            s.map_enabled = Some(on);
-                        }
+                    if let Some(on) = map {
+                        s.map_enabled = Some(on);
                     }
                 })
                 .is_err()
@@ -674,7 +672,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             app.log.set_mode(m);
             app.live.set_retention_days(days);
             app.log.prune(now_secs(), days);
-            #[cfg(feature = "map")]
             if let Some(on) = map {
                 let was = app.geo.enabled();
                 app.geo.set_enabled(on);

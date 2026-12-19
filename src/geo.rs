@@ -1,18 +1,14 @@
 //! Standorte für die Karte: Stadt/Land zu einer IP aus DB-IP Lite City (CC BY 4.0, https://db-ip.com).
-//! Nur mit dem Feature `map`. Ohne Feature (z. B. Pi-Zero-Build) bleibt `GeoHandle` ein leerer Platzhalter.
 //! Ohne DNS-Filter-Daten wie Client-IPs zu speichern: pro Gerät merken wir nur die grobe Stadt, nie die IP.
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Ist das Karten-Modul in diesem Build enthalten?
-pub const AVAILABLE: bool = cfg!(feature = "map");
-
 /// Für die Navigation: Reiter „Karte“ nur zeigen, wenn die Karte an ist.
 static VISIBLE: AtomicBool = AtomicBool::new(false);
 pub fn map_visible() -> bool {
-    AVAILABLE && VISIBLE.load(Ordering::Relaxed)
+    VISIBLE.load(Ordering::Relaxed)
 }
 
 const EVENT_CAP: usize = 50_000;
@@ -76,7 +72,6 @@ pub struct ServerLoc {
 #[derive(Default)]
 pub struct GeoHandle {
     enabled: AtomicBool,
-    #[cfg(feature = "map")]
     db: arc_swap::ArcSwapOption<db::GeoDb>,
     events: Mutex<VecDeque<Ev>>,
     seq: AtomicU64,
@@ -93,15 +88,14 @@ impl GeoHandle {
     }
 
     pub fn enabled(&self) -> bool {
-        AVAILABLE && self.enabled.load(Ordering::Relaxed)
+        self.enabled.load(Ordering::Relaxed)
     }
 
     /// Aus: Datenbank und Ereignisse werden sofort freigegeben.
     pub fn set_enabled(&self, on: bool) {
-        self.enabled.store(on && AVAILABLE, Ordering::Relaxed);
-        VISIBLE.store(on && AVAILABLE, Ordering::Relaxed);
+        self.enabled.store(on, Ordering::Relaxed);
+        VISIBLE.store(on, Ordering::Relaxed);
         if !on {
-            #[cfg(feature = "map")]
             self.db.store(None);
             self.events.lock().unwrap().clear();
             self.clients.lock().unwrap().clear();
@@ -109,23 +103,14 @@ impl GeoHandle {
     }
 
     pub fn loaded(&self) -> bool {
-        #[cfg(feature = "map")]
-        return self.db.load().is_some();
-        #[cfg(not(feature = "map"))]
-        false
+        self.db.load().is_some()
     }
 
     pub fn lookup(&self, ip: IpAddr) -> Option<LocRef> {
         if !self.enabled() {
             return None;
         }
-        #[cfg(feature = "map")]
-        return self.db.load().as_ref()?.lookup(ip);
-        #[cfg(not(feature = "map"))]
-        {
-            let _ = ip;
-            None
-        }
+        self.db.load().as_ref()?.lookup(ip)
     }
 
     pub fn record(
@@ -226,7 +211,6 @@ impl GeoHandle {
             .collect()
     }
 
-    #[cfg(feature = "map")]
     pub fn install(&self, db: db::GeoDb) {
         if self.enabled.load(Ordering::Relaxed) {
             self.db.store(Some(Arc::new(db)));
@@ -255,7 +239,6 @@ pub fn is_public(ip: IpAddr) -> bool {
     }
 }
 
-#[cfg(feature = "map")]
 pub mod db {
     use super::{Cc, Loc, LocRef};
     use std::collections::HashMap;
@@ -442,7 +425,6 @@ pub mod db {
 }
 
 /// Datenbank herunterladen (höchstens alle 30 Tage), laden und einbauen. Läuft im Hintergrund.
-#[cfg(feature = "map")]
 pub async fn load_in_background(
     handle: std::sync::Arc<GeoHandle>,
     cfg: crate::config::Config,
@@ -556,14 +538,6 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
         }
         _ => eprintln!("karte: kein Standort für {host} gefunden"),
     }
-}
-
-#[cfg(not(feature = "map"))]
-pub async fn load_in_background(
-    _: std::sync::Arc<GeoHandle>,
-    _: crate::config::Config,
-    _: crate::upstream::HttpsClient,
-) {
 }
 
 #[cfg(test)]

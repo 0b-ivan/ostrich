@@ -27,7 +27,7 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `timezone` | `TZ` oder UTC | Zeitzone für Log und Statistik, z. B. `Europe/Berlin` |
 | `log_mode`, `log_retention_days`, `log_ring` | `alles`, 7, 2000 | Umfang (`aus`/`geblockt`/`alles`), Aufbewahrung, RAM-Puffer |
 | `public_host`, `public_port` | – / automatisch | Hostname und Port der angezeigten DoH-Adresse. Automatisch: der Port von `listen` nur bei `0.0.0.0`/`::`, sonst 443 (hinter einem Reverse-Proxy). Mit `public_port` festlegen. |
-| `map_enabled`, `map_db_url`, `public_host`, `server_lat/lon/name` | aus | Karte (nur im Build mit Feature `map`) |
+| `map_enabled`, `map_db_url`, `public_host`, `server_lat/lon/name` | aus | Karte |
 
 Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird beim ersten Start ein Passwort erzeugt und einmal ins Log geschrieben), `TZ`.
 
@@ -36,5 +36,5 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 
 - Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre nach mehreren Fehlversuchen, Secure-Cookie hinter HTTPS-Proxy.
 - Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
-- Seiten: Log (mit Detailansicht und Live-Schalter), Karte, Regeln, Listen, Geräte, Statistik, Einstellungen.
+- Seiten: Log (mit Detailansicht und Live-Schalter), Karte, Regeln, Listen, Sicherheit, Geräte, Statistik, Einstellungen.
 

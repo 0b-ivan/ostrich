@@ -5,11 +5,6 @@ edition = "2021"
 license = "AGPL-3.0-only"
 description = "Ostrich: selbst gehosteter DNS-Filter"
 
-[features]
-default = ["map"]
-# Weltkarte mit Standort-Datenbank. Der Pi-Zero-Build lässt sie weg (--no-default-features).
-map = []
-
 [lib]
 name = "ostrich"
 path = "src/lib.rs"

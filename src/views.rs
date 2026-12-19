@@ -926,14 +926,10 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         radios("mode", app.log.mode().as_str(), &[("alles", "Alles"), ("geblockt", "Nur Geblocktes"), ("aus", "Aus")]),
         radios("days", &app.live.retention_days().to_string(), &[("1", "1 Tag"), ("7", "7 Tage"), ("30", "30 Tage")])
     ));
-    if crate::geo::AVAILABLE {
-        f.push_str(&format!(
-            "<h2>Karte</h2><div class=\"fields\">{}</div><p class=\"mute\">An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.</p>",
-            radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", "An"), ("aus", "Aus")])
-        ));
-    } else {
-        f.push_str("<h2>Karte</h2><p class=\"mute\">Dieser Build enthält das Karten-Modul nicht (kleiner Build für den Pi Zero).</p>");
-    }
+    f.push_str(&format!(
+        "<h2>Karte</h2><div class=\"fields\">{}</div><p class=\"mute\">An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.</p>",
+        radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", "An"), ("aus", "Aus")])
+    ));
     f.push_str(&upstream_fields(app));
     f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
     b.push_str(&f);
