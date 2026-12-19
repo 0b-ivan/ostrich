@@ -2,8 +2,11 @@
 use crate::auth::Sessions;
 use crate::config::Config;
 use crate::filter::{DomainSet, Filter};
+use crate::geo::GeoHandle;
+use crate::live::Live;
 use crate::querylog::QueryLog;
 use crate::state::{normalize_pattern, RuleKind, State, Store};
+use crate::stats::Stats;
 use crate::upstream::HttpsClient;
 use arc_swap::ArcSwap;
 use std::sync::{Arc, Mutex};
@@ -20,6 +23,9 @@ pub struct App {
     pub store: Store,
     pub filter: Arc<ArcSwap<Filter>>,
     pub log: Arc<QueryLog>,
+    pub live: Arc<Live>,
+    pub stats: Arc<Stats>,
+    pub geo: Arc<GeoHandle>,
     pub client: HttpsClient,
     pub sessions: Sessions,
     pub list_status: Mutex<Vec<ListStatus>>,

@@ -47,6 +47,17 @@ pub struct Config {
     pub access_aud: String,
     /// Antwort-Cache: maximale Einträge (0 = aus).
     pub cache_size: usize,
+    /// Weltkarte (Land der Zielserver). Nur in Builds mit dem Feature `map`.
+    pub map_enabled: bool,
+    /// Eigene Quelle für die Standort-Datenbank (gzip-CSV). Leer = DB-IP Lite City, aktueller Monat.
+    pub map_db_url: String,
+    /// Eigener Standort für die Karte (Überschreibung). Leer = aus der IP von `public_host` ermitteln.
+    pub server_lat: Option<f32>,
+    pub server_lon: Option<f32>,
+    /// Name des Standorts auf der Karte. Leer = Stadt aus der Standort-Datenbank.
+    pub server_name: String,
+    /// Öffentlicher Hostname für die angezeigte DoH-Adresse, z. B. `dns.example.com`.
+    pub public_host: String,
     /// Query-Log: aus / geblockt / alles.
     pub log_mode: LogMode,
     /// Aufbewahrung der Tagesdateien in Tagen.
@@ -79,6 +90,12 @@ impl Default for Config {
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),
+            map_enabled: false,
+            map_db_url: String::new(),
+            server_lat: None,
+            server_lon: None,
+            server_name: String::new(),
+            public_host: String::new(),
             cache_size: 4096,
             log_mode: LogMode::Alles,
             log_retention_days: 7,

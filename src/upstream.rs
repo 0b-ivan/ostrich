@@ -110,3 +110,64 @@ pub async fn request(
         String::from_utf8_lossy(&body.to_bytes()).into_owned(),
     ))
 }
+
+/// Binärdatei laden (z. B. Standort-Datenbank), mit Größenlimit.
+pub async fn fetch_bytes(client: &HttpsClient, url: &str, max: usize) -> Result<Vec<u8>, String> {
+    let req = Request::builder()
+        .uri(url)
+        .header("user-agent", "ostrich/0.0.1")
+        .body(Full::new(Bytes::new()))
+        .map_err(|e| e.to_string())?;
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(300), client.request(req))
+        .await
+        .map_err(|_| "timeout".to_string())?
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("status {}", resp.status()));
+    }
+    let body = http_body_util::Limited::new(resp.into_body(), max)
+        .collect()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(body.to_bytes().to_vec())
+}
+
+/// Antwort stückweise in eine Datei schreiben (für große Downloads). Gibt die Größe zurück.
+pub async fn fetch_to_file(
+    client: &HttpsClient,
+    url: &str,
+    max: usize,
+    path: &std::path::Path,
+) -> Result<usize, String> {
+    use http_body_util::BodyExt;
+    use std::io::Write;
+    let req = Request::builder()
+        .uri(url)
+        .header("user-agent", "ostrich/0.0.1")
+        .body(Full::new(Bytes::new()))
+        .map_err(|e| e.to_string())?;
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(300), client.request(req))
+        .await
+        .map_err(|_| "timeout".to_string())?
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("status {}", resp.status()));
+    }
+    let mut body = resp.into_body();
+    let mut f = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut n = 0usize;
+    while let Some(frame) = tokio::time::timeout(std::time::Duration::from_secs(60), body.frame())
+        .await
+        .map_err(|_| "timeout".to_string())?
+    {
+        let frame = frame.map_err(|e| e.to_string())?;
+        if let Some(d) = frame.data_ref() {
+            n += d.len();
+            if n > max {
+                return Err("Antwort zu groß".into());
+            }
+            f.write_all(d).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(n)
+}

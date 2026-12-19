@@ -23,7 +23,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
       - run: cargo test --locked
+      - run: cargo test --locked --no-default-features
 
   armv6:
     name: ARMv6 (Pi Zero) Build und QEMU-Rauchtest
@@ -40,3 +42,21 @@ jobs:
         run: deploy/build.sh armv6
       - name: Rauchtest unter QEMU (arm1176)
         run: deploy/smoke.sh target/arm-unknown-linux-musleabihf/release/ostrich qemu-arm -cpu arm1176
+
+  docker:
+    name: Docker-Build und Start
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image bauen
+        run: docker build -t ostrich:ci .
+      - name: Container starten und Health prüfen
+        run: |
+          mkdir ci-data && chmod 777 ci-data
+          docker run -d --name ostrich --network host -v "$PWD/ci-data:/data" ostrich:ci
+          for i in $(seq 1 30); do
+            curl -fs http://127.0.0.1:8443/healthz && curl -fs http://127.0.0.1:8080/healthz && exit 0
+            sleep 1
+          done
+          docker logs ostrich
+          exit 1

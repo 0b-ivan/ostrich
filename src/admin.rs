@@ -20,11 +20,12 @@ pub enum Mode {
     Access,
 }
 
-type Resp = Response<Full<Bytes>>;
+pub(crate) type Resp = Response<Full<Bytes>>;
 
 const CSS: &[u8] = include_bytes!("../assets/ostrich.css");
 const F400: &[u8] = include_bytes!("../assets/plex-mono-400.woff2");
 const F600: &[u8] = include_bytes!("../assets/plex-mono-600.woff2");
+const MAPJS: &[u8] = include_bytes!("../assets/map.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -91,7 +92,7 @@ fn enc(s: &str) -> String {
     o
 }
 
-fn resp(status: StatusCode, ctype: &str, body: impl Into<Bytes>) -> Resp {
+pub(crate) fn resp(status: StatusCode, ctype: &str, body: impl Into<Bytes>) -> Resp {
     Response::builder()
         .status(status)
         .header("content-type", ctype)
@@ -128,16 +129,35 @@ fn safe_back(s: &str) -> &str {
     }
 }
 
-const NAV: [(&str, &str); 4] = [
-    ("log", "Log"),
-    ("rules", "Regeln"),
-    ("lists", "Listen"),
-    ("devices", "Geräte"),
-];
+fn nav_items() -> Vec<(&'static str, &'static str)> {
+    let mut v = vec![("log", "Log")];
+    if crate::geo::map_visible() {
+        v.push(("map", "Karte"));
+    }
+    v.extend([
+        ("rules", "Regeln"),
+        ("lists", "Listen"),
+        ("devices", "Geräte"),
+        ("stats", "Statistik"),
+        ("settings", "Einstellungen"),
+    ]);
+    v
+}
 
-fn page(current: &str, title: &str, body: &str, show_nav: bool, mode: Mode) -> Resp {
+pub(crate) fn page(current: &str, title: &str, body: &str, show_nav: bool, mode: Mode) -> Resp {
+    page_head(current, title, body, show_nav, mode, "")
+}
+
+pub(crate) fn page_head(
+    current: &str,
+    title: &str,
+    body: &str,
+    show_nav: bool,
+    mode: Mode,
+    head: &str,
+) -> Resp {
     let nav = if show_nav {
-        let items: String = NAV
+        let items: String = nav_items()
             .iter()
             .map(|(k, n)| {
                 format!(
@@ -160,7 +180,7 @@ fn page(current: &str, title: &str, body: &str, show_nav: bool, mode: Mode) -> R
         String::new()
     };
     let html = format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\"></a>{nav}</div></header><main>{body}</main></body></html>",
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\"></a>{nav}</div></header><main>{body}</main></body></html>",
         t = esc(title)
     );
     resp(StatusCode::OK, "text/html; charset=utf-8", html)
@@ -255,6 +275,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             "ostrich.css" => ("text/css", CSS),
             "plex-mono-400.woff2" => ("font/woff2", F400),
             "plex-mono-600.woff2" => ("font/woff2", F600),
+            "map.js" => ("application/javascript", MAPJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
@@ -314,7 +335,82 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
         (Method::GET, "/lists") => lists_page(&app, mode),
         (Method::GET, "/devices") => devices_page(&app, mode),
-        (Method::GET, "/settings") => settings_page(&app, query.get("m").map(String::as_str), mode),
+        (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
+        (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
+        (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query, mode),
+        (Method::POST, "/settings/save") => {
+            let (Some(blk), Some(m), Ok(days)) = (
+                crate::live::BlockResponse::parse(f("value")),
+                crate::querylog::LogMode::parse(f("mode")),
+                f("days").parse::<u64>(),
+            ) else {
+                return redirect("/settings?m=eingabe", None);
+            };
+            if !matches!(days, 1 | 7 | 30) {
+                return redirect("/settings?m=eingabe", None);
+            }
+            let map = match f("map") {
+                "an" => Some(true),
+                "aus" => Some(false),
+                _ => None,
+            };
+            if app
+                .store
+                .update(|s| {
+                    s.block_response = Some(blk);
+                    s.log_mode = Some(m);
+                    s.log_retention_days = Some(days);
+                    if crate::geo::AVAILABLE {
+                        if let Some(on) = map {
+                            s.map_enabled = Some(on);
+                        }
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/settings?m=fehler", None);
+            }
+            app.live.set_block(blk);
+            app.log.set_mode(m);
+            app.live.set_retention_days(days);
+            app.log.prune(now_secs(), days);
+            #[cfg(feature = "map")]
+            if let Some(on) = map {
+                let was = app.geo.enabled();
+                app.geo.set_enabled(on);
+                if on && !was {
+                    tokio::spawn(crate::geo::load_in_background(
+                        app.geo.clone(),
+                        app.cfg.clone(),
+                        app.client.clone(),
+                    ));
+                }
+            }
+            redirect("/settings?m=gespeichert", None)
+        }
+        (Method::POST, "/settings/rotate") => {
+            let now = now_secs();
+            let old = app.live.slugs().current.clone();
+            let new = crate::live::new_slug();
+            let until = now + crate::live::OLD_SLUG_GRACE_SECS;
+            let (n2, o2) = (new.clone(), old.clone());
+            if app
+                .store
+                .update(|s| {
+                    s.slug = Some(n2);
+                    s.old_slug = Some(o2);
+                    s.old_slug_until = until;
+                })
+                .is_err()
+            {
+                return redirect("/settings?m=fehler", None);
+            }
+            app.live.set_slugs(crate::live::Slugs {
+                current: new,
+                old: Some((old, until)),
+            });
+            redirect("/settings?m=rotiert", None)
+        }
         (Method::POST, "/settings/password") => {
             if mode != Mode::Local {
                 return resp(
@@ -488,7 +584,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         })
         .take(200)
         .collect();
-    let c = app.log.counters();
+    let c = app.stats.summary(now_secs(), 1);
     let pct = if c.total > 0 {
         c.blocked as f64 * 100.0 / c.total as f64
     } else {
@@ -506,7 +602,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         })
         .collect();
     let mut body = format!(
-        "<div class=\"row\"><h1>Log</h1><span class=\"meta\">Zeiten in UTC</span></div><p class=\"mute\">{} Anfragen seit Start, davon {} geblockt ({:.1} %)</p>\
+        "<div class=\"row\"><h1>Log</h1><span class=\"meta\">Zeiten in UTC</span></div><p class=\"mute\">{} Anfragen heute (UTC), davon {} geblockt ({:.1} %)</p>\
 <form method=\"get\" action=\"/log\" class=\"fields\"><label>Aktion<select name=\"aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select></label>\
 <label>Gerät<select name=\"geraet\"><option value=\"\">Alle Geräte</option>{dev_opts}</select></label>\
 <label>Suche<input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\"></label><button class=\"btn\">[ Filtern ]</button></form>",
@@ -642,32 +738,6 @@ fn devices_page(app: &App, mode: Mode) -> Resp {
         body.push_str("</table>");
     }
     page("devices", "Geräte", &body, true, mode)
-}
-
-fn settings_page(app: &App, m: Option<&str>, mode: Mode) -> Resp {
-    let msg = match m {
-        Some("ok") => "Passwort geändert. Andere Sitzungen wurden abgemeldet.",
-        Some("alt") => "Das alte Passwort stimmt nicht.",
-        Some("kurz") => "Das neue Passwort braucht mindestens 10 Zeichen.",
-        Some("gleich") => "Die beiden neuen Passwörter sind verschieden.",
-        Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
-        _ => "",
-    };
-    let mut body = String::from("<div class=\"row\"><h1>Einstellungen</h1></div>");
-    if !msg.is_empty() {
-        body.push_str(&format!("<p class=\"notice\">{msg}</p>"));
-    }
-    if mode == Mode::Local {
-        body.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
-    } else {
-        body.push_str("<p class=\"mute\">Die Anmeldung läuft über Cloudflare Access. Ein Passwort gibt es hier nicht.</p>");
-    }
-    let c = &app.cfg;
-    body.push_str(&format!(
-        "<h2>Betrieb</h2><table><tr><td>Upstream</td><td>{}</td></tr><tr><td>Log</td><td>{:?}, {} Tage</td></tr><tr><td>Cache</td><td>{} Einträge max.</td></tr><tr><td>Listen-Update</td><td>alle {} Std.</td></tr></table><p class=\"mute\">Diese Werte stehen in der Konfigurationsdatei und gelten nach einem Neustart.</p>",
-        esc(&c.upstream), c.log_mode, c.log_retention_days, c.cache_size, c.list_update_hours
-    ));
-    page("settings", "Einstellungen", &body, true, mode)
 }
 
 pub async fn serve(listener: TcpListener, app: Arc<App>, mode: Mode) {
