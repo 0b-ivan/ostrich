@@ -200,3 +200,29 @@ async fn stats_count_cache_hits_and_times() {
     let up: u32 = pts.iter().flat_map(|p| p.up.iter()).sum();
     assert_eq!((cache, up), (3, 1));
 }
+
+#[tokio::test]
+#[ignore = "Laufzeit im Release-Build messen"]
+async fn cache_treffer_messen() {
+    use std::time::Instant;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let res = resolver(BlockResponse::NxDomain, calls.clone()).await;
+    res.log.set_mode(LogMode::Aus);
+    let mut m = Message::new();
+    m.add_query(Query::query(n("cache.test."), RecordType::A));
+    let wire = m.to_bytes().unwrap();
+    let mut samples = Vec::with_capacity(10_000);
+    for _ in 0..100 {
+        res.handle(&wire, None).await.unwrap();
+    }
+    for _ in 0..10_000 {
+        let start = Instant::now();
+        let reply = res.handle(&wire, None).await.unwrap();
+        samples.push(start.elapsed());
+        std::hint::black_box(reply);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    samples.sort_unstable();
+    println!("Cache p50 {:?}, p95 {:?}", samples[4_999], samples[9_499]);
+}
