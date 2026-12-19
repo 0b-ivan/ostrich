@@ -86,9 +86,9 @@ impl Upstream {
 
     /// Testanfrage (example.com A) an diese Adresse; die Antwort muss eine gültige DNS-Antwort sein.
     pub async fn probe(&self, url: &str) -> Result<u32, String> {
-        let q = probe_query();
+        let q = Bytes::from(probe_query());
         let t0 = Instant::now();
-        let r = self.query_one(url, q.clone(), 4).await?;
+        let r = self.client.post(url, q.clone(), 4).await?;
         if r.len() < 12 || r[0..2] != q[0..2] || r[2] & 0x80 == 0 || r[3] & 0x0f != 0 {
             return Err("Antwort ist keine gültige DNS-Antwort".into());
         }
@@ -124,15 +124,6 @@ impl Upstream {
         self.born.elapsed().as_secs() + 1
     }
 
-    /// Reihenfolge der Versuche: gesunde zuerst (in Konfig-Reihenfolge), dann die zurückgestellten.
-    fn order(&self) -> Vec<usize> {
-        let now = self.now();
-        let t = self.targets.load();
-        let (ok, bad): (Vec<usize>, Vec<usize>) =
-            (0..t.len()).partition(|&i| t[i].bad_until.load(Ordering::Relaxed) <= now);
-        ok.into_iter().chain(bad).collect()
-    }
-
     /// `(Adresse, gesund)` je Upstream, für Anzeige und Gesundheitsprüfung.
     pub fn status(&self) -> Vec<(String, bool)> {
         let now = self.now();
@@ -144,15 +135,30 @@ impl Upstream {
     }
 
     pub async fn query(&self, wire: Vec<u8>) -> Result<Vec<u8>, String> {
+        self.query_with(&self.client, Bytes::from(wire)).await
+    }
+
+    async fn query_with(
+        &self,
+        transport: &impl DohTransport,
+        mut wire: Bytes,
+    ) -> Result<Vec<u8>, String> {
         let targets = self.targets.load_full();
-        let order = self.order();
-        // Mit Ausweichziel kurz warten, allein wie bisher 5 s.
+        let now = self.now();
+        // Zurückgestellte Ziele bleiben als letzte Möglichkeit in der Reihenfolge.
+        let (ok, bad): (Vec<_>, Vec<_>) = targets
+            .iter()
+            .partition(|t| t.bad_until.load(Ordering::Relaxed) <= now);
         let timeout = if targets.len() > 1 { 2 } else { 5 };
-        let mut last = String::from("kein Upstream");
-        for i in order {
-            let Some(t) = targets.get(i) else { continue };
+        let mut last = None;
+        for (i, t) in ok.into_iter().chain(bad).enumerate() {
+            let body = if i + 1 == targets.len() {
+                std::mem::take(&mut wire)
+            } else {
+                wire.clone()
+            };
             let t0 = Instant::now();
-            match self.query_one(&t.url, wire.clone(), timeout).await {
+            match transport.post(&t.url, body, timeout).await {
                 Ok(r) => {
                     t.bad_until.store(0, Ordering::Relaxed);
                     t.last_ms.store(
@@ -164,22 +170,28 @@ impl Upstream {
                 Err(e) => {
                     t.bad_until
                         .store(self.now() + COOLDOWN.as_secs(), Ordering::Relaxed);
-                    last = e;
+                    last = Some(e);
                 }
             }
         }
-        Err(last)
+        Err(last.unwrap_or_else(|| "kein Upstream".into()))
     }
+}
 
-    async fn query_one(&self, url: &str, wire: Vec<u8>, secs: u64) -> Result<Vec<u8>, String> {
+trait DohTransport {
+    async fn post(&self, url: &str, wire: Bytes, secs: u64) -> Result<Vec<u8>, String>;
+}
+
+impl DohTransport for HttpsClient {
+    async fn post(&self, url: &str, wire: Bytes, secs: u64) -> Result<Vec<u8>, String> {
         let req = Request::builder()
             .method(Method::POST)
             .uri(url)
             .header("content-type", "application/dns-message")
             .header("accept", "application/dns-message")
-            .body(Full::new(Bytes::from(wire)))
+            .body(Full::new(wire))
             .map_err(|e| e.to_string())?;
-        let fut = self.client.request(req);
+        let fut = self.request(req);
         let resp = tokio::time::timeout(Duration::from_secs(secs), fut)
             .await
             .map_err(|_| "upstream timeout".to_string())?
@@ -361,18 +373,51 @@ pub async fn fetch_to_file(
 mod tests {
     use super::*;
 
+    #[derive(Default)]
+    struct Fake {
+        erreichbar: Option<&'static str>,
+        versuche: std::cell::RefCell<Vec<(String, u64)>>,
+    }
+
+    impl DohTransport for Fake {
+        async fn post(&self, url: &str, wire: Bytes, secs: u64) -> Result<Vec<u8>, String> {
+            self.versuche.borrow_mut().push((url.into(), secs));
+            if Some(url) == self.erreichbar {
+                Ok(wire.to_vec())
+            } else {
+                Err(url.into())
+            }
+        }
+    }
+
     #[tokio::test]
     async fn ausfall_stellt_upstream_zurueck() {
-        let u = Upstream::with_fallbacks(
-            https_client(),
-            "http://127.0.0.1:1/a".into(),
-            vec!["http://127.0.0.1:1/b".into()],
-        );
-        assert!(u.status().iter().all(|(_, ok)| *ok));
-        assert!(u.query(vec![0; 12]).await.is_err());
+        let u = Upstream::with_fallbacks(https_client(), "a".into(), vec!["b".into()]);
+        let mut fake = Fake {
+            erreichbar: Some("b"),
+            ..Default::default()
+        };
+        let q = Bytes::from(probe_query());
+        assert_eq!(u.query_with(&fake, q.clone()).await.unwrap(), q);
+        assert_eq!(fake.versuche.take(), [("a".into(), 2), ("b".into(), 2)]);
+        assert!(u.status_full()[1].active);
+
+        u.query_with(&fake, q.clone()).await.unwrap();
+        assert_eq!(fake.versuche.take(), [("b".into(), 2)]);
+
+        fake.erreichbar = None;
+        assert_eq!(u.query_with(&fake, q.clone()).await.unwrap_err(), "a");
+        assert_eq!(fake.versuche.take(), [("b".into(), 2), ("a".into(), 2)]);
         assert!(u.status().iter().all(|(_, ok)| !*ok));
-        // Alle zurückgestellt: es wird trotzdem versucht (kein Dauer-Aus).
-        assert_eq!(u.order().len(), 2);
+
+        fake.erreichbar = Some("a");
+        u.query_with(&fake, q.clone()).await.unwrap();
+        assert_eq!(fake.versuche.take(), [("a".into(), 2)]);
+        assert!(u.status_full()[0].active);
+
+        u.set("a".into(), vec![]);
+        u.query_with(&fake, q).await.unwrap();
+        assert_eq!(fake.versuche.take(), [("a".into(), 5)]);
     }
 
     #[test]
