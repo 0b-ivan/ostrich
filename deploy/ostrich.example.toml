@@ -61,3 +61,6 @@ log_retention_days = 7
 
 # Prometheus: GET /metrics auf dem Admin-Port mit "Authorization: Bearer <token>". Leer = aus.
 # metrics_token = ""
+
+# REST-API und `ostrich ctl`: Bearer-Token, mindestens 32 Zeichen (z. B. openssl rand -hex 24). Leer = aus.
+# api_token = ""

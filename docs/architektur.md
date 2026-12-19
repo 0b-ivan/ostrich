@@ -1,0 +1,69 @@
+# Architektur
+
+Ostrich ist ein einzelner Prozess (Rust, tokio). Er enthält Resolver, Filter, Cache, Log, Statistik und Admin-Oberfläche. Es gibt keine Datenbank: Zustand liegt in TOML und JSON-Dateien unter `data/`.
+
+```
+Gerät ── DoH (HTTPS) ──┐
+Gerät ── DoT (853) ────┼─► Gerät/Schlüssel erkennen ─► Resolver ─► Filter ─► Cache ─► Upstream (DoH)
+LAN ─── DNS (53) ──────┘                                  │           │        │
+                                                          ▼           ▼        ▼
+                                                   Log + Statistik  Block-Antwort  Antwortprüfung
+```
+
+## Ablauf einer Anfrage
+
+Der Resolver (`src/resolver.rs`) kennt kein HTTP. Er bekommt Bytes und gibt Bytes zurück.
+
+1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`, `src/tls.rs`): DoH liest den Pfad `/dns-query/<schlüssel>/<gerät>`, DoT den Hostnamen (SNI) `<gerät>--<schlüssel>.<dot_domain>`. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404, kein Hinweis, ob es den Schlüssel gibt. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
+2. **Filter** (`src/filter.rs`): Reihenfolge Allow, dann Deny, dann Blocklisten. Der Treffer-Test läuft über den Namen und alle Elternnamen (`a.b.c`, `b.c`, `c`). Eine Allow-Regel gewinnt immer. Ein Block wird sofort beantwortet (NXDOMAIN, `0.0.0.0` oder REFUSED, einstellbar). Geblocktes gelangt nie in den Cache.
+3. **Cache** (`src/cache.rs`): Schlüssel ist Name, Typ, Klasse und DO-Bit. Treffer kommen ohne Upstream zurück.
+4. **Upstream** (`src/upstream.rs`): DoH per POST über eine offene Verbindung. Mehrere Upstreams in fester Reihenfolge, ein ausgefallener wird 30 Sekunden übersprungen.
+5. **Antwortprüfung** (`src/inspect.rs`): jeder Name der CNAME-Kette, das Ziel von HTTPS/SVCB-Einträgen und deren `ipv4hint`/`ipv6hint` laufen durch den Filter. Private Adressen für öffentliche Namen werden verworfen (Rebinding). Das gilt auch für Cache-Treffer. Eine verworfene Antwort wird wie ein Block beantwortet und im Log mit Grund geführt.
+6. **Log und Statistik**: jedes Ergebnis geht in den Ringpuffer und die Statistik. Die Karte bekommt, falls an, Ziel und Gerät.
+
+Der Filter liegt vor dem Cache, nicht dahinter. Dadurch ändert eine neue Regel sofort die Antwort, auch für schon gecachte Namen.
+
+## Filter und Listen
+
+- Blocklisten werden heruntergeladen und in **eine** gemeinsame Menge (`DomainSet`, Hash-Menge) geparst. Formate: Hosts, AdBlock `||domain^` (ohne Pfad- und `$`-Regeln), reine Domainliste. Das Format wird je Zeile erkannt.
+- Ein Update baut eine neue Menge und tauscht sie atomar (`arc-swap`). Im Anfragepfad gibt es keine Sperre. Regeländerungen bauen nur Allow und Deny neu, die große Listenmenge bleibt dieselbe.
+- Schlägt ein Listen-Download fehl, bleibt der Fehler in der Listenansicht sichtbar (`error` in der API).
+
+## Cache
+
+- TTL mindestens 20 s, höchstens 6 Std. NXDOMAIN und leere Antworten höchstens 60 s. Die TTLs in Antworten zählen herunter.
+- **Serve-Stale** (RFC 8767): Abgelaufene Einträge werden bis `serve_stale_hours` nach Ablauf sofort mit TTL 30 s geliefert und im Hintergrund erneuert, pro Eintrag höchstens eine Erneuerung gleichzeitig.
+- **Prefetch**: Wird ein Eintrag im letzten Zehntel seiner Lebenszeit gefragt und wurde er schon mindestens zweimal abgefragt, wird er im Hintergrund erneuert. Höchstens `prefetch_max` gleichzeitig.
+- **Vorwärmen** (`preheat_top`): Nach dem Start löst Ostrich die meistgefragten Domains der letzten 7 Tage (aus der eigenen Statistik) vorab auf (A, AAAA, HTTPS), gedrosselt auf 4 gleichzeitige Anfragen und eine neue alle 25 ms. Es wird nichts geloggt oder als Anfrage gezählt.
+- **Sicherung**: Der Cache wird alle 10 Minuten und beim Beenden als `data/cache.json` gespeichert und beim Start geladen. Danach liegt die Trefferquote sofort hoch.
+- Verdrängt wird zuerst, was abgelaufen ist, dann der am längsten unbenutzte Eintrag.
+- Fehler bei Prefetch und Vorwärmen werden getrennt von Upstream-Fehlern gezählt („Fehler im Hintergrund“), weil keine Anfrage daran gescheitert ist.
+
+## Log und Statistik
+
+- **Query-Log** (`src/querylog.rs`): RAM-Ringpuffer (`log_ring`) für die Oberfläche, dazu eine Tagesdatei `log/log-JJJJ-MM-TT.ndjson.gz`, alle 10 Sekunden geschrieben. Aufbewahrung `log_retention_days`, täglich bereinigt. Umfang: aus, nur Geblocktes, alles. Die Client-Adresse wird nie gespeichert.
+- **Statistik** (`src/stats.rs`): Zähler und Top-Listen je Tag in der konfigurierten Zeitzone, 30 Tage, alle 5 Minuten als `data/stats.json` gesichert. Je Stunde zusätzlich Anfragen, Blocks, Fehler und **Antwortzeit-Eimer** (14 Bereiche von unter 0,1 ms bis über 1 s, getrennt nach Cache und Upstream). Einzelne Anfragen werden nicht gespeichert, deshalb bleibt die Datei klein. Median und p95 sind Schätzwerte aus den Eimern (Mitte des Bereichs).
+- Zeiten werden in UTC gespeichert, Datum und Stunde der Anzeige richten sich nach `timezone`.
+
+## Admin-Oberfläche, API
+
+- Serverseitig erzeugtes HTML (`src/views.rs`, `src/admin.rs`), CSS und Schrift sind eingebettet. Diagramme (`src/charts.rs`) sind serverseitiges SVG ohne Skript. Die Content-Security-Policy erlaubt kein Inline-CSS, deshalb nur SVG-Attribute.
+- Anmeldung: Passwort (PBKDF2-SHA256 gehasht im `state.toml`), Sitzungs-Cookie, Sperre nach Fehlversuchen, Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung.
+- REST-API (`src/api.rs`): Bearer-Token, kein Cookie, daher kein CSRF-Thema. Die CLI (`src/ctl.rs`) ist ein dünner Client darauf.
+
+## Karte
+
+Optional (Cargo-Feature `map`, Config `map_enabled`). Zu jeder erlaubten, nicht gecachten oder gecachten Antwort schlägt Ostrich das Land und die Stadt der Ziel-IP in der Standort-Datenbank nach (DB-IP Lite City, monatlich geladen nach `data/geo/`, grob 130 MB Download, geschätzt 100 bis 200 MB RAM, nicht gemessen). Geblockte Anfragen haben keinen Standort. Die Karte selbst ist serverseitig erzeugtes SVG (Natural Earth, Public Domain). Die Live-Ansicht holt neue Anfragen per `/map/events` und zeigt keine Domains, nur Gerät und Zielort. Der Pi-Zero-Build enthält die Karte nicht.
+
+## Dateien unter `data/`
+
+| Datei | Inhalt |
+|---|---|
+| `ostrich.toml` | Config (von dir) |
+| `state.toml` | Regeln, Listen, Passwort-Hash, in der UI geänderte Einstellungen, Schlüssel |
+| `stats.json` | Statistik, 30 Tage |
+| `cache.json` | Cache-Sicherung |
+| `log/` | Tagesdateien des Query-Logs |
+| `lists/` | heruntergeladene Blocklisten |
+| `geo/` | Standort-Datenbank (nur mit Karte) |
+| Zertifikate | bei ACME |
