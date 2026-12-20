@@ -48,7 +48,7 @@ admin_listen = "127.0.0.1:8080"
 Ostrich hört bei aktiver ACME-Konfiguration selbst TLS. Mit `tls_cert` und `tls_key` ersetzt du das durch eigene Dateien, ohne beides läuft DoH als Klartext-HTTP (dann entfällt `tls_insecure_skip_verify` und `https://`). DoT (Port 853) hört direkt, es geht nicht über einen HTTP-Proxy.
 
 Wichtig:
-- Setzt der Proxy die Admin-Oberfläche ins Internet, ist die Login-Sperre der einzige Schutz. Nutze ein langes Passwort (mindestens 10 Zeichen sind Pflicht) oder Cloudflare Access davor.
+- Setzt der Proxy die Admin-Oberfläche ins Internet, ist die Login-Sperre der einzige Schutz. Nutze ein langes Passwort (mindestens 10 Zeichen sind Pflicht). Alternativ SSO (Authentik, Keycloak) mit abgeschaltetem Passwort-Login.
 - `/metrics` und `/api/v1/` sind ohne Token nicht erreichbar (404). Die Tokens in `ostrich.toml` oder einer `.env`, nie im Repo.
 - Passende Bindings und `X-Forwarded-For`: Vertraue nur Adressen deines Proxys (`trusted_proxies`), sonst lassen sich Client-Adressen fälschen.
 

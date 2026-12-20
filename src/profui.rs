@@ -1,5 +1,5 @@
 //! Oberfläche für Profile: Umschalter auf den Seiten Regeln, Listen und Sicherheit sowie die Seite „Profile“.
-use crate::admin::{Mode, Resp, esc, page, with_profile_forms, with_profile_url};
+use crate::admin::{Resp, esc, page, with_profile_forms, with_profile_url};
 use crate::state::{Profile, STANDARD, State};
 
 /// Höchstzahl der Profile. Jedes kostet nur Einstellungen, die Listen werden geteilt, aber die Bedienung soll übersichtlich bleiben.
@@ -127,7 +127,7 @@ fn summary(p: &Profile) -> String {
     }
 }
 
-pub fn profiles_page(st: &State, error: Option<&str>, mode: Mode) -> Resp {
+pub fn profiles_page(st: &State, error: Option<&str>) -> Resp {
     let mut body = String::from(
         "<div class=\"row\"><h1>Profile</h1></div><p class=\"mute\">Ein Profil bündelt Regeln, Listen, Dienste, Sicherheit, Sichere Suche und Zeitpläne. Jedes Gerät gehört zu genau einem Profil. Geräte ordnest du unter „Geräte“ zu.</p>",
     );
@@ -197,10 +197,10 @@ pub fn profiles_page(st: &State, error: Option<&str>, mode: Mode) -> Resp {
     body.push_str(&format!(
         "<h2>Neues Profil</h2><form method=\"post\" action=\"/profiles/new\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"z. B. Kinder\"></label><label>Start<select name=\"from\">{opts}<option value=\"empty\">Leer (nichts eingeschaltet)</option></select></label><button class=\"btn\">[ Anlegen ]</button></form>{tdesc}"
     ));
-    page("profiles", "Profile", &body, true, mode)
+    page("profiles", "Profile", &body, true)
 }
 
-pub fn delete_confirm(st: &State, id: &str, mode: Mode) -> Resp {
+pub fn delete_confirm(st: &State, id: &str) -> Resp {
     let Some(p) = st.profiles.iter().find(|p| p.id == id && p.id != STANDARD) else {
         return crate::admin::redirect("/profiles", None);
     };
@@ -215,5 +215,5 @@ pub fn delete_confirm(st: &State, id: &str, mode: Mode) -> Resp {
         },
         esc(id)
     );
-    page("profiles", "Profil löschen", &body, true, mode)
+    page("profiles", "Profil löschen", &body, true)
 }

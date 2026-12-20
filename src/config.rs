@@ -54,12 +54,6 @@ pub struct Config {
     /// `api_token` des Haupt-Nodes.
     pub sync_token: String,
     pub sync_interval_secs: u64,
-    /// Admin-UI hinter Cloudflare Access (JWT-Prüfung statt Login). Leer = aus.
-    pub access_listen: String,
-    /// z. B. `meinteam.cloudflareaccess.com`
-    pub access_team: String,
-    /// Application-Audience-Tag der Access-Anwendung.
-    pub access_aud: String,
     /// Antwort-Cache: maximale Einträge (0 = aus).
     pub cache_size: usize,
     /// Zeitzone für die Anzeige, z. B. `Europe/Berlin` (Datei aus tzdata) oder ein POSIX-String wie
@@ -143,9 +137,6 @@ impl Default for Config {
             sync_from: String::new(),
             sync_token: String::new(),
             sync_interval_secs: 60,
-            access_listen: String::new(),
-            access_team: String::new(),
-            access_aud: String::new(),
             oidc_issuer: String::new(),
             oidc_client_id: String::new(),
             oidc_admin_group: String::new(),
