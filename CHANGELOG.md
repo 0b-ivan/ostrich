@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Statistik ruhiger: Oben stehen die Zahlen, Ersparnis, das Anfragen-Diagramm und die Ranglisten. Antwortzeit, Verteilung, Upstream und die Nebenwerte sind unter „Technik“ eingeklappt. Die Kachel „Gespart“ zeigt ohne Werbe-Blocks „noch keine Werbe-Blocks“ statt einer Spanne von 0.
+
 ## [0.7.0] - 2026-12-20
 
 ### Wichtig beim Update
@@ -20,7 +23,6 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Signierte Apple-Profile: Ostrich signiert das `.mobileconfig` (CMS/PKCS#7) mit dem TLS-Zertifikat des Servers samt Kette. iOS und macOS zeigen es als „Verifiziert“ mit deiner Domain statt „Nicht signiert“. Die Signatur entsteht bei jedem Abruf neu, der Zertifikatswechsel braucht nichts. Ohne Zertifikat oder bei einem Fehler (Log-Zeile `profil: Signatur fehlgeschlagen`) kommt das Profil unsigniert. Unterstützt: ECDSA P-256/P-384 und RSA. Das ist Kosmetik: Es zeigt dem Nutzer, woher das Profil kommt, ändert aber nichts an der Sicherheit des DNS.
 
 ### Geändert
-- Statistik ruhiger: Oben stehen die Zahlen, Ersparnis, das Anfragen-Diagramm und die Ranglisten. Antwortzeit, Verteilung, Upstream und die Nebenwerte sind unter „Technik“ eingeklappt. Die Kachel „Gespart“ zeigt ohne Werbe-Blocks „noch keine Werbe-Blocks“ statt einer Spanne von 0.
 - Schrift der Oberfläche: JetBrains Mono statt IBM Plex Mono, bei etwas mehr Zeilenabstand (1,65). Besser lesbar bei Domains, Zahlen und Tabellen. Die Schrift liegt lokal im Binary (OFL 1.1, Lizenztext in `assets/`), kein CDN.
 - Nutzer ohne Admin-Rechte haben jetzt „Einstellungen“ im Menü oben rechts (vorher „Konto“): Log-Freigabe und, nur bei Passwort-Konten, Passwort ändern. SSO-Konten sehen statt des Passwortfelds einen Hinweis. Die Checkbox steht neben ihrem Text, der Text nicht mehr in Versalien.
 - Bei jeder SSO-Anmeldung schreibt Ostrich ins Log, welche Gruppen das Token trug und welche Admin- und Nutzer-Gruppe eingestellt sind (`docker compose logs ostrich | grep oidc`). Das hilft, wenn jemand unerwartet als Nutzer statt als Admin landet.
