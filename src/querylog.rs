@@ -64,6 +64,9 @@ pub struct Detail {
     pub place: String,
 }
 
+/// Höchstzahl noch nicht geschriebener Einträge.
+const PENDING_MAX: usize = 100_000;
+
 struct Inner {
     ring: VecDeque<Event>,
     pending: Vec<Event>,
@@ -99,10 +102,17 @@ impl QueryLog {
         if !keep {
             return;
         }
-        if g.ring.len() == self.ring_cap {
-            g.ring.pop_front();
+        // `log_ring = 0` heißt: kein Puffer im RAM (früher wuchs er dann ohne Grenze).
+        if self.ring_cap > 0 {
+            while g.ring.len() >= self.ring_cap {
+                g.ring.pop_front();
+            }
+            g.ring.push_back(ev.clone());
         }
-        g.ring.push_back(ev.clone());
+        // Lässt sich nicht auf die Platte schreiben (voll, keine Rechte), darf der Rest nicht ewig wachsen.
+        if g.pending.len() >= PENDING_MAX {
+            g.pending.drain(..PENDING_MAX / 10);
+        }
         g.pending.push(ev);
     }
 
@@ -314,6 +324,16 @@ mod tests {
         off.set_mode(LogMode::Alles);
         off.record(ev(2, "b.com", false));
         assert_eq!(off.recent(5).len(), 1);
+    }
+
+    #[test]
+    fn ring_null_haelt_nichts_im_ram_und_pending_ist_begrenzt() {
+        let l = QueryLog::new(LogMode::Alles, 0, "/nonexistent".into());
+        for i in 0..(PENDING_MAX as u64 + 50) {
+            l.record(ev(i, "a.com", false));
+        }
+        assert!(l.recent(10).is_empty());
+        assert!(l.inner.lock().unwrap().pending.len() <= PENDING_MAX);
     }
 
     #[test]
