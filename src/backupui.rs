@@ -77,7 +77,7 @@ pub fn backup_page(st: &State, backups: &[String], msg: Option<&str>) -> Resp {
         for b in backups.iter().rev() {
             o.push_str(&format!("<li><code>{}</code></li>", esc(b)));
         }
-        o.push_str("</ul><p class=\"mute\">Zurückspielen: Ostrich beenden, die Datei als <code>data/state.toml</code> kopieren, Ostrich starten.</p>");
+        o.push_str("</ul><p class=\"mute\">Zurückspielen: Ostrich beenden, <code>ostrich state-import data/ data/backup/&lt;Datei&gt;</code> ausführen, Ostrich starten.</p>");
     }
     page("backup", "Sicherung", &o, true)
 }
