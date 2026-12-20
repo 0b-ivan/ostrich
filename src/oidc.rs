@@ -651,6 +651,26 @@ fn has_mfa(claims: &Value) -> bool {
 
 /// Rolle aus den Gruppen: Admin-Gruppe (oder bestätigte Admin-Mail) = Admin, Nutzer-Gruppe = Mitglied, sonst abgelehnt.
 pub fn identity(claims: &Value, set: &Settings, admin_user: &str) -> Result<Identity, String> {
+    let r = identity_inner(claims, set, admin_user);
+    // Welches Konto mit welcher Rolle angemeldet ist, steht im Log (die Gruppen stehen in der Zeile davor).
+    // Von `sub` nur der Anfang, damit zwei Konten mit gleichem Anzeigenamen unterscheidbar sind.
+    match &r {
+        Ok(i) => eprintln!(
+            "oidc: Konto {:?} (sub {}…) als {}",
+            i.account,
+            i.sub.chars().take(8).collect::<String>(),
+            if i.role == Role::Admin {
+                "Admin"
+            } else {
+                "Nutzer"
+            }
+        ),
+        Err(e) => eprintln!("oidc: Anmeldung abgelehnt: {e}"),
+    }
+    r
+}
+
+fn identity_inner(claims: &Value, set: &Settings, admin_user: &str) -> Result<Identity, String> {
     let sub = claims
         .get("sub")
         .and_then(Value::as_str)
