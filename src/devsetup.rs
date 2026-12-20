@@ -137,7 +137,7 @@ fn table(app: &App) -> String {
             let last = if a.last == 0 {
                 "noch nie".to_string()
             } else {
-                format!("vor {}", ago(now.saturating_sub(a.last)))
+                ago(now.saturating_sub(a.last))
             };
             let n = esc(&name);
             let enc_n: String = name.clone();
@@ -204,6 +204,7 @@ fn table(app: &App) -> String {
         o.push_str("</select></label>");
     }
     o.push_str("<button class=\"btn small\">[ Anlegen ]</button></form>");
+    o.push_str("<script src=\"/static/auto.js\" defer></script>");
     o
 }
 
