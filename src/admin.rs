@@ -172,33 +172,53 @@ pub(crate) fn view_state(app: &App) -> crate::state::State {
     app.store.snapshot().scoped(who().as_deref())
 }
 
-fn nav_items() -> Vec<(&'static str, &'static str)> {
+/// Ein Reiter der Hauptleiste mit seinen Unterseiten (Schlüssel, Beschriftung). Hat er nur eine, gibt es keine
+/// zweite Leiste. Die Adressen der Seiten bleiben, wie sie waren.
+struct Group {
+    label: &'static str,
+    pages: Vec<(&'static str, &'static str)>,
+}
+
+fn nav_groups() -> Vec<Group> {
+    let g = |label, pages| Group { label, pages };
     if who().is_some() {
         return vec![
-            ("log", "Log"),
-            ("rules", "Regeln"),
-            ("lists", "Listen"),
-            ("security", "Sicherheit"),
-            ("profiles", "Profile"),
-            ("devices", "Geräte"),
-            ("account", "Konto"),
+            g("Log", vec![("log", "Log")]),
+            g(
+                "Filter",
+                vec![
+                    ("rules", "Regeln"),
+                    ("lists", "Listen"),
+                    ("security", "Sicherheit"),
+                    ("profiles", "Profile"),
+                ],
+            ),
+            g("Geräte", vec![("devices", "Geräte")]),
+            g("Konto", vec![("account", "Konto")]),
         ];
     }
-    let mut v = vec![("log", "Log")];
+    let mut overview = vec![("stats", "Statistik")];
     if crate::geo::map_visible() {
-        v.push(("map", "Karte"));
+        overview.push(("map", "Karte"));
     }
-    v.extend([
-        ("rules", "Regeln"),
-        ("lists", "Listen"),
-        ("security", "Sicherheit"),
-        ("profiles", "Profile"),
-        ("devices", "Geräte"),
-        ("stats", "Statistik"),
-        ("users", "Nutzer"),
-        ("settings", "Einstellungen"),
-    ]);
-    v
+    vec![
+        g("Log", vec![("log", "Log")]),
+        g("Übersicht", overview),
+        g(
+            "Filter",
+            vec![
+                ("rules", "Regeln"),
+                ("lists", "Listen"),
+                ("security", "Sicherheit"),
+                ("profiles", "Profile"),
+            ],
+        ),
+        g("Geräte", vec![("devices", "Geräte")]),
+        g(
+            "Einstellungen",
+            vec![("settings", "Allgemein"), ("users", "Nutzer")],
+        ),
+    ]
 }
 
 pub(crate) fn page(current: &str, title: &str, body: &str, show_nav: bool, mode: Mode) -> Resp {
@@ -213,20 +233,45 @@ pub(crate) fn page_head(
     mode: Mode,
     head: &str,
 ) -> Resp {
+    let mut subnav = String::new();
     let nav = if show_nav {
-        let items: String = nav_items()
+        let groups = nav_groups();
+        let items: String = groups
             .iter()
-            .map(|(k, n)| {
+            .map(|g| {
                 format!(
-                    "<a href=\"/{k}\"{}>{n}</a>",
-                    if *k == current {
+                    "<a href=\"/{}\"{}>{}</a>",
+                    g.pages[0].0,
+                    if g.pages.iter().any(|(k, _)| *k == current) {
                         " aria-current=\"page\""
                     } else {
                         ""
-                    }
+                    },
+                    g.label
                 )
             })
             .collect();
+        subnav = groups
+            .iter()
+            .find(|g| g.pages.len() > 1 && g.pages.iter().any(|(k, _)| *k == current))
+            .map(|g| {
+                let l: String = g
+                    .pages
+                    .iter()
+                    .map(|(k, n)| {
+                        format!(
+                            "<a href=\"/{k}\"{}>{n}</a>",
+                            if *k == current {
+                                " aria-current=\"page\""
+                            } else {
+                                ""
+                            }
+                        )
+                    })
+                    .collect();
+                format!("<nav class=\"sub\" aria-label=\"Unterseiten\">{l}</nav>")
+            })
+            .unwrap_or_default();
         let logout = if mode == Mode::Local {
             "<form method=\"post\" action=\"/logout\"><button class=\"btn small\">Abmelden</button></form>"
         } else {
@@ -260,7 +305,7 @@ pub(crate) fn page_head(
         String::new()
     };
     let html = format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div></header><main>{body}</main><footer class=\"ver\">Ostrich v{ver} · {commit} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungen</a></footer></body></html>",
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div>{subnav}</header><main>{body}</main><footer class=\"ver\">Ostrich v{ver} · {commit} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungen</a></footer></body></html>",
         t = esc(title),
         ver = crate::VERSION,
         commit = crate::COMMIT

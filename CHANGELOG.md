@@ -6,6 +6,10 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Geändert
+- Navigation: fünf Reiter statt zehn (Log, Übersicht, Filter, Geräte, Einstellungen) mit einer zweiten Leiste für die Unterseiten (Übersicht: Statistik, Karte · Filter: Regeln, Listen, Sicherheit, Profile · Einstellungen: Allgemein, Nutzer). Alle Adressen bleiben gleich. Passt am Handy in eine Zeile.
+- Fehler behoben: Die Meldungsseite überschrieb das Aussehen anderer Hinweisboxen.
+
+### Geändert
 - Meldungen: Glocke im Kopf neben „Abmelden“, immer sichtbar, mit Zähler bei offenen Meldungen (statt eines Menüpunkts, der nur bei offenen Meldungen erschien). Unbound ohne das Modul subnetcache.
 
 ## [0.4.0] - 2026-12-20
