@@ -14,6 +14,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Einmalig von Hand: `git pull`, dann `docker compose up -d` im Ordner `deploy/` (baut und startet den Updater). In `deploy/.env` zusätzlich `OSTRICH_DEPLOY_DIR=<absoluter Pfad von deploy/>` setzen. Danach geht es per Knopf. Der Updater-Container ist Root auf dem Host (Docker-Socket). Wer das nicht will, löscht den Block `updater` aus `docker-compose.yml`, der Knopf erscheint dann nicht.
 
 ### Geändert
+- Schrift der Oberfläche: JetBrains Mono statt IBM Plex Mono, bei etwas mehr Zeilenabstand (1,65). Besser lesbar bei Domains, Zahlen und Tabellen. Die Schrift liegt lokal im Binary (OFL 1.1, Lizenztext in `assets/`), kein CDN.
 - `deploy/docker-compose.yml`: Image-Tag kommt aus `OSTRICH_VERSION` (Standard `0.6.0`). Von Hand aktualisierst du, indem du `OSTRICH_VERSION` in `.env` änderst, statt die Compose-Datei zu bearbeiten. So kollidiert `git pull` nicht mit deiner Version.
 - Der Hinweis in der Meldung „Neue Version“ nannte nur `compose pull`. Mit dem festen Tag reicht das nicht: Zuerst `git pull`, dann `OSTRICH_VERSION` setzen, dann `pull` und `up -d`.
 

@@ -1,9 +1,9 @@
-@font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url(/static/plex-mono-400.woff2) format("woff2")}
-@font-face{font-family:"IBM Plex Mono";font-weight:600;font-display:swap;src:url(/static/plex-mono-600.woff2) format("woff2")}
-:root{--bg:#141414;--panel:#232323;--line:#6b6b6b;--ink:#fff;--mute:#c4c4c4;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:dark}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(/static/jetbrains-mono-400.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:600;font-display:swap;src:url(/static/jetbrains-mono-600.woff2) format("woff2")}
+:root{--bg:#141414;--panel:#232323;--line:#6b6b6b;--ink:#fff;--mute:#c4c4c4;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:dark}
 *{box-sizing:border-box}
 html{overflow-x:hidden}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--mono);-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 var(--mono);-webkit-font-smoothing:antialiased}
 a{color:inherit}h1,h2,p{margin:0}h1{font-size:1.4rem;font-weight:600}h2{font-size:1.1rem;font-weight:600;margin:32px 0 8px}
 header{border-bottom:1px solid var(--line);padding:8px 16px}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
@@ -69,7 +69,7 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .map .sv{fill:#fff;stroke:#141414;stroke-width:2;vector-effect:non-scaling-stroke}
 .map .sr{fill:none;stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .map .cty{fill:none;stroke:#c4c4c4;stroke-width:1;vector-effect:non-scaling-stroke}
-.map .lb{font-family:"IBM Plex Mono",monospace;fill:#e6e6e6;paint-order:stroke;stroke:#141414;stroke-width:3px;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.map .lb{font-family:"JetBrains Mono",monospace;fill:#e6e6e6;paint-order:stroke;stroke:#141414;stroke-width:3px;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
 .map .lb.c{fill:#c4c4c4}
 .map .lb.ct{fill:#c4c4c4;stroke-width:2.5px}
 .map .lb.sv{fill:#fff;font-weight:600}
