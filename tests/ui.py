@@ -134,6 +134,18 @@ def fold(page, name):
         closed.click()
 
 
+def sso(page, admin):
+    page.goto(admin + "/sso")
+    expect(page.locator("h1")).to_have_text("SSO")
+    expect(page.get_by_role("heading", name="Passwort-Login")).to_be_visible()
+    expect(page.get_by_text("Erst möglich, wenn SSO eingerichtet ist")).to_be_visible()
+    expect(page.locator('form[action="/sso/passwordlogin"]')).to_have_count(0)
+    expect(page.locator("details.guide")).to_have_count(7)
+    page.goto(admin + "/sso?p=keycloak")
+    expect(page.locator('input[name="groups_claim"]')).to_have_value("groups")
+    expect(page.locator("details#guide-keycloak")).to_have_attribute("open", "")
+
+
 def lists(page, folder):
     page.get_by_role("link", name="Filter").click()
     page.get_by_role("link", name="Listen").click()
@@ -289,6 +301,7 @@ def check(page, folder, admin, doh, password):
     lists(page, folder)
     security(page)
     notices(page, admin)
+    sso(page, admin)
     log(page, doh, path)
 
     page.get_by_role("link", name="Übersicht").click()

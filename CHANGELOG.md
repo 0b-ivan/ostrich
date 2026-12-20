@@ -5,6 +5,11 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.5.1] - 2026-12-20
+
+### Hinzugefügt
+- Passwort-Login der Weboberfläche abschaltbar (Einstellungen → SSO), nur nach einer SSO-Anmeldung und solange SSO läuft. Notzugang vom Server selbst über 127.0.0.1 bleibt, wieder einschalten auch per `ostrich ctl password-login on`. API-Tokens sind nicht betroffen.
+
 ## [0.5.0] - 2026-12-20
 ### Hinzugefügt
 - Anmeldung per SSO (OpenID Connect, z. B. Authentik, Keycloak, Authelia, Zitadel, Entra ID, Google, Pocket ID) zusätzlich zum Passwort: Authorization-Code-Fluss mit PKCE, Secret nur aus `OSTRICH_OIDC_SECRET`, Rolle aus Gruppen oder Admin-Mail. Neue Nutzer werden beim ersten Login mit eigenem Profil angelegt.

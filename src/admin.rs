@@ -928,7 +928,33 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             );
             page("devices", "Profil per QR laden", &body, true, mode)
         }
-        (Method::GET, "/sso") => crate::ssoui::sso_page(&app, &login_ctx.base_url, &query, mode),
+        (Method::GET, "/sso") => {
+            let via_sso = token
+                .as_deref()
+                .and_then(|t| app.sessions.sub(t, now_secs()))
+                .is_some();
+            crate::ssoui::sso_page(&app, &login_ctx.base_url, &query, via_sso, mode)
+        }
+        (Method::POST, "/sso/passwordlogin") => {
+            if f("value") == "aus" {
+                // Nur aus einer SSO-Sitzung heraus und nur, wenn SSO läuft: Wer sich so anmelden konnte,
+                // sperrt sich mit dem Abschalten nicht aus.
+                let via_sso = token
+                    .as_deref()
+                    .and_then(|t| app.sessions.sub(t, now_secs()))
+                    .is_some();
+                if !via_sso || !crate::oidc::enabled(&crate::oidc::settings(&app)) {
+                    return redirect("/sso?m=pwsperre", None);
+                }
+                if app.store.update(|s| s.password_login_off = true).is_err() {
+                    return redirect("/sso?m=speichern", None);
+                }
+                app.sessions.drop_password();
+            } else if app.store.update(|s| s.password_login_off = false).is_err() {
+                return redirect("/sso?m=speichern", None);
+            }
+            redirect("/sso?m=pw", None)
+        }
         (Method::POST, "/sso/save") => {
             let t = |k: &str, max: usize| f(k).trim().chars().take(max).collect::<String>();
             let set = crate::state::OidcSettings {
@@ -1656,6 +1682,9 @@ struct LoginCtx {
     /// Adresse, unter der der Browser Ostrich erreicht (aus Host und X-Forwarded-Proto).
     base_url: String,
     user_agent: String,
+    /// Direkt von diesem Rechner, nicht über einen Proxy: Loopback ohne Weiterleitungs-Kopfzeilen und mit
+    /// Host localhost/127.0.0.1. Das ist der Notzugang, wenn der Passwort-Login sonst abgeschaltet ist.
+    local: bool,
 }
 
 impl LoginCtx {
@@ -1692,6 +1721,22 @@ impl LoginCtx {
                 h("host").unwrap_or("localhost")
             ),
             user_agent: h("user-agent").unwrap_or("").chars().take(300).collect(),
+            local: peer.is_loopback()
+                && [
+                    "x-forwarded-for",
+                    "x-forwarded-proto",
+                    "x-forwarded-host",
+                    "x-real-ip",
+                    "forwarded",
+                    "cf-connecting-ip",
+                ]
+                .iter()
+                .all(|n| h(n).is_none())
+                && h("host").is_some_and(|v| {
+                    let name = v.rsplit_once(':').map_or(v, |(a, _)| a);
+                    matches!(name, "localhost" | "127.0.0.1" | "[::1]")
+                        || matches!(v, "localhost" | "127.0.0.1" | "[::1]")
+                }),
         }
     }
 }
@@ -1744,7 +1789,18 @@ mod lock_tests {
 
 async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
     let mut msg = String::new();
+    // Nur wirksam, solange SSO wirklich läuft (sonst sperrt sich niemand aus) und nicht vom Rechner selbst.
+    let pw_off = app.store.snapshot().password_login_off
+        && !ctx.local
+        && crate::oidc::enabled(&crate::oidc::settings(app));
     if *method == Method::POST {
+        if pw_off {
+            return resp(
+                StatusCode::FORBIDDEN,
+                "text/plain",
+                "Der Passwort-Login ist abgeschaltet. Bitte per SSO anmelden.\n",
+            );
+        }
         if locked(&ctx.client, now_secs()) {
             return resp(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -1782,9 +1838,14 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
     } else {
         ""
     };
-    let body = format!(
-        "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form>{sso}</div>"
-    );
+    let body = if pw_off {
+        "<div class=\"login\"><h1>Anmelden</h1><p><a class=\"btn\" href=\"/login/oidc\">[ Mit SSO anmelden ]</a></p></div>"
+            .to_string()
+    } else {
+        format!(
+            "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form>{sso}</div>"
+        )
+    };
     page("", "Anmelden", &body, false, Mode::Local)
 }
 

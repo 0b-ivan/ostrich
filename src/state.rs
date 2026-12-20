@@ -138,6 +138,8 @@ pub struct State {
     pub log_mode: Option<LogMode>,
     pub log_retention_days: Option<u64>,
     pub map_enabled: Option<bool>,
+    /// Passwort-Login der Weboberfläche abgeschaltet (nur SSO und der lokale Notzugang). Die API ist nicht betroffen.
+    pub password_login_off: bool,
     /// SSO aus der Oberfläche (übersteuert die Config).
     pub oidc: Option<OidcSettings>,
     /// Auf neue Version prüfen (übersteuert die Config).

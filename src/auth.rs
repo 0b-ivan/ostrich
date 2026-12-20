@@ -111,6 +111,22 @@ impl Sessions {
             .filter(|(exp, _, _)| *exp > now)
             .map(|(_, w, _)| w.clone())
     }
+    /// Wurde diese Sitzung per SSO eröffnet? (`sub` des Anmeldeservers, sonst `None`.)
+    pub fn sub(&self, token: &str, now: u64) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(token)
+            .filter(|(exp, _, sub)| *exp > now && !sub.is_empty())
+            .map(|(_, _, sub)| sub.clone())
+    }
+    /// Alle Sitzungen beenden, die per Passwort eröffnet wurden (nach dem Abschalten des Passwort-Logins).
+    pub fn drop_password(&self) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|_, (_, _, sub)| !sub.is_empty());
+    }
     pub fn valid(&self, token: &str, now: u64) -> bool {
         self.who(token, now).is_some()
     }
@@ -166,5 +182,10 @@ mod tests {
         assert_eq!(s.drop_sub("sub-1"), 2);
         assert!(!s.valid(&a, 101) && !s.valid(&b, 101) && s.valid(&c, 101));
         assert_eq!(s.drop_sub(""), 0, "Passwort-Sitzungen haben keine sub");
+        let pw = s.create(100, None);
+        assert_eq!(s.sub(&c, 101).as_deref(), Some("sub-2"));
+        assert_eq!(s.sub(&pw, 101), None);
+        s.drop_password();
+        assert!(!s.valid(&pw, 101) && s.valid(&c, 101), "SSO-Sitzung bleibt");
     }
 }

@@ -104,6 +104,15 @@ Fehlt ein Wert, gilt, was in Ostrich eingestellt ist. Die Werte werden bei jedem
 
 Zahlen und Ja/Nein dürfen auch als Text kommen (`"25"`, `"true"`), wie es Anbieter bei Attributen oft liefern.
 
+### Passwort-Login abschalten
+
+Läuft SSO bei dir, kannst du unter Einstellungen → SSO den Passwort-Login der Weboberfläche abschalten. Danach zeigt die Anmeldeseite nur noch „Mit SSO anmelden“.
+
+- **Schutz gegen Aussperren:** Abschalten geht nur, wenn SSO eingerichtet ist und du **gerade per SSO angemeldet** bist. Wer per Passwort drin ist, muss sich einmal per SSO anmelden. Außerdem wirkt der Schalter nur, solange SSO läuft: Fehlt das Secret oder die Adresse, gilt das Passwort wieder.
+- **Notzugang:** Vom Server selbst (`http://127.0.0.1:8090`, ohne Proxy, also ohne `X-Forwarded-*` und mit Host `localhost` oder `127.0.0.1`) geht das Passwort immer, zum Beispiel über einen SSH-Tunnel.
+- **Wieder einschalten:** in der Oberfläche (lokal oder per SSO) oder auf dem Server mit `ostrich ctl password-login on`. Abschalten geht nur in der Oberfläche.
+- Das Abschalten beendet alle Passwort-Sitzungen. Nutzer, die nur ein Passwort haben, kommen danach nur noch lokal herein. Die Seite zählt sie vorher auf. Die API mit `api_token` ist nicht betroffen, ebenso wenig Cloudflare Access.
+
 ### Abmeldung und zweiter Faktor
 
 - **Back-Channel-Logout:** Trage `https://<Host>/login/oidc/backchannel` beim Anmeldeserver ein. Wird dort jemand abgemeldet oder gesperrt, enden seine Sitzungen in Ostrich sofort (sonst nach 12 Stunden). Das Logout-Token wird wie das ID-Token geprüft. Nicht jeder Anbieter kann das, die Anleitungen sagen es dazu.
