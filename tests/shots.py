@@ -125,8 +125,9 @@ def add_device(page, admin, name, profile):
         form.locator('select[name="profile"]').select_option(profile)
     form.locator("button").click()
     page.wait_for_url(re.compile("rev="))
-    page.goto(re.sub(r"os=[a-z]+", "os=browser", page.url))
-    text = page.locator(".cp code").first.inner_text()
+    url = page.url
+    page.goto(re.sub(r"os=[a-z]+", "os=browser", url) if "os=" in url else url + "&os=browser")
+    text = page.locator(".cp code", has_text="dns-query").first.inner_text()
     return re.search(r"dns-query/([a-z2-7]{16})", text).group(1)
 
 

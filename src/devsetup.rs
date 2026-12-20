@@ -113,7 +113,7 @@ fn table(app: &App) -> String {
     if rows.is_empty() {
         o.push_str("<p class=\"notice\">Noch kein Gerät. Lege unten eines an: Name eingeben, danach zeigt Ostrich die Adresse für das Gerät.</p><p><a class=\"btn\" href=\"#neu\">[ Erstes Gerät anlegen ]</a></p>");
     } else {
-        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">7 Tage</th><th class=\"w\">Geblockt</th><th class=\"w\">Gespart ≈</th><th class=\"w\">Protokoll</th><th class=\"w\">Median</th><th></th></tr>");
+        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">Geblockt</th><th class=\"w\">Gespart ≈</th><th></th></tr>");
         for (name, legacy) in rows {
             let a = agg.get(&name).cloned().unwrap_or_default();
             let proto = {
@@ -152,7 +152,7 @@ fn table(app: &App) -> String {
                 "<span class=\"mute\">über Altzugang</span>".to_string()
             } else {
                 format!(
-                    "<a class=\"mini\" href=\"/setup/confirm?action=rotate&amp;name={e}\">Neu anmelden</a> <a class=\"mini\" href=\"/setup/confirm?action=delete&amp;name={e}\">Löschen</a>",
+                    "<a class=\"btn small\" href=\"/setup/confirm?action=rotate&amp;name={e}\">[ Neu anmelden ]</a> <a class=\"btn small\" href=\"/setup/confirm?action=delete&amp;name={e}\">[ Löschen ]</a>",
                     e = esc(&enc_n)
                 )
             };
@@ -181,13 +181,28 @@ fn table(app: &App) -> String {
                 );
                 sel
             };
+            // Nebenwerte (Protokoll, Antwortzeit, 7 Tage) stehen klein unter dem Namen, nicht in eigenen Spalten.
+            let mut side = Vec::new();
+            if proto != "–" {
+                side.push(proto.clone());
+            }
+            if med.is_some() {
+                side.push(ms_text(med));
+            }
+            if a.q > a.today {
+                side.push(format!("{} in 7 Tagen", a.q));
+            }
+            let side = if side.is_empty() {
+                String::new()
+            } else {
+                format!("<span class=\"sub\">{}</span>", esc(&side.join(" · ")))
+            };
+            let (saved_val, saved_span) = crate::savings::short(a.ads);
             o.push_str(&format!(
-                "<tr><td class=\"nm\"><a href=\"/log?geraet={e}\">{n}</a>{owner_tag}{tag}</td><td class=\"pr\">{profile_cell}</td><td class=\"la\">{last}</td><td class=\"to\">{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{saved}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
+                "<tr><td class=\"nm\"><a href=\"/log?geraet={e}\">{n}</a>{owner_tag}{tag}{side}</td><td class=\"pc\">{profile_cell}</td><td class=\"la\">{last}</td><td class=\"to\">{}</td><td class=\"w\">{}</td><td class=\"w\" title=\"{span}\">{saved_val}</td><td class=\"ac\">{actions}</td></tr>",
                 a.today,
-                a.q,
                 if a.q == 0 { "–".to_string() } else { pct(a.blocked, a.q) },
-                ms_text(med),
-                saved = crate::savings::text(a.ads),
+                span = esc(&saved_span),
                 e = esc(&enc_n),
                 tag = if legacy { " <span class=\"tag ok\">Altzugang</span>" } else { "" },
             ));
