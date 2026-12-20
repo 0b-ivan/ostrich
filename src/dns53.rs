@@ -87,7 +87,7 @@ pub async fn serve_tcp(listener: TcpListener, res: Arc<Resolver>, acl: Acl) {
         let res = res.clone();
         tokio::spawn(async move {
             let _p = permit;
-            framed_conn(tcp, res, None, None).await;
+            framed_conn(tcp, res, None, None, None).await;
         });
     }
 }

@@ -313,6 +313,20 @@ async fn doh_und_dot_nutzen_denselben_geraetezugang() {
     assert!(log.iter().all(|e| e.device.as_deref() == Some("radio")));
     assert_eq!(log[0].detail.proto, "DoT");
     assert_eq!(log[2].reason, "regel-allow");
+
+    // Entzug: dieselbe offene DoT-Verbindung wird vor der nächsten Nachricht geschlossen.
+    res.live.set_keys(vec![]);
+    let wire = query("block.test");
+    dot.write_u16(wire.len() as u16).await.unwrap();
+    dot.write_all(&wire).await.unwrap();
+    let antwort = tokio::time::timeout(std::time::Duration::from_secs(5), dot.read_u16())
+        .await
+        .expect("Verbindung bleibt offen");
+    assert!(
+        antwort.is_err(),
+        "entzogener Schlüssel bekommt noch Antworten"
+    );
+    assert_eq!(res.log.recent(10).len(), 4);
 }
 
 #[tokio::test]

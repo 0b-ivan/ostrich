@@ -194,6 +194,9 @@ pub(crate) async fn framed_conn<S>(
     res: Arc<Resolver>,
     device: Option<String>,
     peer: Option<std::net::IpAddr>,
+    // Schlüssel und Zugang, mit denen die Verbindung aufgebaut wurde. Vor jeder Nachricht wird erneut geprüft,
+    // damit ein entzogener Schlüssel nicht über eine offene Verbindung weiter funktioniert.
+    grant: Option<(String, crate::live::Access)>,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
@@ -215,6 +218,16 @@ pub(crate) async fn framed_conn<S>(
             .map_or(true, |r| r.is_err())
         {
             return;
+        }
+        if let Some((key, access)) = &grant {
+            if res
+                .live
+                .authorize(key, crate::querylog::now_secs())
+                .as_ref()
+                != Some(access)
+            {
+                return;
+            }
         }
         let out = match res.handle_from(&buf, device.as_deref(), peer, "DoT").await {
             Ok(o) => o,
@@ -267,12 +280,14 @@ pub async fn serve_dot(
             else {
                 return;
             };
-            let device = match res.live.authorize(&slug, crate::querylog::now_secs()) {
-                Some(crate::live::Access::Device(n)) => Some(n),
-                Some(crate::live::Access::Legacy) => device,
-                None => return,
+            let Some(access) = res.live.authorize(&slug, crate::querylog::now_secs()) else {
+                return;
             };
-            framed_conn(stream, res, device, Some(peer.ip())).await;
+            let device = match &access {
+                crate::live::Access::Device(n) => Some(n.clone()),
+                crate::live::Access::Legacy => device,
+            };
+            framed_conn(stream, res, device, Some(peer.ip()), Some((slug, access))).await;
         });
     }
 }
