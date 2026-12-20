@@ -850,11 +850,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 let Some(up) = pick(f("up"), f("up_url")) else {
                     return redirect("/settings?m=up_url", None);
                 };
-                let Ok(up) = crate::upstream::validate_public(&up, 200).await else {
+                let Ok(up) = crate::upstream::validate_upstream(&up, 200).await else {
                     return redirect("/settings?m=up_url", None);
                 };
                 let fb = match pick(f("fb"), f("fb_url")) {
-                    Some(u) => match crate::upstream::validate_public(&u, 200).await {
+                    Some(u) => match crate::upstream::validate_upstream(&u, 200).await {
                         Err(_) => return redirect("/settings?m=up_url", None),
                         Ok(u) if u != up => Some(u),
                         Ok(_) => None,

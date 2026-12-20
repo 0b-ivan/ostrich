@@ -5,6 +5,12 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Unbound als optionaler Sidecar: `docker compose --profile unbound up -d` startet einen lokalen, rekursiven Resolver mit DNSSEC (nur auf 127.0.0.1:5335). In den Einstellungen gibt es dazu den Upstream „Unbound“, Quad9 kann Ausweichziel bleiben. Ostrich spricht dafür auch Klartext-DNS (`dns://host:port`, UDP, bei abgeschnittener Antwort TCP). Standardmäßig bleibt alles beim DoH-Upstream.
+
+### Geändert
+- Rust-Edition 2024.
+
 ## [0.3.0] - 2026-12-20
 
 ### Hinzugefügt

@@ -15,3 +15,16 @@ services:
     cap_add: [NET_BIND_SERVICE]   # das ist die einzige Fähigkeit
     security_opt:
       - no-new-privileges:true
+
+  # Optional: eigener rekursiver Resolver (DNSSEC). Standardmäßig aus.
+  # Starten: docker compose --profile unbound up -d
+  # Danach in Ostrich unter Einstellungen als Upstream „Unbound“ wählen, Quad9 als Ausweichziel lassen.
+  unbound:
+    profiles: ["unbound"]
+    image: mvance/unbound:latest
+    restart: unless-stopped
+    network_mode: host        # lauscht nur auf 127.0.0.1:5335 (siehe unbound/unbound.conf)
+    volumes:
+      - ./unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+    security_opt:
+      - no-new-privileges:true

@@ -92,3 +92,19 @@ Bei getrennten Ports den Admin-Ursprung mit Schema und Port als zweites Argument
 | `/api/v1/…` gibt 404 | `api_token` fehlt, kürzer als 32 Zeichen oder falsch |
 | Client-Adresse im Log ist die des Proxys | `trusted_proxies` enthält den Proxy nicht |
 | Statistik zeigt keine Antwortzeiten für alte Tage | Antwortzeiten werden erst seit dem Update gesammelt |
+
+## Eigener Resolver (Unbound)
+
+Standardmäßig fragt Ostrich einen DoH-Anbieter (Quad9). Willst du keinen Dritten, der alle Domains sieht, startest du Unbound als zweiten Container:
+
+```sh
+cd /opt/ostrich/deploy
+docker compose --profile unbound up -d
+```
+
+Danach unter Einstellungen den Upstream „Unbound“ wählen und Quad9 als Ausweichziel lassen. Ostrich testet die Adresse beim Speichern. Antwortet Unbound nicht, bleibt der alte Upstream aktiv.
+
+- Unbound lauscht nur auf `127.0.0.1:5335` und prüft DNSSEC. Die Konfiguration liegt in `deploy/unbound/unbound.conf`.
+- Er fragt die Root- und Domain-Server direkt, unverschlüsselt. Dein Hoster sieht diese Anfragen, Quad9 nicht mehr. Quad9s Filter für Schadseiten entfällt, Listen wie HaGeZi TIF fangen das meiste davon ab.
+- Die ersten Anfragen nach einem Neustart sind langsamer, weil mehrere Server nacheinander antworten. Der Cache von Ostrich fängt das meiste ab.
+- Zweiter Node (`sync_from`): Die Upstream-Wahl wird mitgeschickt. Läuft dort kein Unbound, fällt der Node auf das Ausweichziel zurück.

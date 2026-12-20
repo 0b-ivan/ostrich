@@ -12,7 +12,7 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `dot_listen`, `dot_domain` | aus | DoT (Port 853), Hostname `<gerät>--<schlüssel>.<dot_domain>`, braucht Wildcard-Zertifikat |
 | `dns_listen`, `dns_allow` | aus | klassisches DNS, nur für die erlaubten Netze (Standard Loopback und private Netze) |
 | `trusted_proxies` | Loopback, private Netze | Reverse-Proxys, deren `X-Forwarded-For` für die Client-Adresse gilt |
-| `upstream` | Quad9 (DoH) | erster Upstream, nur `https://` |
+| `upstream` | Quad9 (DoH) | erster Upstream: `https://…` (DoH) oder `dns://host:port` (Klartext-DNS an einen lokalen Resolver wie Unbound) |
 | `upstream_fallback` | leer | Ausweich-Upstreams der Reihe nach, wenn der erste ausfällt |
 | `data_dir` | `/data` | Zustand, Listen, Log, Statistik, Cache |
 | `lists`, `list_update_hours` | leer, 24 | Blocklisten (URL oder Pfad), Update-Intervall |
