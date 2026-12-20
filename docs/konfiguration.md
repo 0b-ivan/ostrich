@@ -38,7 +38,7 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 ## Admin-Oberfläche
 
 - Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre je Adresse nach 5 Fehlversuchen (15 Minuten), Secure-Cookie hinter HTTPS-Proxy.
-- Fünf Reiter mit zweiter Leiste: Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte, Einstellungen (Allgemein, Nutzer). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
+- Vier Reiter mit zweiter Leiste: Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte. Einstellungen (Allgemein, Nutzer, SSO, Sicherung) liegen im Nutzer-Menü oben rechts (Name und Foto, dazu „Abmelden“). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
 
 
 ## Zweiter Node
@@ -115,6 +115,7 @@ oidc_client_id    = "…"
 oidc_admin_group  = "ostrich-admin"   # Mitglieder werden Admin
 oidc_user_group   = "ostrich-user"    # Mitglieder werden normale Nutzer (eigenes Profil wie beim Anlegen durch den Admin)
 oidc_groups_claim = "groups"          # Feld mit den Gruppen im ID-Token
+# Foto: Claim "picture" aus dem ID-Token (nur https). Ostrich lädt es beim Login selbst und zeigt es oben rechts in Graustufen.
 oidc_scopes       = "openid profile email"
 oidc_redirect_url = ""                # nur nötig, wenn die Rücksprung-Adresse von https://<Host>/login/oidc/callback abweicht
 ```
