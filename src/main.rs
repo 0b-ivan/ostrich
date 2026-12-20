@@ -64,6 +64,20 @@ fn seed(cfg: &Config) -> State {
     st
 }
 
+/// Schreibt `text` in eine neue Datei, die nur der Besitzer lesen kann.
+fn write_secret(path: &std::path::Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    o.mode(0o600);
+    o.open(path)
+        .and_then(|mut f| f.write_all(text.as_bytes()))
+        .map_err(|e| format!("{path:?}: {e}"))
+}
+
 async fn run() -> Result<(), String> {
     if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
         println!("ostrich {} ({})", ostrich::VERSION, ostrich::COMMIT);
@@ -83,11 +97,19 @@ async fn run() -> Result<(), String> {
         match std::env::var("OSTRICH_ADMIN_PASSWORD") {
             Ok(pw) => store.update(|s| s.admin_hash = Some(hash_password(&pw)))?,
             Err(_) => {
+                // Das Passwort kommt nicht ins Betriebslog (das landet oft in Log-Sammlern), sondern in eine Datei,
+                // die nur der Betreiber lesen kann. Sie verschwindet, sobald das Passwort geändert wird.
                 let pw = random_hex(8);
                 store.update(|s| s.admin_hash = Some(hash_password(&pw)))?;
+                let file = ostrich::admin::first_password_file(&cfg.data_dir);
+                write_secret(
+                    &file,
+                    &format!("Benutzer: {}\nPasswort: {pw}\n", cfg.admin_user),
+                )?;
                 eprintln!(
-                    "ADMIN-LOGIN: Benutzer \"{}\", Passwort \"{pw}\" (nur jetzt sichtbar)",
-                    cfg.admin_user
+                    "Erstes Admin-Passwort für \"{}\" liegt in {} (nach dem Ändern des Passworts wird die Datei gelöscht)",
+                    cfg.admin_user,
+                    file.display()
                 );
             }
         }
@@ -310,7 +332,7 @@ async fn run() -> Result<(), String> {
         cfg.listen,
         if tls.is_some() { "https" } else { "http" }
     );
-    eprintln!("DoH-Pfad: /dns-query/{slug}/<gerät> (in den Einstellungen sichtbar und rotierbar)");
+    eprintln!("DoH-Pfad: /dns-query/<schlüssel> (Schlüssel je Gerät unter „Geräte“, der gemeinsame Schlüssel unter „Einstellungen“)");
     let mut tasks = vec![tokio::spawn(net::serve(doh, tls.clone(), resolver.clone()))];
     if let Some(t) = &tls {
         tasks.push(tokio::spawn(ostrich::acme::renew_loop(

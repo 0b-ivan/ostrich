@@ -82,7 +82,7 @@ echo 'CLOUDFLARE_API_TOKEN=...' > .env
 
 ```sh
 docker compose up -d
-docker compose logs ostrich | grep ADMIN-LOGIN   # Passwort, nur beim ersten Start
+docker compose exec ostrich cat /data/erststart-passwort.txt   # erstes Passwort, nach dem Ändern gelöscht
 ```
 
 `dns.example.com` und `*.dns.example.com` zeigen als A-Eintrag auf den Server, ohne Cloudflare-Proxy. Teste zuerst mit `acme_directory = "staging"`.

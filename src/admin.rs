@@ -388,6 +388,11 @@ fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
     resp(StatusCode::OK, "text/plain; version=0.0.4", o.into_bytes())
 }
 
+/// Datei mit dem erzeugten Erstpasswort (siehe `main`).
+pub fn first_password_file(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join("erststart-passwort.txt")
+}
+
 async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
@@ -623,7 +628,14 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         }
         (Method::POST, "/setup/delete") => {
             let name = f("name").to_string();
-            let _ = app.store.update(|s| s.devices.retain(|d| d.name != name));
+            // Erfolg nur melden, wenn der Zustand gespeichert wurde: sonst bliebe der Zugang unbemerkt gültig.
+            if app
+                .store
+                .update(|s| s.devices.retain(|d| d.name != name))
+                .is_err()
+            {
+                return redirect("/setup?m=fehler", None);
+            }
             sync_keys(&app);
             redirect("/setup", None)
         }
@@ -837,6 +849,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             if app.store.update(|s| s.admin_hash = Some(h)).is_err() {
                 return redirect("/settings?m=fehler", None);
             }
+            let _ = std::fs::remove_file(first_password_file(&app.cfg.data_dir));
             // Alle anderen Sitzungen beenden, die aktuelle bleibt.
             app.sessions.retain_only(token.as_deref());
             redirect("/settings?m=ok", None)

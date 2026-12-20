@@ -29,7 +29,7 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `public_host`, `public_port` | – / automatisch | Hostname und Port der angezeigten DoH-Adresse. Automatisch: der Port von `listen` nur bei `0.0.0.0`/`::`, sonst 443 (hinter einem Reverse-Proxy). Mit `public_port` festlegen. |
 | `map_enabled`, `map_db_url`, `public_host`, `server_lat/lon/name` | aus | Karte |
 
-Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird beim ersten Start ein Passwort erzeugt und einmal ins Log geschrieben), `TZ`.
+Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird beim ersten Start ein Passwort erzeugt und in `data/erststart-passwort.txt` (nur für den Besitzer lesbar) geschrieben, nicht ins Log; die Datei verschwindet beim Ändern des Passworts), `TZ`.
 
 
 ## Admin-Oberfläche
