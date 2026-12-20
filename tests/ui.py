@@ -491,6 +491,11 @@ def check(page, folder, admin, doh, password):
     expect(page.get_by_label("Alles")).to_be_checked()
     screenshot(page, "einstellungen")
     reset_stats(page)
+    # Verdichten: Eine weitere gleiche Anfrage landet in derselben Zeile (Zähler), nicht in einer neuen.
+    query(doh, path, 0)
+    page.reload()
+    expect(page.locator(".loglist li:not(.head)")).to_have_count(3)
+    expect(page.locator(".loglist li:not(.head)").first).to_contain_text("×2")
     check_map(page, admin)
     meldungen_nutzer(page, admin)
     page.locator("details.user summary").click()

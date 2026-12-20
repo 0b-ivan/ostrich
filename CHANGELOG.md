@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Log verdichtet: Gleiche Anfragen derselben Domain vom selben Gerät mit gleicher Aktion innerhalb von 2 Minuten stehen in einer Zeile mit Zähler („A, AAAA, HTTPS · ×3“) statt in mehreren. Wechselt die Aktion (erlaubt, geblockt), beginnt eine neue Zeile.
+
 ### Hinzugefügt
 - Eigener Upstream je Profil: Auf der Profilseite wählt jeder Nutzer (und der Admin) für seine Profile Quad9, Cloudflare Security, Cloudflare, NextDNS oder Unbound, sonst gilt die Vorgabe des Servers. Nur Einträge dieser festen Liste, keine freien Adressen. Fällt der gewählte Upstream aus, antwortet der des Servers. Der gemeinsame Cache trennt die Einträge nach Upstream. Datenbank-Schema 3 (Spalte `upstream` bei Profilen, wird beim Start angelegt).
 - Meldungen (Glocke) auch für Nutzer: Störungen des Servers ohne Technik und Hinweise zu den eigenen Geräten (noch nicht eingerichtet, über 7 Tage still). Updates und Umschaltvorschläge sehen nur Admins.

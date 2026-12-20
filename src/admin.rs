@@ -2559,7 +2559,32 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         }
     } else {
         inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
+        // Verdichten: Gleiche Anfragen (Domain, Gerät, Aktion, Grund) innerhalb von 2 Minuten werden eine Zeile
+        // mit Zähler. A, AAAA und HTTPS derselben Seite sind so nicht mehr drei Zeilen. Die Reihenfolge bleibt.
+        let mut groups: Vec<(&Event, u32, Vec<&str>)> = vec![];
+        // Gemerkt wird je Domain und Gerät die letzte Gruppe: Wechselt dazwischen die Aktion (erlaubt, geblockt),
+        // beginnt eine neue Zeile.
+        let mut at: HashMap<(&str, Option<&str>), usize> = HashMap::new();
         for e in &rows {
+            let key = (e.qname.as_str(), e.device.as_deref());
+            match at.get(&key) {
+                Some(&i)
+                    if groups[i].0.blocked == e.blocked
+                        && groups[i].0.reason == e.reason
+                        && groups[i].0.ts.saturating_sub(e.ts) <= 120 =>
+                {
+                    groups[i].1 += 1;
+                    if !groups[i].2.contains(&e.qtype.as_str()) {
+                        groups[i].2.push(e.qtype.as_str());
+                    }
+                }
+                _ => {
+                    at.insert(key, groups.len());
+                    groups.push((e, 1, vec![e.qtype.as_str()]));
+                }
+            }
+        }
+        for (e, n, types) in groups {
             let d = esc(&e.qname);
             let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
@@ -2584,10 +2609,15 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
                 String::new()
             };
             inner.push_str(&format!(
-                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
+                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
                 if e.blocked { " blocked" } else { "" },
                 time_string(e.ts),
-                esc(&e.qtype),
+                esc(&types.join(", ")),
+                if n > 1 {
+                    format!(" · ×{n}")
+                } else {
+                    String::new()
+                },
                 esc(&e.device.as_deref().map_or_else(|| "–".to_string(), |d| profs.device_label(d))),
                 pf = esc(&device_profile(&profs, e.device.as_deref())),
             ));
