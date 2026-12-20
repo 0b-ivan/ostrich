@@ -139,7 +139,7 @@ pub fn notices(app: &App) -> Vec<Notice> {
             id: format!("update-{n}"),
             title: format!("Neue Version {n} verfügbar"),
             text: format!(
-                "Du nutzt {}. Die Änderungen stehen im Änderungsprotokoll. Update: im Verzeichnis `deploy` `docker compose pull && docker compose up -d`.",
+                "Du nutzt {}. Die Änderungen stehen im Änderungsprotokoll. Update in drei Schritten: 1. `data/ostrich.db` sichern. 2. Im Repository `git pull` (das setzt in `deploy/docker-compose.yml` die neue Image-Version). 3. Im Verzeichnis `deploy` `docker compose pull && docker compose up -d`.",
                 crate::VERSION
             ),
             action: None,

@@ -6,6 +6,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Behoben
+- Der Update-Hinweis unter „Meldungen“ nennt den ganzen Weg: sichern, `git pull` (die Compose-Datei ist auf eine feste Version gepinnt), dann `docker compose pull && docker compose up -d`.
 - Startseite: Die Kachel „Gespart“ lief über den Rand. Sie zeigt jetzt wie die Statistik den Wert mit Einheit und die Spanne in der Unterzeile.
 
 ## [0.6.0] - 2026-12-20
