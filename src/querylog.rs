@@ -185,6 +185,18 @@ impl QueryLog {
         self.store.clear().unwrap_or(0)
     }
 
+    /// Löscht alles zu diesen Geräten: RAM-Puffer, noch nicht geschriebene Einträge und die Datenbank.
+    /// Gibt die Zahl der gelöschten Zeilen in der Datenbank zurück.
+    pub fn forget_devices(&self, names: &[String]) -> usize {
+        let hit = |e: &Event| e.device.as_ref().is_some_and(|d| names.contains(d));
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.ring.retain(|e| !hit(e));
+            g.pending.retain(|e| !hit(e));
+        }
+        self.store.delete_devices(names).unwrap_or(0)
+    }
+
     /// Löscht Einträge, die älter als `days` Tage sind.
     pub fn prune(&self, now: u64, days: u64) -> usize {
         self.store

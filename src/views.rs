@@ -1059,7 +1059,7 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
     MapOut::Body(body, head.to_string())
 }
 
-fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
+pub(crate) fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
     let items: String = opts
         .iter()
         .map(|(v, l)| format!("<label class=\"radio\"><input type=\"radio\" name=\"{name}\" value=\"{v}\"{}><span>{l}</span></label>", if *v == current { " checked" } else { "" }))
@@ -1287,6 +1287,30 @@ pub const UPSTREAM_LABELS: [(&str, &str); 5] = [
         "Unbound (lokal, fragt selbst nach, kein Anbieter)",
     ),
 ];
+
+/// Kurzer Name eines Upstreams für die Anzeige der Kette (bekannte Voreinstellung, sonst der Host).
+pub fn upstream_label(url: &str) -> String {
+    let short = |k: &str| match k {
+        "quad9" => "Quad9",
+        "cf-security" => "Cloudflare Security",
+        "cloudflare" => "Cloudflare",
+        "nextdns" => "NextDNS",
+        "unbound" => "Unbound",
+        _ => "",
+    };
+    UPSTREAM_PRESETS
+        .iter()
+        .find(|(_, u)| *u == url)
+        .map(|(k, _)| short(k).to_string())
+        .unwrap_or_else(|| {
+            url.trim_start_matches("https://")
+                .trim_start_matches("dns://")
+                .split('/')
+                .next()
+                .unwrap_or(url)
+                .to_string()
+        })
+}
 
 /// Auswahl eines Profils: Nummer (ab 1, für den Cache-Schlüssel) und Adresse. Nur feste Voreinstellungen,
 /// nie eine frei eingegebene Adresse (sonst könnte jeder Nutzer den Server beliebige Ziele abfragen lassen).

@@ -1609,10 +1609,19 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             app.reload_lists().await;
             go("/lists")
         }
-        (Method::GET, "/profiles") => crate::profui::profiles_page(
-            &view_state(&app),
-            query.get("fehler").map(String::as_str),
-        ),
+        (Method::GET, "/profiles") => {
+            let server: Vec<String> = app
+                .upstream
+                .status()
+                .iter()
+                .map(|(u, _)| crate::views::upstream_label(u))
+                .collect();
+            crate::profui::profiles_page(
+                &view_state(&app),
+                query.get("fehler").map(String::as_str),
+                &server,
+            )
+        }
         (Method::POST, "/profiles/new") => {
             let name: String = f("name").trim().chars().take(30).collect();
             if name.is_empty() {
@@ -1685,19 +1694,29 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         (Method::POST, "/profiles/upstream") => {
             let id = f("id").to_string();
             // Nur feste Voreinstellungen, nie eine freie Adresse. Leer = Vorgabe des Servers.
-            let choice = f("upstream").to_string();
-            let up = if choice.is_empty() {
-                None
-            } else if crate::views::preset_choice(&choice).is_some() {
-                Some(choice)
-            } else {
+            let pick = |name: &str| -> Result<Option<String>, ()> {
+                let c = f(name);
+                if c.is_empty() {
+                    Ok(None)
+                } else if crate::views::preset_choice(c).is_some() {
+                    Ok(Some(c.to_string()))
+                } else {
+                    Err(())
+                }
+            };
+            let (Ok(up), Ok(fb)) = (pick("upstream"), pick("fallback")) else {
                 return redirect("/profiles?fehler=fehler", None);
             };
+            // Derselbe Upstream als Fallback hilft nicht.
+            if up.is_some() && up == fb {
+                return redirect("/profiles?fehler=fallback", None);
+            }
             if app
                 .store
                 .update(|s| {
                     if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
                         p.upstream = up;
+                        p.upstream_fallback = fb;
                     }
                 })
                 .is_err()
@@ -1861,6 +1880,15 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         }
         (Method::POST, "/users/delete") => {
             let id = f("id").to_string();
+            if crate::accountdel::can_delete(&app.store.snapshot(), &id).is_err() {
+                return redirect("/users?m=admin", None);
+            }
+            if f("mode") == "alles" {
+                if crate::accountdel::wipe(&app, &id).is_err() {
+                    return redirect("/users?m=fehler", None);
+                }
+                return redirect("/users?m=ok", None);
+            }
             if app
                 .store
                 .update(|s| {
@@ -1876,6 +1904,32 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             }
             app.sessions.drop_user(&id);
             redirect("/users?m=ok", None)
+        }
+        (Method::GET, "/account/delete") => match who.as_deref() {
+            Some(u) => {
+                let st = app.store.snapshot();
+                let sso = st.users.iter().any(|x| x.id == u && !x.oidc.is_empty());
+                crate::accountdel::page_for(&st, u, sso, query.get("m").map(String::as_str))
+            }
+            None => redirect("/settings", None),
+        },
+        (Method::POST, "/account/delete") => {
+            let Some(u) = who.clone() else {
+                return redirect("/settings", None);
+            };
+            if crate::accountdel::can_self_delete(&app.store.snapshot(), &u).is_err() {
+                return redirect("/account/delete", None);
+            }
+            if f("confirm").trim() != u {
+                return redirect("/account/delete?m=name", None);
+            }
+            if crate::accountdel::wipe(&app, &u).is_err() {
+                return redirect("/account/delete?m=fehler", None);
+            }
+            redirect(
+                "/login?stay=1&geloescht=1",
+                Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()),
+            )
         }
         (Method::GET, "/account") => match who.as_deref() {
             Some(u) => crate::users::account_page(
@@ -2003,6 +2057,8 @@ struct LoginCtx {
     stay: bool,
     /// Gerade abgemeldet (`&abgemeldet=1`): Die Seite sagt es.
     out: bool,
+    /// Konto gerade gelöscht (`&geloescht=1`).
+    deleted: bool,
     /// Kurzlebiges Cookie: Die Weiterleitung zum Anmeldeserver lief in den letzten 60 Sekunden schon einmal.
     auto_tried: bool,
 }
@@ -2049,6 +2105,10 @@ impl LoginCtx {
                 .uri()
                 .query()
                 .is_some_and(|q| q.split('&').any(|p| p == "abgemeldet=1")),
+            deleted: req
+                .uri()
+                .query()
+                .is_some_and(|q| q.split('&').any(|p| p == "geloescht=1")),
             auto_tried: cookie_named(req, "ostrich_sso_try").is_some(),
             local: peer.is_loopback()
                 && [
@@ -2192,6 +2252,9 @@ async fn authenticate(app: &App, name: &str, pw: &str) -> Option<Option<String>>
 
 async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
     let mut msg = String::new();
+    if ctx.deleted && *method == Method::GET {
+        msg = "<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>".into();
+    }
     // Nur wirksam, solange SSO wirklich läuft (sonst sperrt sich niemand aus) und nicht vom Rechner selbst.
     let pw_off = app.store.snapshot().password_login_off
         && !ctx.local
@@ -2252,7 +2315,9 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         ""
     };
     let body = if pw_off {
-        let note = if ctx.out {
+        let note = if ctx.deleted {
+            "<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>"
+        } else if ctx.out {
             "<p class=\"notice\">Abgemeldet.</p>"
         } else {
             ""
@@ -2672,7 +2737,10 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
             "<p class=\"notice\">Das ist keine gültige Domain (Beispiel: ads.example.com).</p>",
         );
     }
-    body.push_str("<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><label>Art<select name=\"kind\"><option value=\"allow\">Erlauben</option><option value=\"deny\">Blocken</option></select></label><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    body.push_str(&format!(
+        "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><fieldset class=\"art\"><legend>Art</legend>{}</fieldset><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>",
+        crate::views::radios("kind", "allow", &[("allow", "Erlauben"), ("deny", "Blocken")])
+    ));
     if p.rules.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Regeln. Trage oben eine Domain ein, um sie zu erlauben oder zu blocken.</p>");
     } else {
@@ -2686,7 +2754,7 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
         }
         body.push_str("</table>");
     }
-    let body = crate::profui::wrap(&st, pid, "/rules", &body);
+    let body = crate::profui::wrap(&view_state(app), pid, "/rules", &body);
     page("rules", "Regeln", &body, true)
 }
 
@@ -2916,7 +2984,7 @@ fn security_page(app: &App, pid: &str) -> Resp {
         ));
     }
     body.push_str("</ul>");
-    let body = crate::profui::wrap(&st, pid, "/security", &body);
+    let body = crate::profui::wrap(&view_state(app), pid, "/security", &body);
     page("security", "Sicherheit", &body, true)
 }
 
@@ -3074,12 +3142,12 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
     body.push_str(&fold("eigene", true, &own));
     body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
-    let body = crate::profui::wrap(&st, pid, "/lists", &body);
+    let body = crate::profui::wrap(&view_state(app), pid, "/lists", &body);
     page("lists", "Listen", &body, true)
 }
 
 /// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
-fn sync_keys(app: &App) {
+pub(crate) fn sync_keys(app: &App) {
     let st = app.store.snapshot();
     app.live.set_keys(
         st.devices

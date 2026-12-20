@@ -5,6 +5,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Kurzer Commit-Hash des Builds.
 pub const COMMIT: &str = env!("OSTRICH_COMMIT");
 
+pub mod accountdel;
 pub mod acl;
 pub mod acme;
 pub mod admin;

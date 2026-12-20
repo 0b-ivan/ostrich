@@ -5,8 +5,26 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.8.0] - 2026-12-20
+
+### Wichtig beim Update
+- **Datenbank-Schema 4** (Spalte `profiles.upstream_fallback`): Ostrich legt sie beim Start selbst an. Ein Rückweg auf 0.7.x startet mit dem neueren Schema nicht mehr. Deshalb vorher `data/` sichern: `deploy/update.sh 0.8.0` (oder der Update-Knopf) tut das selbst und rollt bei Fehlschlag mit der Sicherung zurück.
+
 ### Hinzugefügt
+- Eigener Fallback je Profil: Neben dem Upstream wählt jedes Profil einen Ausweich-Upstream (gleiche Liste, „Vorgabe des Servers“ möglich). Die Profilseite zeigt die ganze Kette im Klartext, zum Beispiel „Quad9 → Unbound → Server (Cloudflare Security)“. Reihenfolge bei Ausfall: eigener Upstream, eigener Fallback, die Liste des Servers; ohne eigenen Upstream erst der Server, dann der eigene Fallback. Derselbe Upstream als Fallback wird abgelehnt. Datenbank-Schema 4 (Spalte `upstream_fallback`, wird beim Start angelegt).
 - Empfehlung „auf Unbound umschalten“ auch je Profil: Ostrich legt Unbound die eigenen meistgefragten Domains eines Profils vor (aus dessen Log der letzten 7 Tage, höchstens 150, mindestens 30) und vergleicht stichprobenweise mit dem Upstream des Profils. Ist Unbound nach mindestens 30 Minuten und 30 Proben zu 98 % antwortbereit und höchstens 1,25 × so langsam + 10 ms, erscheint die Meldung in der Glocke des Nutzers mit dem Knopf „Profil auf Unbound umschalten“ (setzt den Upstream des Profils). Ohne Log gibt es keine Empfehlung. Die Domains stehen nirgends in der Oberfläche. Kinderprofile sind ausgenommen.
+- Konto löschen: Nutzer löschen unter Einstellungen → „Konto löschen“ ihr Konto selbst. Vorher zeigt die Seite eine Anleitung, wie man die Geräte abmeldet (iPhone/iPad/Mac: Profil entfernen, Android: Privates DNS aus, Windows, Browser, Linux, Router), weil Geräte sonst ins Leere fragen und kein Internet haben. Zur Bestätigung tippt man den Kontonamen ein. Gelöscht werden Profile mit Listen und Regeln, Geräte samt Schlüsseln und Einrichtungslinks, das Log, die Zähler je Gerät und Profil, das Foto und alle Sitzungen, dann der Nutzer selbst. Die Gesamtzähler der Statistik haben keine Zuordnung und bleiben. Bei SSO bleibt das Konto beim Anmeldeserver, ein neuer Login legt ein neues, leeres Konto an (die Seite sagt es).
+- Kinderprofile und ihre Konten löscht nur der Admin, ebenso Admin-Konten. Das letzte Admin-Konto lässt sich nicht löschen, wenn der Passwort-Login abgeschaltet ist.
+- Der Admin hat beim Löschen eines Nutzers jetzt zwei Wege: „Alles löschen“ (wie oben) oder „Nur das Konto löschen“ (Profile und Geräte gehen an den Admin, wie bisher).
+
+### Geändert
+- Update von Hand mit `deploy/update.sh X.Y.Z`: holt das Image zuerst (fehlt es, bleibt alles unverändert), sichert die Datenbank online, tauscht den Container (Lücke nur der Neustart) und rollt bei Fehlschlag mit den gesicherten Daten zurück.
+- Auswahlfelder im NODE-Stil: Statt des Browser-Pfeils zeichnen alle `select` einen flachen Pfeil in der Nebentextfarbe. Auf der Regeln-Seite ist „Art“ jetzt der Segment-Schalter [ Erlauben | Blocken ].
+
+### Behoben
+- Nutzer sahen auf Regeln, Listen und Sicherheit in der Profilleiste die Profile aller anderen samt „Standard“ (nur die Namen, ändern oder öffnen ging schon vorher nicht). Die Leiste zeigt jetzt nur die eigenen Profile. Der UI-Test prüft das für die Nutzerrolle, auch die Adressen mit fremdem Profil (`?p=`, Formularfeld `p`).
+- `deploy/docker-compose.yml` hat keinen Build-Fallback mehr. Vorher stoppte `docker compose up -d` bei einem noch nicht veröffentlichten Image Ostrich und baute lokal, der DNS war minutenlang weg. Jetzt bricht Compose ohne Image ab.
+
 ## [0.7.1] - 2026-12-20
 
 ### Geändert

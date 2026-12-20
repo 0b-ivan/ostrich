@@ -16,6 +16,8 @@ pub struct Compiled {
     pub policy: Policy,
     /// Eigener Upstream des Profils: (Nummer für den Cache-Schlüssel, Adresse). `None` = Vorgabe des Servers.
     pub upstream: Option<(u8, String)>,
+    /// Eigener Ausweich-Upstream (Adresse), danach folgt die Kette des Servers.
+    pub fallback: Option<String>,
 }
 
 impl Compiled {
@@ -26,6 +28,7 @@ impl Compiled {
             safe,
             policy,
             upstream: None,
+            fallback: None,
         }
     }
 }

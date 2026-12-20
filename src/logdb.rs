@@ -62,6 +62,8 @@ pub trait LogStore: Send + Sync {
     /// Löscht Einträge vor `cutoff` (Unix-Sekunden), gibt die Zahl zurück.
     fn prune(&self, cutoff: u64) -> Result<usize, String>;
     fn clear(&self) -> Result<usize, String>;
+    /// Löscht alle Einträge dieser Geräte (interne Kennungen), gibt die Zahl zurück.
+    fn delete_devices(&self, names: &[String]) -> Result<usize, String>;
     /// (Zeilen, Bytes auf der Platte)
     fn stats(&self) -> Result<(u64, u64), String>;
 }
@@ -328,6 +330,24 @@ impl LogStore for LogDb {
         })
     }
 
+    fn delete_devices(&self, names: &[String]) -> Result<usize, String> {
+        if names.is_empty() {
+            return Ok(0);
+        }
+        self.with(|c| {
+            let mut n = 0;
+            for d in names {
+                n += c
+                    .execute("DELETE FROM log WHERE device = ?1", [d])
+                    .map_err(err)?;
+            }
+            // Gelöschte Zeilen sollen auch nicht mehr in der Datei stehen.
+            c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")
+                .map_err(err)?;
+            Ok(n)
+        })
+    }
+
     fn stats(&self) -> Result<(u64, u64), String> {
         self.with(|c| {
             let n: i64 = c
@@ -378,6 +398,34 @@ mod tests {
         assert!(rows[1].1.blocked && rows[1].1.device.as_deref() == Some("pixel"));
         // Zweiter Start importiert nichts mehr.
         assert_eq!(db.init(&dir).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn geraete_lassen_sich_aus_dem_log_loeschen() {
+        let d = std::env::temp_dir().join(crate::auth::random_hex(8));
+        std::fs::create_dir_all(&d).unwrap();
+        let db = LogDb::new(d.join("log.db"));
+        db.init(&d.join("log")).unwrap();
+        let ev = |dev: &str| Event {
+            ts: 100,
+            device: Some(dev.into()),
+            qname: "a.example".into(),
+            qtype: "A".into(),
+            blocked: false,
+            reason: "",
+            detail: Detail::default(),
+        };
+        db.append(&[ev("anna1"), ev("anna2"), ev("tom1")]).unwrap();
+        assert_eq!(db.delete_devices(&[]).unwrap(), 0);
+        assert_eq!(
+            db.delete_devices(&["anna1".into(), "anna2".into()])
+                .unwrap(),
+            2
+        );
+        let rows = db.search(&Query::default()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1.device.as_deref(), Some("tom1"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

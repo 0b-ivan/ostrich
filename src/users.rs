@@ -75,6 +75,7 @@ const ALLOWED: &[&str] = &[
     "/logout",
     "/account",
     "/account/password",
+    "/account/delete",
     "/account/share",
 ];
 
@@ -167,6 +168,11 @@ pub fn check(
                 return Err("Fremdes oder gesperrtes Profil");
             }
         }
+        "/account/delete" => {
+            if post && crate::accountdel::can_self_delete(st, user).is_err() {
+                return Err("Nur der Admin löscht dieses Konto");
+            }
+        }
         "/setup/new" => {
             if own_devices >= max_devices_for(st, user) {
                 return Err("Zu viele Geräte");
@@ -217,6 +223,7 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
         Some("name") => o.push_str("<p class=\"notice\">Name ungültig oder schon vergeben (a–z, 0–9, „-“, 2–20 Zeichen).</p>"),
         Some("pw") => o.push_str("<p class=\"notice\">Passwort zu kurz (mindestens 10 Zeichen).</p>"),
         Some("viele") => o.push_str("<p class=\"notice\">Zu viele Nutzer.</p>"),
+        Some("admin") => o.push_str("<p class=\"notice\">Das letzte Admin-Konto lässt sich nicht löschen.</p>"),
         Some("fehler") => o.push_str("<p class=\"notice\">Speichern fehlgeschlagen.</p>"),
         Some("ok") => o.push_str("<p class=\"notice\">Gespeichert.</p>"),
         _ => {}
@@ -268,7 +275,9 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
 pub fn delete_confirm(id: &str) -> Resp {
     let n = esc(id);
     let body = format!(
-        "<div class=\"row\"><h1>Nutzer löschen</h1></div><p class=\"notice\"><strong>Achtung:</strong> <b>{n}</b> wird gelöscht. Seine Profile und Geräte gehen an dich (Admin) über. Das lässt sich nicht rückgängig machen.</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><button class=\"btn\">[ Löschen ]</button><a href=\"/users\">Abbrechen</a></form>"
+        "<div class=\"row\"><h1>Nutzer löschen</h1></div><p class=\"notice\"><strong>Achtung:</strong> <b>{n}</b> wird gelöscht. Das lässt sich nicht rückgängig machen. Du hast zwei Wege:</p>\
+<h2>Alles löschen</h2><p>Profile, Geräte samt Schlüsseln, Log, Statistik und Foto verschwinden. Die Geräte des Nutzers haben danach kein Internet mehr, bis er sie umstellt.</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><input type=\"hidden\" name=\"mode\" value=\"alles\"><button class=\"btn\">[ Alles löschen ]</button></form>\
+<h2>Nur das Konto löschen</h2><p>Profile und Geräte gehen an dich (Admin) über und filtern weiter.</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><button class=\"btn\">[ Konto löschen, Daten übernehmen ]</button><a href=\"/users\">Abbrechen</a></form>"
     );
     page("users", "Nutzer löschen", &body, true)
 }
@@ -299,6 +308,7 @@ pub fn account_page(st: &State, user: &str, msg: Option<&str>) -> Resp {
     } else {
         o.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/account/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort (mindestens 10 Zeichen)<input name=\"new\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
     }
+    o.push_str("<h2>Konto löschen</h2><p class=\"mute\">Löscht dein Konto mit allen Profilen, Geräten, dem Log und der Statistik. Vorher zeigt dir die nächste Seite, wie du deine Geräte abmeldest.</p><p><a class=\"btn\" href=\"/account/delete\">[ Konto löschen … ]</a></p>");
     page("account", "Einstellungen", &o, true)
 }
 
@@ -390,6 +400,16 @@ mod tests {
         // Kinderprofil: lesen ja, schreiben nein
         assert!(check(&s, "anna", false, "/rules", Some("kind"), &no, &no).is_ok());
         assert!(check(&s, "anna", true, "/rules/add", Some("kind"), &no, &no).is_err());
+    }
+
+    #[test]
+    fn konto_loeschen_nicht_mit_kinderprofil() {
+        let s = st();
+        let no = HashMap::new();
+        // Anna besitzt ein Kinderprofil, Tom nicht.
+        assert!(check(&s, "anna", false, "/account/delete", None, &no, &no).is_ok());
+        assert!(check(&s, "anna", true, "/account/delete", None, &no, &no).is_err());
+        assert!(check(&s, "tom", true, "/account/delete", None, &no, &no).is_ok());
     }
 
     #[test]

@@ -324,9 +324,16 @@ impl Resolver {
         let started = std::time::Instant::now();
         let upstream = match upstream_query(&msg, q) {
             Ok(bytes) => {
-                self.upstream
-                    .query_via(prof.upstream.as_ref().map(|(_, u)| u.as_str()), bytes)
-                    .await
+                // Mit eigenem Upstream: er, dann der eigene Fallback, dann der Server. Ohne: der Server, dann der
+                // eigene Fallback.
+                let own: Vec<&str> = prof.upstream.iter().map(|(_, u)| u.as_str()).collect();
+                let fb: Vec<&str> = prof.fallback.as_deref().into_iter().collect();
+                if own.is_empty() {
+                    self.upstream.query_via(&[], &fb, bytes).await
+                } else {
+                    let chain: Vec<&str> = own.into_iter().chain(fb).collect();
+                    self.upstream.query_via(&chain, &[], bytes).await
+                }
             }
             Err(e) => Err(e),
         };
@@ -497,7 +504,8 @@ impl Resolver {
             .checked_sub(1)
             .and_then(|i| crate::views::UPSTREAM_PRESETS.get(i as usize))
             .map(|(_, u)| *u);
-        match self.upstream.query_via(via, wire).await {
+        let chain: Vec<&str> = via.into_iter().collect();
+        match self.upstream.query_via(&chain, &[], wire).await {
             Ok(out) => {
                 let prof = self.profiles.load().default_profile().clone();
                 if Self::inspect(&out, &key.name, &prof).is_none() {
