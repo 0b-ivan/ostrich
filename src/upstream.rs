@@ -189,7 +189,7 @@ impl DohTransport for HttpsClient {
             .uri(url)
             .header("content-type", "application/dns-message")
             .header("accept", "application/dns-message")
-            .body(Full::new(wire))
+            .body(Full::new(wire.clone()))
             .map_err(|e| e.to_string())?;
         let fut = self.request(req);
         let resp = tokio::time::timeout(Duration::from_secs(secs), fut)
@@ -199,12 +199,65 @@ impl DohTransport for HttpsClient {
         if !resp.status().is_success() {
             return Err(format!("upstream status {}", resp.status()));
         }
-        let body = tokio::time::timeout(Duration::from_secs(secs), resp.into_body().collect())
-            .await
-            .map_err(|_| "upstream timeout".to_string())?
-            .map_err(|e| e.to_string())?;
-        Ok(body.to_bytes().to_vec())
+        // Eine DNS-Nachricht ist höchstens 64 KiB groß; mehr ist kein DNS.
+        let body = tokio::time::timeout(
+            Duration::from_secs(secs),
+            http_body_util::Limited::new(resp.into_body(), 65_535).collect(),
+        )
+        .await
+        .map_err(|_| "upstream timeout".to_string())?
+        .map_err(|e| format!("upstream: {e}"))?;
+        let out = body.to_bytes().to_vec();
+        check_response(&wire, &out)?;
+        Ok(out)
     }
+}
+
+/// Länge des Fragenteils (Name, Typ, Klasse) einer Nachricht mit genau einer Frage ab Byte 12.
+fn question_len(msg: &[u8]) -> Option<usize> {
+    let mut i = 12;
+    loop {
+        let l = *msg.get(i)? as usize;
+        if l == 0 {
+            i += 1;
+            break;
+        }
+        // Kompression ist im Fragenteil unzulässig.
+        if l & 0xc0 != 0 {
+            return None;
+        }
+        i += 1 + l;
+    }
+    let end = i + 4;
+    (end <= msg.len()).then_some(end - 12)
+}
+
+/// Prüft, dass `resp` die Antwort auf `query` ist: Antwort-Bit, gleiche ID und Opcode, genau eine Frage, die der
+/// gestellten entspricht (Groß-/Kleinschreibung egal). Sonst ist es keine verwertbare Antwort dieses Ziels.
+pub(crate) fn check_response(query: &[u8], resp: &[u8]) -> Result<(), String> {
+    let bad = |m: &str| Err(format!("upstream: {m}"));
+    if resp.len() < 12 {
+        return bad("Antwort zu kurz");
+    }
+    if resp[0..2] != query[..2.min(query.len())] {
+        return bad("falsche ID");
+    }
+    if resp[2] & 0x80 == 0 {
+        return bad("keine Antwort");
+    }
+    if (resp[2] ^ query[2]) & 0x78 != 0 {
+        return bad("falscher Opcode");
+    }
+    if resp[4..6] != [0, 1] {
+        return bad("falsche Zahl Fragen");
+    }
+    let (Some(ql), Some(rl)) = (question_len(query), question_len(resp)) else {
+        return bad("Frage unlesbar");
+    };
+    if ql != rl || !query[12..12 + ql].eq_ignore_ascii_case(&resp[12..12 + rl]) {
+        return bad("Frage passt nicht");
+    }
+    Ok(())
 }
 
 /// DNS-Anfrage „example.com A“ als Testanfrage.
@@ -443,5 +496,39 @@ mod tests {
         let s = u.status();
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].0, "https://b.example/q");
+    }
+
+    fn frage(name: &[&str]) -> Vec<u8> {
+        let mut q = vec![0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0];
+        for l in name {
+            q.push(l.len() as u8);
+            q.extend_from_slice(l.as_bytes());
+        }
+        q.extend([0, 0, 1, 0, 1]);
+        q
+    }
+
+    #[test]
+    fn antwort_muss_zur_frage_passen() {
+        let q = frage(&["Example", "com"]);
+        let mut r = frage(&["example", "COM"]);
+        r[2] = 0x81;
+        assert!(check_response(&q, &r).is_ok());
+        let mut r2 = r.clone();
+        r2[2] = 0x01;
+        assert!(check_response(&q, &r2).is_err(), "Antwort-Bit fehlt");
+        let mut r3 = r.clone();
+        r3[1] = 0;
+        assert!(check_response(&q, &r3).is_err(), "andere ID");
+        let mut r4 = frage(&["example", "org"]);
+        r4[2] = 0x81;
+        assert!(check_response(&q, &r4).is_err(), "andere Frage");
+        let mut r5 = r.clone();
+        r5[5] = 2;
+        assert!(check_response(&q, &r5).is_err(), "zwei Fragen");
+        assert!(check_response(&q, &r[..8]).is_err(), "zu kurz");
+        let mut r6 = r.clone();
+        r6[2] |= 0x28;
+        assert!(check_response(&q, &r6).is_err(), "anderer Opcode");
     }
 }
