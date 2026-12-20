@@ -5,10 +5,19 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.6.0] - 2026-12-20
+
+### Wichtig beim Update
+- **Datenbank statt Dateien:** Der Zustand liegt in `data/ostrich.db`, das Query-Log in `data/log.db` (beide SQLite). Vor dem Update `data/` sichern (siehe `docs/betrieb.md`). Der Container braucht Schreibrecht auf `data/`. Der Rückweg auf 0.5.5 startet leer: vorher `ostrich state-export` ausführen.
+- **Festes Image:** `deploy/docker-compose.yml` nutzt `ghcr.io/0b-ivan/ostrich:0.6.0` statt `:main`. Ein Update ist damit ein bewusster Schritt: Tag ändern, `pull`, `up -d`.
+- 0.5.4 und 0.5.5 enthielten die SQLite-Umstellung nie. Sie kam erst danach auf `main` (das Image `:main` meldete sich trotzdem als 0.5.5). Hier ist sie erstmals Teil eines Release.
+
 ### Hinzugefügt
 - Einrichtungslink pro Gerät: Beim Anlegen oder Neu-Anmelden eines Geräts zeigt die Geräteseite einen Link `/e/…`, den du dem Gerät schicken kannst. Er braucht keinen Login, gilt 7 Tage und erkennt das System: iPhone/Mac bekommen „Profil laden“, Android Hostname und Schritte, Windows ein PowerShell-Skript für DoH, Linux die Anleitung. Der Token ist verschlüsselt und beglaubigt (Serverschlüssel `data/setuplink.key`), Ostrich speichert den Geräteschlüssel dafür nicht. Neu Anmelden oder Löschen des Geräts entwertet den Link.
 
 ### Geändert
+- Zustand (Profile, Geräte, Nutzer, Einstellungen) liegt in SQLite (`data/ostrich.db`) statt in `state.toml`. Eine vorhandene `state.toml` wird beim ersten Start automatisch übernommen und als `state.toml.migrated` aufgehoben. Rückweg und Sicherung: `ostrich state-export <Datenverzeichnis> <Datei.toml>`, Einspielen mit `ostrich state-import`. Der Speicher ist hinter einer Schnittstelle (`Backend`) gekapselt, damit später Postgres passt.
+- Query-Log in SQLite (`data/log.db`) statt Tagesdateien. Die Log-Seite durchsucht mit Filter (Domain, Gerät, Aktion) das ganze gespeicherte Log, mit „Ältere Anfragen“; Nutzer sehen weiter nur ihre eigenen Geräte. Geschrieben wird gebündelt im Hintergrund, der DNS-Pfad bleibt unverändert. Alte Tagesdateien werden beim ersten Start übernommen (danach `log/*.ndjson.gz.imported`, löschbar). REST: `GET /api/v1/log` kennt `q`, `device`, `action`, `since`, `before` und liefert `next`.
 - Oben rechts steht jetzt der angemeldete Nutzer mit Name und Foto in Graustufen (ohne Foto: Initialen). Ein Klick öffnet ein Menü mit „Einstellungen“ (bei Nutzern „Konto“) und „Abmelden“. „Einstellungen“ ist damit nicht mehr in der Hauptleiste; die zweite Leiste (Allgemein, Nutzer, SSO, Sicherung) bleibt. Das Menü braucht kein JavaScript.
 - Das Foto kommt aus dem SSO-Claim `picture`. Ostrich lädt es einmal beim Login selbst (nur https, max. 256 KiB, PNG/JPEG/GIF/WebP) und liefert es unter `/avatar` aus. Der Browser spricht nie mit dem Anmeldeserver.
 - Neue Startseite nach dem Login (Reiter „Start“) statt direkt im Log: Zustand in einem Satz (Upstream), Anfragen, Blocks und geschätzte Ersparnis von heute, die eigenen Geräte mit „zuletzt gesehen“ und Einrichtungsstand, offene Hinweise aus der Glocke und Schnellaktionen. Nutzer sehen nur ihre Geräte und Zähler. Das Log bleibt ein eigener Reiter.
@@ -32,7 +41,6 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [0.5.5] - 2026-12-20
 
 ### Geändert
-- Query-Log in SQLite (`data/log.db`) statt Tagesdateien. Die Log-Seite durchsucht mit Filter (Domain, Gerät, Aktion) das ganze gespeicherte Log, mit „Ältere Anfragen“; Nutzer sehen weiter nur ihre eigenen Geräte. Geschrieben wird gebündelt im Hintergrund, der DNS-Pfad bleibt unverändert. Alte Tagesdateien werden beim ersten Start übernommen (danach `log/*.ndjson.gz.imported`, löschbar). REST: `GET /api/v1/log` kennt `q`, `device`, `action`, `since`, `before` und liefert `next`.
 - Gerätenamen gelten pro Nutzer: Jedes Gerät eines Nutzers bekommt eine interne Zufalls-Kennung, der gewählte Name ist nur noch das Anzeige-Label (in Geräteliste, Log, Statistik, Karte, API). Zwei Nutzer können beide „handy“ nennen. Bestehende Geräte, Adressen und QR-Codes ändern sich nicht.
 
 ## [0.5.4] - 2026-12-20
@@ -41,7 +49,6 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Nur SSO (Passwort-Login aus): `/login` leitet gleich zum Anmeldeserver weiter, ohne die Ostrich-Seite zu zeigen. Nach Abmelden und Fehlern erscheint die Seite, keine Endlosschleife. Der Notzugang über 127.0.0.1 bleibt. Abschaltbar unter Einstellungen → SSO. Die Seite ist eine mittige Karte mit Knopf über die ganze Breite („Mit <Anmeldeserver> anmelden“), Kontextzeile und Hinweis „Abgemeldet“.
 
 ### Geändert
-- Zustand (Profile, Geräte, Nutzer, Einstellungen) liegt in SQLite (`data/ostrich.db`) statt in `state.toml`. Eine vorhandene `state.toml` wird beim ersten Start automatisch übernommen und als `state.toml.migrated` aufgehoben. Rückweg und Sicherung: `ostrich state-export <Datenverzeichnis> <Datei.toml>`, Einspielen mit `ostrich state-import`. Der Speicher ist hinter einer Schnittstelle (`Backend`) gekapselt, damit später Postgres passt.
 - Abhängigkeit `base64` 0.23.
 
 ## [0.5.3] - 2026-12-20
