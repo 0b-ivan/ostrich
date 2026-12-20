@@ -20,7 +20,7 @@ services:
   # Ist er soweit, erscheint unter „Meldungen“ die Empfehlung zum Umschalten. Genutzt wird er erst nach deinem Ok.
   # Nicht gewollt: diesen Block löschen oder `shadow_upstream = ""` in ostrich.toml setzen.
   unbound:
-    image: mvance/unbound:latest
+    image: mvance/unbound:1.21.1   # fester Stand statt :latest, damit ein `pull` nichts Unerwartetes holt
     restart: unless-stopped
     network_mode: host        # lauscht nur auf 127.0.0.1:5335 (siehe unbound/unbound.conf)
     volumes:

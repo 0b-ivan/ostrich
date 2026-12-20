@@ -380,6 +380,73 @@ pub(crate) fn page_head(
     resp(StatusCode::OK, "text/html; charset=utf-8", html)
 }
 
+/// Server-Adresse (für Windows und Linux): die öffentliche Adresse des Hostnamens, bevorzugt IPv4.
+async fn server_ip(app: &App) -> Option<std::net::IpAddr> {
+    let host = [
+        &app.cfg.public_host,
+        &app.cfg.acme_domain,
+        &app.cfg.dot_domain,
+    ]
+    .into_iter()
+    .find(|h| !h.is_empty())
+    .cloned()?;
+    let it = tokio::net::lookup_host((host.as_str(), 443u16))
+        .await
+        .ok()?;
+    let v: Vec<_> = it.map(|a| a.ip()).collect();
+    v.iter().find(|i| i.is_ipv4()).or(v.first()).copied()
+}
+
+/// Öffentlicher Einrichtungslink `/e/<token>[/profil]`. Gilt nur, solange der Schlüssel zum Gerät passt.
+async fn setup_link(app: &App, rest: &str, query: &HashMap<String, String>, ua: &str) -> Resp {
+    let (tok, sub) = rest.split_once('/').unwrap_or((rest, ""));
+    let dead = || {
+        resp(
+            StatusCode::NOT_FOUND,
+            "text/plain",
+            "Link abgelaufen oder ungültig. Bitte einen neuen Link anfordern.\n",
+        )
+    };
+    let Some((name, key)) = crate::setuplink::open(&app.cfg.data_dir, tok, now_secs()) else {
+        return dead();
+    };
+    let st = app.store.snapshot();
+    let hash = crate::live::hash_key(&key);
+    if !st.devices.iter().any(|d| d.name == name && d.hash == hash) {
+        return dead();
+    }
+    let mut r = if sub == "profil" {
+        match crate::views::mobileconfig(app, &key, &name) {
+            Some(xml) => profile_response(&name, xml),
+            None => resp(
+                StatusCode::BAD_REQUEST,
+                "text/plain",
+                "Kein HTTPS konfiguriert.\n",
+            ),
+        }
+    } else {
+        let os = query
+            .get("os")
+            .and_then(|o| crate::devsetup::Os::parse(o))
+            .unwrap_or_else(|| crate::devsetup::Os::from_user_agent(ua));
+        let ip = server_ip(app).await;
+        let links = crate::devsetup::Links {
+            nav: format!("/e/{tok}"),
+            profile: format!("/e/{tok}/profil"),
+            qr_tok: None,
+        };
+        let body = format!(
+            "<div class=\"row\"><h1>Einrichtung</h1></div><p class=\"mute\">Gerät: <b>{}</b>. Diese Seite enthält den Schlüssel des Geräts. Gib den Link nicht weiter.</p><h2>Gerät einrichten</h2>{}",
+            esc(&st.device_label(&name)),
+            crate::devsetup::guide(app, os, ip, &key, &name, &links)
+        );
+        page("", "Einrichtung", &body, false)
+    };
+    r.headers_mut()
+        .insert("referrer-policy", "no-referrer".parse().unwrap());
+    r
+}
+
 fn cookie_token(req: &Request<Incoming>) -> Option<String> {
     cookie_named(req, "ostrich_session")
 }
@@ -671,6 +738,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             ),
         };
     }
+    if method == Method::GET
+        && let Some(rest) = path.strip_prefix("/e/")
+    {
+        return setup_link(&app, rest, &query, &login_ctx.user_agent).await;
+    }
     if !authed {
         return redirect("/login", None);
     }
@@ -778,25 +850,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 .get("os")
                 .and_then(|o| crate::devsetup::Os::parse(o))
                 .unwrap_or_else(|| crate::devsetup::Os::from_user_agent(&login_ctx.user_agent));
-            // Server-Adresse (für Windows und Linux): die öffentliche Adresse des Hostnamens, bevorzugt IPv4.
-            let host = [
-                &app.cfg.public_host,
-                &app.cfg.acme_domain,
-                &app.cfg.dot_domain,
-            ]
-            .into_iter()
-            .find(|h| !h.is_empty())
-            .cloned();
-            let ip = match host {
-                Some(h) => tokio::net::lookup_host((h.as_str(), 443u16))
-                    .await
-                    .ok()
-                    .and_then(|it| {
-                        let v: Vec<_> = it.map(|a| a.ip()).collect();
-                        v.iter().find(|i| i.is_ipv4()).or(v.first()).copied()
-                    }),
-                None => None,
-            };
+            let ip = server_ip(&app).await;
             let reveal = query
                 .get("rev")
                 .and_then(|t| {
