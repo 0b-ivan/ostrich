@@ -338,6 +338,74 @@ def meldungen_nutzer(page, admin):
     ctx.close()
 
 
+def konto_loeschen(page, admin):
+    """Nutzer löschen ihr Konto selbst: erst Anleitung, Name eintippen, danach ist alles weg. Kinderkonten nicht."""
+    for name, kid in (("loeschuser", ""), ("kindkonto", "1")):
+        form = {"id": name, "password": "passwort-12345"}
+        if kid:
+            form["kid"] = "1"
+        res = page.request.post(admin + "/users/new", headers={"Origin": admin}, form=form, max_redirects=0)
+        assert res.status == 303, res.status
+    ctx = page.context.browser.new_context()
+    m = ctx.new_page()
+
+    def login(who):
+        m.goto(admin + "/login")
+        m.get_by_label("Benutzer").fill(who)
+        m.get_by_label("Passwort").fill("passwort-12345")
+        m.keyboard.press("Enter")
+
+    login("loeschuser")
+    expect(m.locator("h1")).to_have_text("Start")
+    m.goto(admin + "/setup")
+    m.locator('form[action="/setup/new"] [name="name"]').first.fill("loeschhandy")
+    m.locator('form[action="/setup/new"] button').first.click()
+    m.goto(admin + "/account")
+    m.get_by_role("link", name="Konto löschen").click()
+    expect(m.locator("h1")).to_have_text("Konto löschen")
+    # Anleitung steht vor dem Knopf, für alle Plattformen.
+    body = m.locator("main")
+    for w in ("iPhone", "Android", "Privates DNS", "Windows", "kein Internet"):
+        expect(body).to_contain_text(w)
+    expect(body).to_contain_text("1 Gerät")
+    m.locator("h2", has_text="Geräte zuerst abmelden").scroll_into_view_if_needed()
+    screenshot(m, "konto-loeschen")
+    # Falscher Name: nichts passiert.
+    m.get_by_label("Tippe").fill("falsch")
+    m.get_by_role("button", name="Konto endgültig löschen").click()
+    expect(m.locator(".notice").first).to_contain_text("stimmt nicht")
+    m.goto(admin + "/start")
+    expect(m.locator("h1")).to_have_text("Start")
+    # Richtiger Name: abgemeldet, Konto weg.
+    m.goto(admin + "/account/delete")
+    m.get_by_label("Tippe").fill("loeschuser")
+    m.get_by_role("button", name="Konto endgültig löschen").click()
+    expect(m.locator("h1")).to_have_text("Anmelden")
+    expect(m.locator(".notice")).to_contain_text("gelöscht")
+    assert m.request.get(admin + "/start", max_redirects=0).status in (302, 303)
+    login("loeschuser")
+    expect(m.locator("h1")).to_have_text("Anmelden")
+    expect(m.locator(".notice")).to_contain_text("fehlgeschlagen")
+    # Der Admin sieht weder Konto noch Gerät.
+    page.goto(admin + "/users")
+    expect(page.locator("body")).not_to_contain_text("loeschuser")
+    page.goto(admin + "/setup")
+    expect(page.locator("body")).not_to_contain_text("loeschhandy")
+    # Kinderkonto: kein Löschen durch das Konto selbst, auch nicht per Direktaufruf.
+    login("kindkonto")
+    expect(m.locator("h1")).to_have_text("Start")
+    m.goto(admin + "/account/delete")
+    expect(m.locator("main")).to_contain_text("nur der Admin")
+    expect(m.get_by_role("button", name="Konto endgültig löschen")).to_have_count(0)
+    res = m.request.post(admin + "/account/delete", headers={"Origin": admin}, form={"confirm": "kindkonto"}, max_redirects=0)
+    assert res.status in (303, 403), res.status
+    m.goto(admin + "/start")
+    expect(m.locator("h1")).to_have_text("Start")
+    ctx.close()
+    page.goto(admin + "/users")
+    expect(page.locator("body")).to_contain_text("kindkonto")
+
+
 def karte_nutzer(page, admin):
     """Nutzer sehen die Karte nur mit eigenen Geräten und ohne Server-Interna."""
     res = page.request.post(
@@ -506,6 +574,7 @@ def check(page, folder, admin, doh, password):
     expect(page.locator(".loglist li:not(.head)").first).to_contain_text("×2")
     check_map(page, admin)
     meldungen_nutzer(page, admin)
+    konto_loeschen(page, admin)
     page.locator("details.user summary").click()
     page.get_by_role("button", name="Abmelden").click()
     expect(page.locator("h1")).to_have_text("Anmelden")
