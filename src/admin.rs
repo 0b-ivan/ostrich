@@ -151,7 +151,15 @@ fn safe_back(s: &str) -> &str {
     }
 }
 
+/// Wer oben rechts im Menü steht: Anzeigename und ob ein Foto da ist.
+#[derive(Clone, Default)]
+pub(crate) struct Face {
+    pub label: String,
+    pub photo: bool,
+}
+
 tokio::task_local! {
+    static FACE: Face;
     /// Angemeldeter Nutzer der laufenden Anfrage (`None` = Admin).
     static WHO: Option<String>;
     /// Eigenes Konto der Anfrage: Mitglied oder SSO-Admin (`None` = Passwort-Admin).
@@ -176,11 +184,17 @@ pub(crate) fn view_state(app: &App) -> crate::state::State {
 /// zweite Leiste. Die Adressen der Seiten bleiben, wie sie waren.
 struct Group {
     label: &'static str,
+    /// Nicht in der Hauptleiste, sondern im Nutzer-Menü. Die zweite Leiste gibt es trotzdem.
+    menu: bool,
     pages: Vec<(&'static str, &'static str)>,
 }
 
 fn nav_groups() -> Vec<Group> {
-    let g = |label, pages| Group { label, pages };
+    let g = |label, pages| Group {
+        label,
+        menu: false,
+        pages,
+    };
     if who().is_some() {
         return vec![
             g("Start", vec![("start", "Start")]),
@@ -195,7 +209,10 @@ fn nav_groups() -> Vec<Group> {
                 ],
             ),
             g("Geräte", vec![("devices", "Geräte")]),
-            g("Konto", vec![("account", "Konto")]),
+            Group {
+                menu: true,
+                ..g("Konto", vec![("account", "Konto")])
+            },
         ];
     }
     let mut overview = vec![("stats", "Statistik")];
@@ -216,15 +233,18 @@ fn nav_groups() -> Vec<Group> {
             ],
         ),
         g("Geräte", vec![("devices", "Geräte")]),
-        g(
-            "Einstellungen",
-            vec![
-                ("settings", "Allgemein"),
-                ("users", "Nutzer"),
-                ("sso", "SSO"),
-                ("backup", "Sicherung"),
-            ],
-        ),
+        Group {
+            menu: true,
+            ..g(
+                "Einstellungen",
+                vec![
+                    ("settings", "Allgemein"),
+                    ("users", "Nutzer"),
+                    ("sso", "SSO"),
+                    ("backup", "Sicherung"),
+                ],
+            )
+        },
     ]
 }
 
@@ -244,6 +264,7 @@ pub(crate) fn page_head(
         let groups = nav_groups();
         let items: String = groups
             .iter()
+            .filter(|g| !g.menu)
             .map(|g| {
                 format!(
                     "<a href=\"/{}\"{}>{}</a>",
@@ -278,7 +299,51 @@ pub(crate) fn page_head(
                 format!("<nav class=\"sub\" aria-label=\"Unterseiten\">{l}</nav>")
             })
             .unwrap_or_default();
-        let logout = "<form method=\"post\" action=\"/logout\"><button class=\"btn small\">Abmelden</button></form>";
+        let me = FACE.try_with(Clone::clone).unwrap_or_default();
+        let initials: String = {
+            let w: Vec<&str> = me
+                .label
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|p| !p.is_empty())
+                .collect();
+            let mut i: Vec<char> = w.iter().filter_map(|p| p.chars().next()).take(2).collect();
+            if i.len() == 1 {
+                i.extend(w[0].chars().skip(1).take(1));
+            }
+            i.iter().collect::<String>().to_uppercase()
+        };
+        let face = if me.photo {
+            "<img class=\"face\" src=\"/avatar\" alt=\"\" width=\"28\" height=\"28\">".to_string()
+        } else {
+            format!(
+                "<span class=\"face\" aria-hidden=\"true\">{}</span>",
+                esc(&initials)
+            )
+        };
+        let (menu_href, menu_label, menu_cur) = match groups.iter().find(|g| g.menu) {
+            Some(g) => (
+                format!("/{}", g.pages[0].0),
+                g.label,
+                g.pages.iter().any(|(k, _)| *k == current),
+            ),
+            None => (String::new(), "", false),
+        };
+        let menu_link = if menu_href.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<a href=\"{menu_href}\"{}>{menu_label}</a>",
+                if menu_cur {
+                    " aria-current=\"page\""
+                } else {
+                    ""
+                }
+            )
+        };
+        let logout = format!(
+            "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\">{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
+            esc(&me.label)
+        );
         // Glocke für die Meldungen (nur Admin), immer sichtbar, Zähler bei offenen Meldungen.
         let bell = if who().is_none() {
             let open = crate::watch::COUNT.load(std::sync::atomic::Ordering::Relaxed);
@@ -651,9 +716,44 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     let me_now = token
         .as_deref()
         .and_then(|t| app.sessions.me(t, now_secs()));
-    ME.scope(me_now, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
+    let face = {
+        let st = app.store.snapshot();
+        // Konto, dessen Name und Foto oben stehen: Mitglied oder Admin mit eigenem SSO-Konto.
+        let acct = who.clone().or_else(|| me_now.clone());
+        match acct
+            .as_deref()
+            .and_then(|u| st.users.iter().find(|x| x.id == u))
+        {
+            None => Face {
+                label: app.cfg.admin_user.clone(),
+                photo: false,
+            },
+            Some(user) => Face {
+                label: if user.name.is_empty() {
+                    user.id.clone()
+                } else {
+                    user.name.clone()
+                },
+                photo: crate::avatar::exists(&app, &user.id),
+            },
+        }
+    };
+    FACE.scope(face, ME.scope(me_now, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
         (Method::GET, "/") => redirect("/start", None),
         (Method::GET, "/start") => crate::start::start_page(&app),
+        (Method::GET, "/avatar") => match who
+            .clone()
+            .or_else(me)
+            .and_then(|u| crate::avatar::read(&app, &u))
+        {
+            Some((ct, bytes)) => {
+                let mut r = resp(StatusCode::OK, ct, bytes);
+                r.headers_mut()
+                    .insert("cache-control", "private, max-age=3600".parse().unwrap());
+                r
+            }
+            None => resp(StatusCode::NOT_FOUND, "text/plain", "kein Foto\n"),
+        },
         (Method::POST, "/logout") => {
             if let Some(t) = token {
                 app.sessions.destroy(&t);
@@ -1634,6 +1734,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 return redirect("/users?m=fehler", None);
             }
             app.sessions.drop_user(&id);
+            crate::avatar::remove(&app, &id);
             redirect("/users?m=ok", None)
         }
         (Method::GET, "/users/confirm") => {
@@ -1724,7 +1825,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             go("/lists")
         }
         _ => resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
-    } })).await
+    } }))).await
 }
 
 /// Ausgewählte Teile aus Formular- oder Query-Feldern `p_<teil>`.
@@ -2877,7 +2978,7 @@ fn sso_card(title: &str, note: &str, app: &App, button: &str) -> String {
 
 /// Anmeldung per OIDC: `/login/oidc` schickt zum Anmeldeserver, `/login/oidc/callback` nimmt den Code an.
 async fn oidc_route(
-    app: &App,
+    app: &Arc<App>,
     path: &str,
     query: &HashMap<String, String>,
     bind: Option<String>,
@@ -2940,6 +3041,13 @@ async fn oidc_route(
         Ok(u) => u,
         Err(e) => return fail(&e),
     };
+    if !id.extras.picture.is_empty() {
+        tokio::spawn(crate::avatar::refresh(
+            app.clone(),
+            account.clone(),
+            id.extras.picture.clone(),
+        ));
+    }
     // Admin: sieht weiter alles (`who` = None), hat aber ein eigenes Konto für eigene Profile und Geräte.
     let (who, me) = match &id.role {
         crate::oidc::Role::Admin => (None, Some(account)),

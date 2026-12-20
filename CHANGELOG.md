@@ -6,11 +6,10 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Geändert
+- Oben rechts steht jetzt der angemeldete Nutzer mit Name und Foto in Graustufen (ohne Foto: Initialen). Ein Klick öffnet ein Menü mit „Einstellungen“ (bei Nutzern „Konto“) und „Abmelden“. „Einstellungen“ ist damit nicht mehr in der Hauptleiste; die zweite Leiste (Allgemein, Nutzer, SSO, Sicherung) bleibt. Das Menü braucht kein JavaScript.
+- Das Foto kommt aus dem SSO-Claim `picture`. Ostrich lädt es einmal beim Login selbst (nur https, max. 256 KiB, PNG/JPEG/GIF/WebP) und liefert es unter `/avatar` aus. Der Browser spricht nie mit dem Anmeldeserver.
 - Neue Startseite nach dem Login (Reiter „Start“) statt direkt im Log: Zustand in einem Satz (Upstream), Anfragen, Blocks und geschätzte Ersparnis von heute, die eigenen Geräte mit „zuletzt gesehen“ und Einrichtungsstand, offene Hinweise aus der Glocke und Schnellaktionen. Nutzer sehen nur ihre Geräte und Zähler. Das Log bleibt ein eigener Reiter.
-
-### Geändert
 - Leere Zustände zeigen den nächsten Schritt: Das Log ohne Gerät bietet „Erstes Gerät anlegen“, mit Geräten aber ohne Anfragen die Geräteliste mit Link zur Einrichtung, und bei aktivem Filter „Filter lockern“. Der Platzhalter mit `<schlüssel>` entfällt. Auch Regeln, Listen und Geräte erklären, was zu tun ist.
-
 - Admin ist eine Rolle, kein gemeinsamer Nutzer: Jeder Admin, der sich per SSO anmeldet, bekommt ein eigenes Konto (Kennung aus dem Benutzernamen, an die `sub` gebunden) mit eigenem Profil. Neue Profile und Geräte gehören ihm, so bleiben Gerätenamen getrennt. Ein Admin sieht weiter alle Geräte, Profile und Logs. Der Passwort-Admin bleibt der Notzugang. Die Nutzerseite zeigt „Admin“. Datenbank-Schema 2 (Spalte `is_admin`, wird beim Start angelegt).
 ### Entfernt
 - Cloudflare Access für die Admin-Oberfläche (`access_listen`, `access_team`, `access_aud`). Die Oberfläche läuft mit Passwort oder SSO. Die JWT-Signaturprüfung für SSO bleibt (`src/jwt.rs`). Die drei Schlüssel in `ostrich.toml` werden ignoriert.
