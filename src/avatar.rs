@@ -80,8 +80,8 @@ pub fn public_ip(ip: std::net::IpAddr) -> bool {
     }
 }
 
-/// Löst den Host auf und verlangt, dass alle Adressen öffentlich sind.
-async fn host_public(url: &str) -> bool {
+/// Löst den Host auf und verlangt, dass alle Adressen öffentlich sind. Liefert diese Adressen.
+async fn resolve_public(url: &str) -> Option<Vec<std::net::SocketAddr>> {
     let host = url
         .strip_prefix("https://")
         .and_then(|r| r.split(['/', '?', '#']).next())
@@ -99,10 +99,46 @@ async fn host_public(url: &str) -> bool {
     {
         Ok(Ok(addrs)) => {
             let v: Vec<_> = addrs.collect();
-            !v.is_empty() && v.iter().all(|a| public_ip(a.ip()))
+            (!v.is_empty() && v.iter().all(|a| public_ip(a.ip()))).then_some(v)
         }
-        _ => false,
+        _ => None,
     }
+}
+
+/// Resolver, der nur die schon geprüften Adressen kennt. So wird der Name genau einmal aufgelöst und die
+/// Verbindung geht an genau diese Adressen (kein DNS-Rebinding). SNI und Host bleiben der Name.
+#[derive(Clone)]
+pub struct Pinned(Vec<std::net::SocketAddr>);
+
+impl tower_service::Service<hyper_util::client::legacy::connect::dns::Name> for Pinned {
+    type Response = std::vec::IntoIter<std::net::SocketAddr>;
+    type Error = std::io::Error;
+    type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(
+        &mut self,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _: hyper_util::client::legacy::connect::dns::Name) -> Self::Future {
+        std::future::ready(Ok(self.0.clone().into_iter()))
+    }
+}
+
+#[allow(deprecated)]
+fn pinned_client(addrs: Vec<std::net::SocketAddr>) -> crate::upstream::PinnedClient {
+    let mut http =
+        hyper_util::client::legacy::connect::HttpConnector::new_with_resolver(Pinned(addrs));
+    http.enforce_http(false);
+    let https = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+        .expect("tls provider")
+        .https_only()
+        .enable_http1()
+        .wrap_connector(http);
+    hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new()).build(https)
 }
 
 pub fn read(app: &App, uid: &str) -> Option<(&'static str, Vec<u8>)> {
@@ -122,13 +158,17 @@ pub async fn refresh(app: Arc<App>, uid: String, url: String) {
     if path.is_file() && std::fs::read_to_string(&url_file).is_ok_and(|u| u == url) {
         return;
     }
-    if !url_ok(&url) || !host_public(&url).await {
+    if !url_ok(&url) {
         return;
     }
+    let Some(addrs) = resolve_public(&url).await else {
+        return;
+    };
+    let client = pinned_client(addrs);
     // Weiterleitungen folgt der Client nicht (Status 3xx zählt als Fehler). Kurzes Zeitlimit.
     let Ok(Ok(bytes)) = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        crate::upstream::fetch_bytes(&app.client, &url, MAX_BYTES),
+        crate::upstream::fetch_bytes_with(&client, &url, MAX_BYTES),
     )
     .await
     else {
