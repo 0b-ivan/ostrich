@@ -12,6 +12,25 @@ pub const MAX_PROFILES: usize = 5;
 pub const MAX_DEVICES: usize = 10;
 pub const MAX_USERS: usize = 20;
 
+/// Grenze für Profile eines Nutzers: sein eigener Wert (vom Anmeldeserver), sonst die Vorgabe.
+pub fn max_profiles_for(st: &State, user: &str) -> usize {
+    st.users
+        .iter()
+        .find(|u| u.id == user)
+        .map(|u| u.max_profiles as usize)
+        .filter(|n| *n > 0)
+        .unwrap_or(MAX_PROFILES)
+}
+
+pub fn max_devices_for(st: &State, user: &str) -> usize {
+    st.users
+        .iter()
+        .find(|u| u.id == user)
+        .map(|u| u.max_devices as usize)
+        .filter(|n| *n > 0)
+        .unwrap_or(MAX_DEVICES)
+}
+
 /// Seiten, die ein Mitglied aufrufen darf. Alles andere (Einstellungen, Statistik, Karte, Nutzer, Zeitpläne,
 /// Listen neu laden, Altzugang) ist dem Admin vorbehalten.
 const ALLOWED: &[&str] = &[
@@ -122,7 +141,7 @@ pub fn check(
         .count();
     match path {
         "/profiles/new" => {
-            if own_profiles >= MAX_PROFILES {
+            if own_profiles >= max_profiles_for(st, user) {
                 return Err("Zu viele Profile");
             }
             if let Some(src) = get("from").strip_prefix("copy:")
@@ -137,7 +156,7 @@ pub fn check(
             }
         }
         "/setup/new" => {
-            if own_devices >= MAX_DEVICES {
+            if own_devices >= max_devices_for(st, user) {
                 return Err("Zu viele Geräte");
             }
             if !unlocked(st, user, get("profile")) {
@@ -202,8 +221,25 @@ pub fn users_page(st: &State, msg: Option<&str>, mode: Mode) -> Resp {
                 .map(|p| format!("{}{}", esc(&p.name), if p.kid { " (Kind)" } else { "" }))
                 .collect();
             o.push_str(&format!(
-                "<tr><td>{id}</td><td>{profs}</td><td>{share}</td><td><form method=\"post\" action=\"/users/password\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input name=\"password\" type=\"password\" minlength=\"10\" placeholder=\"neues Passwort\" autocomplete=\"new-password\" required><button class=\"btn small\">[ Setzen ]</button></form> <a href=\"/users/confirm?id={id}\">Löschen</a></td></tr>",
+                "<tr><td>{id}{who}</td><td>{profs}</td><td>{share}</td><td><form method=\"post\" action=\"/users/password\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input name=\"password\" type=\"password\" minlength=\"10\" placeholder=\"neues Passwort\" autocomplete=\"new-password\" required><button class=\"btn small\">[ Setzen ]</button></form> <a href=\"/users/confirm?id={id}\">Löschen</a></td></tr>",
                 id = esc(&u.id),
+                who = {
+                    let mut t: Vec<String> = vec![];
+                    if !u.oidc.is_empty() {
+                        t.push("SSO".into());
+                    }
+                    if !u.name.is_empty() {
+                        t.push(esc(&u.name));
+                    }
+                    if !u.email.is_empty() {
+                        t.push(esc(&u.email));
+                    }
+                    if t.is_empty() {
+                        String::new()
+                    } else {
+                        format!("<br><span class=\"mute\">{}</span>", t.join(" · "))
+                    }
+                },
                 profs = if profs.is_empty() { "–".into() } else { profs.join(", ") },
                 share = if u.share_log { "sichtbar" } else { "nur Zähler" },
             ));
@@ -283,13 +319,13 @@ mod tests {
                 id: "anna".into(),
                 hash: String::new(),
                 share_log: false,
-                oidc: String::new(),
+                ..Default::default()
             },
             User {
                 id: "tom".into(),
                 hash: String::new(),
                 share_log: true,
-                oidc: String::new(),
+                ..Default::default()
             },
         ];
         s

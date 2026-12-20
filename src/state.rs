@@ -96,6 +96,30 @@ pub struct User {
     pub share_log: bool,
     /// Bei Anmeldung per OIDC: die `sub` des Anmeldeservers. Leer = Passwort-Nutzer.
     pub oidc: String,
+    /// Anzeigename und Mail aus dem Anmeldeserver (nur Anzeige).
+    pub name: String,
+    pub email: String,
+    /// Eigene Grenzen aus dem Anmeldeserver (`ostrich_max_profiles`, `ostrich_max_devices`); 0 = Vorgabe.
+    pub max_profiles: u32,
+    pub max_devices: u32,
+}
+
+/// SSO-Einstellungen aus der Oberfläche. Sind sie gesetzt, gelten sie statt der Werte in der Konfigurationsdatei.
+/// Das Client-Secret steht nie hier, nur in der Umgebung.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct OidcSettings {
+    pub issuer: String,
+    pub client_id: String,
+    pub admin_group: String,
+    pub user_group: String,
+    pub groups_claim: String,
+    /// Angeforderte Bereiche (leer = `openid profile email`).
+    pub scopes: String,
+    pub admin_email: String,
+    pub redirect_url: String,
+    /// Admin nur mit zweitem Faktor (`amr` im Token).
+    pub require_mfa: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -114,6 +138,8 @@ pub struct State {
     pub log_mode: Option<LogMode>,
     pub log_retention_days: Option<u64>,
     pub map_enabled: Option<bool>,
+    /// SSO aus der Oberfläche (übersteuert die Config).
+    pub oidc: Option<OidcSettings>,
     /// Auf neue Version prüfen (übersteuert die Config).
     pub update_check: Option<bool>,
     /// Weggeklickte Meldungen (Kennungen).

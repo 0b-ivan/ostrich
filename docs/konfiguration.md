@@ -66,21 +66,45 @@ Unter „Nutzer“ (nur Admin) legst du Nutzer mit Name und Passwort (mindestens
 - Die REST-API (`api_token`) gehört dem Admin und sieht alle Profile.
 - Die Statistik (Top-Domains) fasst alle Nutzer zusammen. Wer Domains einzelner Nutzer vor dem Admin verbergen will, muss `log_mode` auf „nur geblockt“ oder „aus“ stellen.
 
-## Anmeldung per SSO (OIDC, z. B. Authentik)
+## Anmeldung per SSO (OIDC)
 
-Zusätzlich zum Passwort. Auf der Anmeldeseite erscheint dann „Mit SSO anmelden“. Das Passwort bleibt gültig, auch wenn der Anmeldeserver ausfällt.
+Zusätzlich zum Passwort, zum Beispiel mit Authentik, Keycloak, Authelia, Zitadel, Microsoft Entra ID, Google oder Pocket ID. Auf der Anmeldeseite erscheint „Mit SSO anmelden“. Das Passwort bleibt gültig, auch wenn der Anmeldeserver ausfällt.
+
+**Am einfachsten in der Oberfläche:** Einstellungen → SSO. Dort stehen die Rücksprung-Adresse zum Kopieren, die Eingabefelder, ein Verbindungstest und eine Schritt-für-Schritt-Anleitung je Anbieter. Werte von dort gelten statt der Konfigurationsdatei. Alternativ in `ostrich.toml`:
 
 ```toml
-oidc_issuer       = "https://auth.example.com/application/o/ostrich/"   # Adresse aus der Authentik-Anwendung (Discovery)
+oidc_issuer       = "https://auth.example.com/application/o/ostrich/"   # Aussteller (Discovery)
 oidc_client_id    = "…"
 oidc_admin_group  = "ostrich-admin"   # Mitglieder werden Admin
-oidc_user_group   = "ostrich-user"    # Mitglieder werden normale Nutzer (eigenes Profil, wie beim Anlegen durch den Admin)
+oidc_user_group   = "ostrich-user"    # Mitglieder werden normale Nutzer (eigenes Profil wie beim Anlegen durch den Admin)
+oidc_groups_claim = "groups"          # Feld mit den Gruppen im ID-Token
+oidc_scopes       = "openid profile email"
+oidc_redirect_url = ""                # nur nötig, wenn die Rücksprung-Adresse von https://<Host>/login/oidc/callback abweicht
 ```
 
-Das Client-Secret steht **nicht** in der Konfiguration, sondern in der Umgebung, bei Compose in `deploy/.env`: `OSTRICH_OIDC_SECRET=…`. Ohne Secret bleibt SSO aus.
+Das Client-Secret steht **nie** in der Konfiguration oder Oberfläche, sondern in der Umgebung, bei Compose in `deploy/.env`: `OSTRICH_OIDC_SECRET=…`. Ohne Secret bleibt SSO aus.
 
-- In Authentik: Anbieter vom Typ OAuth2/OpenID, Client-Typ „vertraulich“, Umleitungs-URI `https://<dein-host>/login/oidc/callback` (genau diese Adresse; weicht sie ab, `oidc_redirect_url` setzen), Bereiche `openid`, `profile`, `email`. Das Gruppen-Feld `groups` gehört bei Authentik zum Bereich `profile`. Als Signaturschlüssel RS256 wählen (HS256 geht auch).
-- Wer in keiner der beiden Gruppen steht, kommt nicht herein. Steht jemand in beiden, wird er Admin. Den Namen des Gruppen-Felds ändert `oidc_groups_claim` (Vorgabe `groups`).
+- Wer in keiner der beiden Gruppen steht, kommt nicht herein. Steht jemand in beiden, wird er Admin. Für Anbieter ohne Gruppen (Google) gibt es in der Oberfläche die „Admin-E-Mail“: Wer sich mit dieser bestätigten Adresse anmeldet, wird Admin.
 - Normale Nutzer werden beim ersten Login angelegt. Die Kennung kommt aus `preferred_username` (nur a-z, 0-9 und „-“). Eine Kennung, die ein Passwort-Nutzer schon hat, wird nicht übernommen, damit niemand ein bestehendes Konto übernehmen kann. Die Anmeldung wird danach an die ID des Anmeldeservers (`sub`) gebunden.
-- Ostrich prüft Signatur, Aussteller, Zielgruppe, Ablauf und Nonce und nutzt PKCE. Eine Anmeldung gilt nur im Browser, der sie begonnen hat. Fehlversuche zählen für die Login-Sperre.
-- Die Adresse des Anmeldeservers muss `https://` sein.
+- Ostrich prüft Signatur (RS256 oder HS256), Aussteller, Zielgruppe, Ablauf und Nonce und nutzt PKCE. Eine Anmeldung gilt nur im Browser, der sie begonnen hat. Fehlversuche zählen für die Login-Sperre. Die Adresse des Anmeldeservers muss `https://` sein.
+- Die DNS-Anfragen der Geräte laufen weiter über den Geräteschlüssel in der Adresse. Handys können für DNS kein SSO.
+
+### Optionale Angaben im ID-Token
+
+Fehlt ein Wert, gilt, was in Ostrich eingestellt ist. Die Werte werden bei jedem Login übernommen, außer dem Startprofil.
+
+| Feld | Wirkung |
+|---|---|
+| `name`, `email` | Anzeige unter „Nutzer“ |
+| `ostrich_profile` | Name oder Kennung eines Profils des Admins als Vorlage für das erste Profil des Nutzers. Persönliche Regeln, Dienste und Zeitpläne gehen nicht mit. |
+| `ostrich_max_profiles`, `ostrich_max_devices` | Grenzen für diesen Nutzer (1 bis 100) statt 5 Profile und 10 Geräte |
+| `ostrich_locked` | `true`: seine Profile sind Kinderprofile, nur der Admin ändert sie und sieht ihr Log |
+| `ostrich_log` | `true`: der Admin darf sein Log lesen, `false`: nur Zähler |
+| `amr` | zweiter Faktor, nötig für „Admin nur mit zweitem Faktor“ |
+
+Zahlen und Ja/Nein dürfen auch als Text kommen (`"25"`, `"true"`), wie es Anbieter bei Attributen oft liefern.
+
+### Abmeldung und zweiter Faktor
+
+- **Back-Channel-Logout:** Trage `https://<Host>/login/oidc/backchannel` beim Anmeldeserver ein. Wird dort jemand abgemeldet oder gesperrt, enden seine Sitzungen in Ostrich sofort (sonst nach 12 Stunden). Das Logout-Token wird wie das ID-Token geprüft. Nicht jeder Anbieter kann das, die Anleitungen sagen es dazu.
+- **2FA-Pflicht für Admin:** Mit „Admin nur mit zweitem Faktor“ wird nur Admin, wer im Token einen zweiten Faktor meldet (`amr` mit `mfa`, `otp`, `hwk`, `swk` u. ä.). Meldet der Anbieter `amr` nicht, kommt niemand mehr als Admin herein. Das Passwort-Login bleibt als Notzugang.

@@ -1,7 +1,6 @@
 //! Anmeldung per OpenID Connect (Authorization-Code-Fluss mit PKCE), zum Beispiel über Authentik.
 //! Zusätzlich zum Passwort. Das Client-Secret kommt aus der Umgebung (`OSTRICH_OIDC_SECRET`), nie aus
 //! der Konfigurationsdatei. Die Rolle ergibt sich aus Gruppen im ID-Token.
-use crate::config::Config;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{digest, hmac};
 use serde_json::Value;
@@ -43,7 +42,30 @@ pub enum Role {
 #[derive(Debug)]
 pub struct Identity {
     pub sub: String,
+    pub sid: Option<String>,
     pub role: Role,
+    pub extras: Extras,
+}
+
+/// Wirksame SSO-Einstellungen: aus der Oberfläche, sonst aus der Konfigurationsdatei.
+pub type Settings = crate::state::OidcSettings;
+
+pub fn settings(app: &crate::app::App) -> Settings {
+    app.store
+        .snapshot()
+        .oidc
+        .clone()
+        .unwrap_or_else(|| Settings {
+            issuer: app.cfg.oidc_issuer.clone(),
+            client_id: app.cfg.oidc_client_id.clone(),
+            admin_group: app.cfg.oidc_admin_group.clone(),
+            user_group: app.cfg.oidc_user_group.clone(),
+            groups_claim: app.cfg.oidc_groups_claim.clone(),
+            scopes: app.cfg.oidc_scopes.clone(),
+            admin_email: String::new(),
+            redirect_url: app.cfg.oidc_redirect_url.clone(),
+            require_mfa: false,
+        })
 }
 
 pub fn secret() -> Option<String> {
@@ -53,8 +75,8 @@ pub fn secret() -> Option<String> {
 }
 
 /// SSO ist an, wenn Aussteller, Client-ID und Secret gesetzt sind.
-pub fn enabled(cfg: &Config) -> bool {
-    !cfg.oidc_issuer.is_empty() && !cfg.oidc_client_id.is_empty() && secret().is_some()
+pub fn enabled(set: &Settings) -> bool {
+    !set.issuer.is_empty() && !set.client_id.is_empty() && secret().is_some()
 }
 
 fn pct(s: &str) -> String {
@@ -75,7 +97,7 @@ pub fn pkce_challenge(verifier: &str) -> String {
 }
 
 /// Nur https; http nur für Loopback (zum Testen mit einem lokalen Anmeldeserver).
-fn url_ok(u: &str) -> bool {
+pub fn url_ok(u: &str) -> bool {
     let Ok(uri) = u.parse::<hyper::Uri>() else {
         return false;
     };
@@ -88,8 +110,8 @@ fn url_ok(u: &str) -> bool {
     }
 }
 
-async fn discover(app: &crate::app::App) -> Result<Endpoints, String> {
-    let iss = app.cfg.oidc_issuer.trim_end_matches('/');
+async fn discover(app: &crate::app::App, set: &Settings) -> Result<Endpoints, String> {
+    let iss = set.issuer.trim_end_matches('/');
     if !url_ok(iss) {
         return Err("oidc_issuer muss eine https-Adresse sein".into());
     }
@@ -127,8 +149,9 @@ async fn discover(app: &crate::app::App) -> Result<Endpoints, String> {
 
 /// Adresse, an die der Browser zum Anmeldeserver geschickt wird, und der Wert für das Bindungs-Cookie.
 pub async fn start(app: &crate::app::App, base_url: &str) -> Result<(String, String), String> {
-    let e = discover(app).await?;
-    let redirect = redirect_url(&app.cfg, base_url);
+    let set = settings(app);
+    let e = discover(app, &set).await?;
+    let redirect = redirect_url(&set, base_url);
     let (state, verifier, nonce) = (
         crate::auth::random_hex(16),
         crate::auth::random_hex(32),
@@ -155,9 +178,13 @@ pub async fn start(app: &crate::app::App, base_url: &str) -> Result<(String, Str
         "{}{}response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
         e.auth,
         if e.auth.contains('?') { "&" } else { "?" },
-        pct(&app.cfg.oidc_client_id),
+        pct(&set.client_id),
         pct(&redirect),
-        pct("openid profile email"),
+        pct(if set.scopes.trim().is_empty() {
+            "openid profile email"
+        } else {
+            set.scopes.trim()
+        }),
         state,
         nonce,
         pkce_challenge(&verifier),
@@ -165,12 +192,22 @@ pub async fn start(app: &crate::app::App, base_url: &str) -> Result<(String, Str
     Ok((url, state))
 }
 
-pub fn redirect_url(cfg: &Config, base_url: &str) -> String {
-    if cfg.oidc_redirect_url.is_empty() {
+pub fn redirect_url(set: &Settings, base_url: &str) -> String {
+    if set.redirect_url.is_empty() {
         format!("{base_url}/login/oidc/callback")
     } else {
-        cfg.oidc_redirect_url.clone()
+        set.redirect_url.clone()
     }
+}
+
+/// Prüft nur die Verbindung zum Anmeldeserver (Discovery), für den Knopf „Verbindung testen“.
+pub async fn test_connection(app: &crate::app::App) -> Result<String, String> {
+    let set = settings(app);
+    if set.issuer.is_empty() {
+        return Err("Keine Aussteller-Adresse eingetragen".into());
+    }
+    let e = discover(app, &set).await?;
+    Ok(format!("Aussteller {} erreichbar", e.issuer))
 }
 
 /// Code gegen ID-Token tauschen, prüfen und die Rolle bestimmen.
@@ -185,12 +222,13 @@ pub async fn finish(app: &crate::app::App, state: &str, code: &str) -> Result<Id
         .filter(|p| p.exp > now)
         .ok_or("Anmeldung abgelaufen oder unbekannt")?;
     let secret = secret().ok_or("kein Client-Secret (OSTRICH_OIDC_SECRET)")?;
-    let e = discover(app).await?;
+    let set = settings(app);
+    let e = discover(app, &set).await?;
     let body = format!(
         "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&client_secret={}&code_verifier={}",
         pct(code),
         pct(&p.redirect),
-        pct(&app.cfg.oidc_client_id),
+        pct(&set.client_id),
         pct(&secret),
         pct(&p.verifier)
     );
@@ -240,11 +278,122 @@ pub async fn finish(app: &crate::app::App, state: &str, code: &str) -> Result<Id
         &jwks,
         &secret,
         &e.issuer,
-        &app.cfg.oidc_client_id,
+        &set.client_id,
         &p.nonce,
         now,
     )?;
-    identity(&claims, &app.cfg)
+    identity(&claims, &set, &app.cfg.admin_user)
+}
+
+/// Signatur prüfen (RS256 über das JWKS, HS256 mit dem Client-Secret) und die Claims liefern.
+fn verify_jwt(token: &str, jwks: &str, secret: &str) -> Result<Value, String> {
+    let alg = crate::access::token_alg(token).ok_or("Token: Format")?;
+    match alg.as_str() {
+        "RS256" => crate::access::verify_signature(token, jwks),
+        "HS256" => {
+            let parts: Vec<&str> = token.split('.').collect();
+            if parts.len() != 3 {
+                return Err("Token: Format".into());
+            }
+            let msg = format!("{}.{}", parts[0], parts[1]);
+            hmac::verify(
+                &hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes()),
+                msg.as_bytes(),
+                &b64(parts[2])?,
+            )
+            .map_err(|_| "Token: Signatur falsch")?;
+            serde_json::from_slice(&b64(parts[1])?).map_err(|_| "Token: Inhalt".to_string())
+        }
+        _ => Err(format!(
+            "Token: Verfahren {alg} nicht unterstützt (RS256 oder HS256)"
+        )),
+    }
+}
+
+/// Back-Channel-Logout (OpenID Connect Back-Channel Logout 1.0): Der Anmeldeserver meldet, dass jemand
+/// abgemeldet oder gesperrt wurde. Danach enden dessen Sitzungen in Ostrich. Gibt die Zahl beendeter Sitzungen zurück.
+pub async fn backchannel_logout(app: &crate::app::App, token: &str) -> Result<usize, String> {
+    let set = settings(app);
+    if !enabled(&set) {
+        return Err("SSO ist aus".into());
+    }
+    let secret = secret().ok_or("kein Client-Secret")?;
+    let e = discover(app, &set).await?;
+    let jwks = if crate::access::token_alg(token).as_deref() == Some("RS256") {
+        let (c, t) = crate::upstream::request(
+            &app.client,
+            "GET",
+            &e.jwks,
+            &[("accept", "application/json")],
+            None,
+        )
+        .await
+        .map_err(|e| format!("JWKS: {e}"))?;
+        if c != 200 {
+            return Err(format!("JWKS: Status {c}"));
+        }
+        t
+    } else {
+        String::new()
+    };
+    let claims = verify_jwt(token, &jwks, &secret)?;
+    let sub = check_logout_claims(
+        &claims,
+        &e.issuer,
+        &set.client_id,
+        crate::querylog::now_secs(),
+    )?;
+    Ok(app.sessions.drop_sub(&sub))
+}
+
+const LOGOUT_EVENT: &str = "http://schemas.openid.net/event/backchannel-logout";
+
+/// Claims eines Logout-Tokens prüfen; liefert die `sub`, deren Sitzungen enden.
+pub fn check_logout_claims(
+    claims: &Value,
+    issuer: &str,
+    client_id: &str,
+    now: u64,
+) -> Result<String, String> {
+    if claims
+        .get("iss")
+        .and_then(Value::as_str)
+        .map(|i| i.trim_end_matches('/'))
+        != Some(issuer.trim_end_matches('/'))
+    {
+        return Err("Logout-Token: falscher Aussteller".into());
+    }
+    let aud_ok = match claims.get("aud") {
+        Some(Value::String(s)) => s == client_id,
+        Some(Value::Array(a)) => a.iter().any(|v| v.as_str() == Some(client_id)),
+        _ => false,
+    };
+    if !aud_ok {
+        return Err("Logout-Token: falsche Zielgruppe".into());
+    }
+    if claims
+        .get("iat")
+        .and_then(Value::as_u64)
+        .is_none_or(|i| i > now + 60 || i + 600 < now)
+    {
+        return Err("Logout-Token: Zeitstempel unplausibel".into());
+    }
+    if claims.get("nonce").is_some() {
+        return Err("Logout-Token: enthält eine Nonce, ist also ein ID-Token".into());
+    }
+    if claims
+        .get("events")
+        .and_then(|e| e.get(LOGOUT_EVENT))
+        .is_none()
+    {
+        return Err("Logout-Token: Ereignis fehlt".into());
+    }
+    claims
+        .get("sub")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "Logout-Token: ohne sub nicht unterstützt".into())
 }
 
 fn b64(s: &str) -> Result<Vec<u8>, String> {
@@ -263,29 +412,7 @@ pub fn check_id_token(
     nonce: &str,
     now: u64,
 ) -> Result<Value, String> {
-    let alg = crate::access::token_alg(token).ok_or("id_token: Format")?;
-    let claims = match alg.as_str() {
-        "RS256" => crate::access::verify_signature(token, jwks)?,
-        "HS256" => {
-            let parts: Vec<&str> = token.split('.').collect();
-            if parts.len() != 3 {
-                return Err("id_token: Format".into());
-            }
-            let msg = format!("{}.{}", parts[0], parts[1]);
-            hmac::verify(
-                &hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes()),
-                msg.as_bytes(),
-                &b64(parts[2])?,
-            )
-            .map_err(|_| "id_token: Signatur falsch")?;
-            serde_json::from_slice(&b64(parts[1])?).map_err(|_| "id_token: Inhalt")?
-        }
-        _ => {
-            return Err(format!(
-                "id_token: Verfahren {alg} nicht unterstützt (RS256 oder HS256)"
-            ));
-        }
-    };
+    let claims = verify_jwt(token, jwks, secret)?;
     if claims
         .get("iss")
         .and_then(Value::as_str)
@@ -327,6 +454,8 @@ fn groups(claims: &Value, claim: &str) -> Vec<String> {
             .map(str::to_string)
             .collect(),
         Some(Value::String(s)) => vec![s.clone()],
+        // Zitadel und andere: Rollen als Objekt, die Namen sind die Schlüssel.
+        Some(Value::Object(o)) => o.keys().cloned().collect(),
         _ => vec![],
     }
 }
@@ -341,43 +470,228 @@ pub fn derive_id(name: &str) -> String {
     s.trim_matches('-').chars().take(20).collect()
 }
 
-/// Rolle aus den Gruppen: Admin-Gruppe = Admin, Nutzer-Gruppe = Mitglied, sonst abgelehnt.
-pub fn identity(claims: &Value, cfg: &Config) -> Result<Identity, String> {
+/// Optionale Angaben aus dem ID-Token. Fehlt ein Claim, gilt der heutige Wert.
+#[derive(Debug, Default, PartialEq)]
+pub struct Extras {
+    pub name: String,
+    pub email: String,
+    /// `ostrich_profile`: Name oder Kennung eines Profils des Admins, das als Vorlage dient (nur beim Anlegen).
+    pub profile: Option<String>,
+    pub max_devices: Option<u32>,
+    pub max_profiles: Option<u32>,
+    /// `ostrich_locked`: Profile des Nutzers sind Kinderprofile.
+    pub locked: Option<bool>,
+    /// `ostrich_log`: Nutzer gibt sein Log frei.
+    pub log: Option<bool>,
+}
+
+fn flag(v: Option<&Value>) -> Option<bool> {
+    match v? {
+        Value::Bool(b) => Some(*b),
+        Value::String(s) => match s.to_lowercase().as_str() {
+            "true" | "1" | "yes" | "ja" => Some(true),
+            "false" | "0" | "no" | "nein" => Some(false),
+            _ => None,
+        },
+        Value::Number(n) => n.as_u64().map(|n| n != 0),
+        _ => None,
+    }
+}
+
+fn limit(v: Option<&Value>) -> Option<u32> {
+    let n = match v? {
+        Value::Number(n) => n.as_u64()?,
+        Value::String(s) => s.trim().parse().ok()?,
+        _ => return None,
+    };
+    Some(n.clamp(1, 100) as u32)
+}
+
+fn text(v: Option<&Value>, max: usize) -> String {
+    v.and_then(Value::as_str)
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max)
+        .collect()
+}
+
+pub fn extras(claims: &Value) -> Extras {
+    Extras {
+        name: text(claims.get("name"), 80),
+        email: text(claims.get("email"), 120),
+        profile: Some(text(claims.get("ostrich_profile"), 60)).filter(|p| !p.is_empty()),
+        max_devices: limit(claims.get("ostrich_max_devices")),
+        max_profiles: limit(claims.get("ostrich_max_profiles")),
+        locked: flag(claims.get("ostrich_locked")),
+        log: flag(claims.get("ostrich_log")),
+    }
+}
+
+/// Zweiter Faktor laut `amr` (RFC 8176): mfa, otp, hwk, swk, sms, fpt u. a.
+fn has_mfa(claims: &Value) -> bool {
+    claims
+        .get("amr")
+        .and_then(Value::as_array)
+        .is_some_and(|a| {
+            a.iter().filter_map(Value::as_str).any(|m| {
+                matches!(
+                    m,
+                    "mfa"
+                        | "otp"
+                        | "hwk"
+                        | "swk"
+                        | "sms"
+                        | "fpt"
+                        | "face"
+                        | "iris"
+                        | "retina"
+                        | "vbm"
+                        | "webauthn"
+                )
+            })
+        })
+}
+
+/// Rolle aus den Gruppen: Admin-Gruppe (oder bestätigte Admin-Mail) = Admin, Nutzer-Gruppe = Mitglied, sonst abgelehnt.
+pub fn identity(claims: &Value, set: &Settings, admin_user: &str) -> Result<Identity, String> {
     let sub = claims
         .get("sub")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or("id_token: sub fehlt")?
         .to_string();
-    let claim = if cfg.oidc_groups_claim.is_empty() {
+    let claim = if set.groups_claim.is_empty() {
         "groups"
     } else {
-        &cfg.oidc_groups_claim
+        &set.groups_claim
     };
     let g = groups(claims, claim);
     let has = |name: &str| !name.is_empty() && g.iter().any(|x| x == name);
-    if has(&cfg.oidc_admin_group) {
+    let email = claims.get("email").and_then(Value::as_str).unwrap_or("");
+    let mail_admin = !set.admin_email.is_empty()
+        && flag(claims.get("email_verified")) == Some(true)
+        && email.eq_ignore_ascii_case(&set.admin_email);
+    let sid = claims
+        .get("sid")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if has(&set.admin_group) || mail_admin {
+        if set.require_mfa && !has_mfa(claims) {
+            return Err(
+                "Admin nur mit zweitem Faktor (der Anmeldeserver meldet keinen in amr)".into(),
+            );
+        }
         return Ok(Identity {
             sub,
+            sid,
             role: Role::Admin,
+            extras: extras(claims),
         });
     }
-    if has(&cfg.oidc_user_group) {
+    if has(&set.user_group) {
         let name = ["preferred_username", "nickname", "email"]
             .iter()
             .find_map(|k| claims.get(*k).and_then(Value::as_str))
             .map(|n| n.split('@').next().unwrap_or(n))
             .unwrap_or("");
         let id = derive_id(name);
-        if !crate::users::valid_id(&id, &cfg.admin_user) {
+        if !crate::users::valid_id(&id, admin_user) {
             return Err("Benutzername aus dem Anmeldeserver taugt nicht als Kennung".into());
         }
         return Ok(Identity {
             sub,
+            sid,
             role: Role::Member(id),
+            extras: extras(claims),
         });
     }
-    Err("keine passende Gruppe (oidc_admin_group oder oidc_user_group)".into())
+    Err("keine passende Gruppe (Admin- oder Nutzer-Gruppe)".into())
+}
+
+/// Nutzer zum Anmelden bereitstellen: bestehenden finden, neu anlegen (mit eigenem Profil) und die Angaben
+/// aus dem Anmeldeserver übernehmen. Liefert die Kennung.
+pub async fn provision(app: &crate::app::App, id: &Identity, name: &str) -> Result<String, String> {
+    let st = app.store.snapshot();
+    let ex = &id.extras;
+    let existing = st
+        .users
+        .iter()
+        .find(|u| !u.oidc.is_empty() && u.oidc == id.sub)
+        .map(|u| u.id.clone());
+    let uid = match existing {
+        Some(u) => u,
+        None => {
+            if st.users.iter().any(|u| u.id == name) {
+                return Err("Diese Kennung gehört schon einem anderen Nutzer".into());
+            }
+            if st.users.len() >= crate::users::MAX_USERS {
+                return Err("Zu viele Nutzer".into());
+            }
+            // Vorlage: das benannte Profil des Admins, sonst Standard. Persönliche Regeln, Dienste und Zeitpläne
+            // des Admins gehen nie mit.
+            let template = ex.profile.as_deref().and_then(|want| {
+                st.profiles.iter().find(|p| {
+                    p.owner.is_none() && (p.id == want || p.name.eq_ignore_ascii_case(want))
+                })
+            });
+            let mut prof = template.unwrap_or_else(|| st.std()).clone();
+            prof.rules.clear();
+            prof.services.clear();
+            prof.timings.clear();
+            prof.id = crate::profui::new_id(&st, name);
+            prof.name = name.to_string();
+            prof.owner = Some(name.to_string());
+            prof.kid = ex.locked.unwrap_or(false);
+            let (uid, sub) = (name.to_string(), id.sub.clone());
+            app.store
+                .update(|s| {
+                    s.users.push(crate::state::User {
+                        id: uid,
+                        oidc: sub,
+                        ..Default::default()
+                    });
+                    s.profiles.push(prof);
+                })
+                .map_err(|_| "Speichern fehlgeschlagen".to_string())?;
+            app.reload_lists().await;
+            name.to_string()
+        }
+    };
+    // Bei jedem Login nachziehen, was der Anmeldeserver vorgibt.
+    let u2 = uid.clone();
+    let _ = app.store.update(|s| {
+        if let Some(u) = s.users.iter_mut().find(|u| u.id == u2) {
+            if !ex.name.is_empty() {
+                u.name = ex.name.clone();
+            }
+            if !ex.email.is_empty() {
+                u.email = ex.email.clone();
+            }
+            if let Some(n) = ex.max_devices {
+                u.max_devices = n;
+            }
+            if let Some(n) = ex.max_profiles {
+                u.max_profiles = n;
+            }
+            if let Some(l) = ex.log {
+                u.share_log = l;
+            }
+        }
+        if let Some(k) = ex.locked {
+            for p in s
+                .profiles
+                .iter_mut()
+                .filter(|p| p.owner.as_deref() == Some(u2.as_str()))
+            {
+                p.kid = k;
+            }
+        }
+    });
+    if ex.locked.is_some() {
+        app.reload_lists().await;
+    }
+    Ok(uid)
 }
 
 #[cfg(test)]
@@ -447,28 +761,31 @@ mod tests {
 
     #[test]
     fn rolle_aus_gruppen() {
-        let cfg = Config {
-            oidc_admin_group: "ostrich-admin".into(),
-            oidc_user_group: "ostrich-user".into(),
-            ..Config::default()
+        let cfg = Settings {
+            admin_group: "ostrich-admin".into(),
+            user_group: "ostrich-user".into(),
+            ..Settings::default()
         };
-        let i = identity(&claims(), &cfg).unwrap();
+        let i = identity(&claims(), &cfg, "admin").unwrap();
         assert_eq!(i.role, Role::Member("max-muster".into()));
         let mut c = claims();
         c["groups"] = json!(["ostrich-admin", "ostrich-user"]);
         assert_eq!(
-            identity(&c, &cfg).unwrap().role,
+            identity(&c, &cfg, "admin").unwrap().role,
             Role::Admin,
             "Admin gewinnt"
         );
         c["groups"] = json!(["andere"]);
-        assert!(identity(&c, &cfg).is_err(), "ohne Gruppe kein Zugang");
+        assert!(
+            identity(&c, &cfg, "admin").is_err(),
+            "ohne Gruppe kein Zugang"
+        );
         // Gruppen nicht gesetzt: niemand kommt herein
-        assert!(identity(&claims(), &Config::default()).is_err());
+        assert!(identity(&claims(), &Settings::default(), "admin").is_err());
         // Admin-Name ist als Kennung gesperrt
         let mut c = claims();
         c["preferred_username"] = json!("admin");
-        assert!(identity(&c, &cfg).is_err());
+        assert!(identity(&c, &cfg, "admin").is_err());
     }
 
     #[test]
@@ -487,5 +804,98 @@ mod tests {
         assert!(url_ok("http://127.0.0.1:9000/x"));
         assert!(!url_ok("http://auth.example/x"));
         assert!(!url_ok("ftp://x"));
+    }
+
+    #[test]
+    fn optionale_angaben() {
+        let c = json!({"name": "Max M.", "email": "m@x.de", "ostrich_profile": "Kind", "ostrich_max_devices": "25",
+                       "ostrich_max_profiles": 500, "ostrich_locked": "true", "ostrich_log": false});
+        let e = extras(&c);
+        assert_eq!(e.name, "Max M.");
+        assert_eq!(e.profile.as_deref(), Some("Kind"));
+        assert_eq!(e.max_devices, Some(25));
+        assert_eq!(e.max_profiles, Some(100), "höchstens 100");
+        assert_eq!(e.locked, Some(true));
+        assert_eq!(e.log, Some(false));
+        // fehlt ein Claim, bleibt es bei der Vorgabe
+        let leer = extras(&json!({"sub": "x"}));
+        assert_eq!(leer, Extras::default());
+        assert_eq!(
+            extras(&json!({"ostrich_max_devices": 0})).max_devices,
+            Some(1)
+        );
+        assert_eq!(
+            extras(&json!({"ostrich_max_devices": "viele"})).max_devices,
+            None
+        );
+    }
+
+    #[test]
+    fn zweiter_faktor_und_admin_mail() {
+        let set = Settings {
+            admin_group: "adm".into(),
+            require_mfa: true,
+            ..Settings::default()
+        };
+        let mut c = json!({"sub": "s", "groups": ["adm"], "amr": ["pwd"]});
+        assert!(
+            identity(&c, &set, "admin").is_err(),
+            "ohne zweiten Faktor kein Admin"
+        );
+        c["amr"] = json!(["pwd", "otp"]);
+        assert_eq!(identity(&c, &set, "admin").unwrap().role, Role::Admin);
+        c["amr"] = json!(["pwd", "mfa"]);
+        assert!(identity(&c, &set, "admin").is_ok());
+        // Admin per bestätigter Mail (Anbieter ohne Gruppen)
+        let g = Settings {
+            admin_email: "ich@example.org".into(),
+            ..Settings::default()
+        };
+        let c = json!({"sub": "s", "email": "Ich@Example.org", "email_verified": true});
+        assert_eq!(identity(&c, &g, "admin").unwrap().role, Role::Admin);
+        let c = json!({"sub": "s", "email": "ich@example.org", "email_verified": false});
+        assert!(
+            identity(&c, &g, "admin").is_err(),
+            "unbestätigte Mail zählt nicht"
+        );
+        let c = json!({"sub": "s", "email": "ich@example.org"});
+        assert!(identity(&c, &g, "admin").is_err());
+    }
+
+    #[test]
+    fn rollen_als_objekt() {
+        let set = Settings {
+            admin_group: "ostrich-admin".into(),
+            groups_claim: "urn:zitadel:iam:org:project:roles".into(),
+            ..Settings::default()
+        };
+        let c = json!({"sub": "s", "urn:zitadel:iam:org:project:roles": {"ostrich-admin": {"123": "x.zitadel.cloud"}}});
+        assert_eq!(identity(&c, &set, "admin").unwrap().role, Role::Admin);
+    }
+
+    #[test]
+    fn logout_token_wird_geprueft() {
+        let iss = "https://auth.example/o/ostrich";
+        let ok = json!({"iss": "https://auth.example/o/ostrich/", "aud": ["cid"], "iat": 1000, "sub": "abc",
+                        "events": {LOGOUT_EVENT: {}}, "jti": "j"});
+        assert_eq!(check_logout_claims(&ok, iss, "cid", 1000).unwrap(), "abc");
+        let mut c = ok.clone();
+        c["nonce"] = json!("n");
+        assert!(
+            check_logout_claims(&c, iss, "cid", 1000).is_err(),
+            "ID-Token ist kein Logout-Token"
+        );
+        let mut c = ok.clone();
+        c.as_object_mut().unwrap().remove("events");
+        assert!(check_logout_claims(&c, iss, "cid", 1000).is_err());
+        assert!(check_logout_claims(&ok, iss, "andere", 1000).is_err());
+        assert!(check_logout_claims(&ok, "https://anders", "cid", 1000).is_err());
+        assert!(
+            check_logout_claims(&ok, iss, "cid", 5000).is_err(),
+            "zu alt"
+        );
+        let mut c = ok.clone();
+        c.as_object_mut().unwrap().remove("sub");
+        assert!(check_logout_claims(&c, iss, "cid", 1000).is_err());
     }
 }

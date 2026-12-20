@@ -180,3 +180,5 @@ nav.sub{display:flex;gap:0 20px;border-top:1px solid var(--line);margin-top:4px;
 .fold>summary::-webkit-details-marker{display:none}.fold>summary::before{content:"+";width:1ch;color:var(--mute)}.fold[open]>summary::before{content:"\2212"}
 .fold>summary h2{margin:0}.fold>summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 @media(hover:none){.lg:not(.blocked) .act .mini{border-color:var(--line);color:var(--mute)}}
+details.guide{border:1px solid var(--line);padding:0 12px;margin:8px 0}details.guide summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}details.guide ol{padding-left:20px}details.guide li{margin:6px 0}
+.sso-form{display:grid;gap:14px;max-width:640px}.sso-form label{display:grid;gap:4px}.sso-form input:not([type=checkbox]){width:100%;box-sizing:border-box}.sso-form label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}

@@ -84,6 +84,8 @@ pub struct Config {
     pub oidc_user_group: String,
     /// Name des Gruppen-Claims im ID-Token (Vorgabe `groups`).
     pub oidc_groups_claim: String,
+    /// Angeforderte Bereiche (Vorgabe `openid profile email`).
+    pub oidc_scopes: String,
     /// Rücksprung-Adresse, wenn sie von `https://<Host>/login/oidc/callback` abweicht.
     pub oidc_redirect_url: String,
     /// Lokaler Resolver (Unbound), der mitläuft, vorgewärmt und mit dem aktiven Upstream verglichen wird.
@@ -149,6 +151,7 @@ impl Default for Config {
             oidc_admin_group: String::new(),
             oidc_user_group: String::new(),
             oidc_groups_claim: "groups".into(),
+            oidc_scopes: String::new(),
             oidc_redirect_url: String::new(),
             shadow_upstream: "dns://127.0.0.1:5335".into(),
             update_check: true,

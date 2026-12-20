@@ -74,17 +74,33 @@ pub fn verify_password(pw: &str, stored: &str) -> bool {
 
 const SESSION_SECS: u64 = 12 * 3600;
 
+/// Ablauf, Nutzer (`None` = Admin) und `sub` des Anmeldeservers (leer bei Passwort-Anmeldung).
+type Session = (u64, Option<String>, String);
+
 #[derive(Default)]
-/// Sitzung: Ablauf und Nutzer (`None` = Admin).
-pub struct Sessions(Mutex<HashMap<String, (u64, Option<String>)>>);
+pub struct Sessions(Mutex<HashMap<String, Session>>);
 
 impl Sessions {
     pub fn create(&self, now: u64, who: Option<String>) -> String {
+        self.create_for(now, who, "")
+    }
+    /// Sitzung mit der Kennung (`sub`) des Anmeldeservers, damit dessen Abmeldung sie beenden kann.
+    pub fn create_for(&self, now: u64, who: Option<String>, sub: &str) -> String {
         let t = random_hex(32);
         let mut g = self.0.lock().unwrap();
-        g.retain(|_, (exp, _)| *exp > now);
-        g.insert(t.clone(), (now + SESSION_SECS, who));
+        g.retain(|_, (exp, _, _)| *exp > now);
+        g.insert(t.clone(), (now + SESSION_SECS, who, sub.to_string()));
         t
+    }
+    /// Alle Sitzungen dieser `sub` beenden (Back-Channel-Logout). Gibt die Anzahl zurück.
+    pub fn drop_sub(&self, sub: &str) -> usize {
+        if sub.is_empty() {
+            return 0;
+        }
+        let mut g = self.0.lock().unwrap();
+        let n = g.len();
+        g.retain(|_, (_, _, s)| s != sub);
+        n - g.len()
     }
     /// Wer ist angemeldet? Äußeres `None` = keine gültige Sitzung, inneres `None` = Admin.
     pub fn who(&self, token: &str, now: u64) -> Option<Option<String>> {
@@ -92,8 +108,8 @@ impl Sessions {
             .lock()
             .unwrap()
             .get(token)
-            .filter(|(exp, _)| *exp > now)
-            .map(|(_, w)| w.clone())
+            .filter(|(exp, _, _)| *exp > now)
+            .map(|(_, w, _)| w.clone())
     }
     pub fn valid(&self, token: &str, now: u64) -> bool {
         self.who(token, now).is_some()
@@ -103,14 +119,14 @@ impl Sessions {
         self.0
             .lock()
             .unwrap()
-            .retain(|_, (_, w)| w.as_deref() != Some(id));
+            .retain(|_, (_, w, _)| w.as_deref() != Some(id));
     }
     /// Alle Sitzungen außer `keep` beenden.
     pub fn retain_only(&self, keep: Option<&str>) {
         self.0
             .lock()
             .unwrap()
-            .retain(|t, (_, w)| Some(t.as_str()) == keep || w.is_some());
+            .retain(|t, (_, w, _)| Some(t.as_str()) == keep || w.is_some());
     }
     pub fn destroy(&self, token: &str) {
         self.0.lock().unwrap().remove(token);
@@ -144,5 +160,11 @@ mod tests {
         assert!(!s.valid(&t, 101) && s.valid(&t2, 101));
         s.destroy(&t2);
         assert!(!s.valid(&t2, 101));
+        let a = s.create_for(100, None, "sub-1");
+        let b = s.create_for(100, Some("anna".into()), "sub-1");
+        let c = s.create_for(100, None, "sub-2");
+        assert_eq!(s.drop_sub("sub-1"), 2);
+        assert!(!s.valid(&a, 101) && !s.valid(&b, 101) && s.valid(&c, 101));
+        assert_eq!(s.drop_sub(""), 0, "Passwort-Sitzungen haben keine sub");
     }
 }

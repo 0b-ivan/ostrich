@@ -217,7 +217,11 @@ fn nav_groups() -> Vec<Group> {
         g("Geräte", vec![("devices", "Geräte")]),
         g(
             "Einstellungen",
-            vec![("settings", "Allgemein"), ("users", "Nutzer")],
+            vec![
+                ("settings", "Allgemein"),
+                ("users", "Nutzer"),
+                ("sso", "SSO"),
+            ],
         ),
     ]
 }
@@ -565,6 +569,34 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
         return resp(StatusCode::OK, ct, b);
     }
 
+    // Back-Channel-Logout: kommt vom Anmeldeserver, ohne Cookie und ohne Origin. Die Prüfung ist das signierte Token.
+    if mode == Mode::Local && method == Method::POST && path == "/login/oidc/backchannel" {
+        let client = peer.to_string();
+        if locked(&client, now_secs()) {
+            return resp(
+                StatusCode::TOO_MANY_REQUESTS,
+                "text/plain",
+                "zu viele Fehlversuche\n",
+            );
+        }
+        let Ok(body) = Limited::new(req.into_body(), 16 * 1024).collect().await else {
+            return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n");
+        };
+        let form = parse_form(&String::from_utf8_lossy(&body.to_bytes()));
+        let token = form.get("logout_token").map(String::as_str).unwrap_or("");
+        return match crate::oidc::backchannel_logout(&app, token).await {
+            Ok(n) => {
+                eprintln!("oidc: Back-Channel-Logout, {n} Sitzung(en) beendet");
+                resp(StatusCode::OK, "text/plain", "ok\n")
+            }
+            Err(e) => {
+                note_fail(&client, now_secs());
+                eprintln!("oidc: Back-Channel-Logout abgelehnt: {e}");
+                resp(StatusCode::BAD_REQUEST, "text/plain", "abgelehnt\n")
+            }
+        };
+    }
+
     // Anmeldung: `session` = Some(None) Admin, Some(Some(id)) Mitglied.
     let session: Option<Option<String>> = match mode {
         Mode::Local => cookie_token(&req).and_then(|t| app.sessions.who(&t, now_secs())),
@@ -604,7 +636,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
     if mode == Mode::Local
         && method == Method::GET
         && (path == "/login/oidc" || path == "/login/oidc/callback")
-        && crate::oidc::enabled(&app.cfg)
+        && crate::oidc::enabled(&crate::oidc::settings(&app))
     {
         return oidc_route(&app, &path, &query, oidc_bind, &login_ctx).await;
     }
@@ -896,6 +928,41 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             );
             page("devices", "Profil per QR laden", &body, true, mode)
         }
+        (Method::GET, "/sso") => crate::ssoui::sso_page(&app, &login_ctx.base_url, &query, mode),
+        (Method::POST, "/sso/save") => {
+            let t = |k: &str, max: usize| f(k).trim().chars().take(max).collect::<String>();
+            let set = crate::state::OidcSettings {
+                issuer: t("issuer", 300),
+                client_id: t("client_id", 300),
+                admin_group: t("admin_group", 120),
+                user_group: t("user_group", 120),
+                groups_claim: t("groups_claim", 120),
+                scopes: t("scopes", 300),
+                admin_email: t("admin_email", 120).to_lowercase(),
+                redirect_url: t("redirect_url", 300),
+                require_mfa: f("require_mfa") == "1",
+            };
+            if (!set.issuer.is_empty() && !crate::oidc::url_ok(&set.issuer))
+                || (!set.redirect_url.is_empty() && !crate::oidc::url_ok(&set.redirect_url))
+            {
+                return redirect("/sso?m=eingabe", None);
+            }
+            // Alles leer: zurück zu den Werten der Konfigurationsdatei.
+            let empty = set.issuer.is_empty() && set.client_id.is_empty();
+            let ok = app
+                .store
+                .update(|s| s.oidc = if empty { None } else { Some(set.clone()) })
+                .is_ok();
+            redirect(if ok { "/sso?m=ok" } else { "/sso?m=speichern" }, None)
+        }
+        (Method::POST, "/sso/reset") => {
+            let _ = app.store.update(|s| s.oidc = None);
+            redirect("/sso?m=reset", None)
+        }
+        (Method::POST, "/sso/test") => match crate::oidc::test_connection(&app).await {
+            Ok(m) => redirect(&format!("/sso?m=test&e={}", enc(&m)), None),
+            Err(e) => redirect(&format!("/sso?m=fehler&e={}", enc(&e)), None),
+        },
         (Method::GET, "/notices") => crate::watch::notices_page(&app, mode),
         (Method::POST, "/notices/dismiss") => {
             let id = f("id").to_string();
@@ -1443,8 +1510,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                     s.users.push(crate::state::User {
                         id: uid,
                         hash,
-                        share_log: false,
-                        oidc: String::new(),
+                        ..Default::default()
                     });
                     s.profiles.push(prof);
                 })
@@ -1711,7 +1777,7 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
         msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
     }
-    let sso = if crate::oidc::enabled(&app.cfg) {
+    let sso = if crate::oidc::enabled(&crate::oidc::settings(app)) {
         "<p class=\"mute\">oder</p><p><a class=\"btn\" href=\"/login/oidc\">[ Mit SSO anmelden ]</a></p>"
     } else {
         ""
@@ -2513,52 +2579,14 @@ async fn oidc_route(
             return fail(&e);
         }
     };
-    let who = match id.role {
+    let who = match &id.role {
         crate::oidc::Role::Admin => None,
-        crate::oidc::Role::Member(name) => {
-            let st = app.store.snapshot();
-            if let Some(u) = st
-                .users
-                .iter()
-                .find(|u| !u.oidc.is_empty() && u.oidc == id.sub)
-            {
-                Some(u.id.clone())
-            } else if st.users.iter().any(|u| u.id == name) {
-                return fail("Diese Kennung gehört schon einem anderen Nutzer");
-            } else if st.users.len() >= crate::users::MAX_USERS {
-                return fail("Zu viele Nutzer");
-            } else {
-                // Neuer Nutzer ohne Passwort, mit eigenem Profil (wie beim Anlegen durch den Admin).
-                let mut prof = st.std().clone();
-                prof.rules.clear();
-                prof.services.clear();
-                prof.timings.clear();
-                prof.id = crate::profui::new_id(&st, &name);
-                prof.name = name.clone();
-                prof.owner = Some(name.clone());
-                prof.kid = false;
-                let (uid, sub) = (name.clone(), id.sub.clone());
-                if app
-                    .store
-                    .update(|s| {
-                        s.users.push(crate::state::User {
-                            id: uid,
-                            hash: String::new(),
-                            share_log: false,
-                            oidc: sub,
-                        });
-                        s.profiles.push(prof);
-                    })
-                    .is_err()
-                {
-                    return fail("Speichern fehlgeschlagen");
-                }
-                app.reload_lists().await;
-                Some(name)
-            }
-        }
+        crate::oidc::Role::Member(name) => match crate::oidc::provision(app, &id, name).await {
+            Ok(u) => Some(u),
+            Err(e) => return fail(&e),
+        },
     };
-    let t = app.sessions.create(now_secs(), who);
+    let t = app.sessions.create_for(now_secs(), who, &id.sub);
     // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
     // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
     let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/log\">[ Weiter ]</a></p></div>";
