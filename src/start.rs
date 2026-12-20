@@ -139,9 +139,9 @@ pub fn start_page(app: &App, q: &std::collections::HashMap<String, String>) -> R
         }
     }
 
-    // Offene Hinweise (Glocke), nur Admin
-    if admin {
-        let notes = crate::watch::notices(app);
+    // Offene Hinweise (Glocke)
+    {
+        let notes = crate::watch::notices_for(app, who().as_deref());
         if !notes.is_empty() {
             o.push_str("<h2>Hinweise</h2><ul class=\"plain\">");
             for n in notes.iter().take(3) {

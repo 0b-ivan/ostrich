@@ -39,6 +39,7 @@ const ALLOWED: &[&str] = &[
     "/map",
     "/map/events",
     "/start",
+    "/notices",
     "/avatar",
     "/log",
     "/log/entry",
