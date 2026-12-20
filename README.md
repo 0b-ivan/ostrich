@@ -158,4 +158,6 @@ Ostrich ist doppelt lizenziert:
 - **Open Source:** [AGPL-3.0-only](LICENSE). Du darfst Ostrich frei nutzen, ändern und weitergeben. Bietest du eine geänderte Version Dritten über ein Netzwerk an, musst du deren Quelltext unter derselben Lizenz bereitstellen.
 - **Kommerziell:** Brauchst du Ostrich ohne die AGPL-Pflichten, etwa in einem geschlossenen Produkt oder als Dienst, ohne den Quelltext offenzulegen, gibt es eine kommerzielle Lizenz auf Anfrage: [info@obivan.org](mailto:info@obivan.org).
 
+Die Oberfläche bettet die Schrift JetBrains Mono ein (SIL Open Font License 1.1, [Lizenztext](assets/jetbrains-mono-OFL.txt)). Sie wird nicht von einem CDN geladen.
+
 Beiträge von Dritten brauchen die [Contributor License Agreement (CLA)](CLA.md). Sie räumt dem Maintainer die Rechte ein, die für das Dual-Licensing nötig sind. Mehr unter [Mitmachen](CONTRIBUTING.md).
