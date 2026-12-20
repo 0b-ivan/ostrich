@@ -52,10 +52,19 @@ pub fn start_page(app: &App, q: &std::collections::HashMap<String, String>) -> R
         let d = app.stats.summary(now, 1);
         (d.total, d.blocked, d.ads)
     } else {
-        st.devices.iter().fold((0, 0, 0), |a, d| {
+        // Ersparnis aus den Profil-Zählern, wie in der Statistik. Die Zähler je Gerät fehlen für Geräte, die früher
+        // unter anderem Namen liefen.
+        let prof = app.stats.summary(now, 1).ads_prof;
+        let ads = st
+            .profiles
+            .iter()
+            .map(|p| prof.get(&p.id).copied().unwrap_or(0))
+            .sum();
+        let (q, b) = st.devices.iter().fold((0, 0), |a, d| {
             let x = today.get(&d.name).cloned().unwrap_or_default();
-            (a.0 + x.q, a.1 + x.blocked, a.2 + x.ads)
-        })
+            (a.0 + x.q, a.1 + x.blocked)
+        });
+        (q, b, ads)
     };
 
     let (ok, sentence) = status(app, admin);

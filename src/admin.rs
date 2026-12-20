@@ -155,6 +155,10 @@ fn safe_back(s: &str) -> &str {
 #[derive(Clone, Default)]
 pub(crate) struct Face {
     pub label: String,
+    /// Kennung des Kontos (Anmeldename) und ob die Sitzung Admin-Rechte hat. Steht im Menü, damit man sieht, als wer man
+    /// angemeldet ist, auch wenn zwei Konten denselben Anzeigenamen haben.
+    pub account: String,
+    pub admin: bool,
     pub photo: bool,
     /// Offene Meldungen für die Glocke.
     pub bell: usize,
@@ -212,25 +216,17 @@ fn nav_groups() -> Vec<Group> {
             ),
             g("Geräte", vec![("devices", "Geräte")]),
         ];
-        let mut overview = vec![("stats", "Statistik")];
-        if crate::geo::map_visible() {
-            overview.push(("map", "Karte"));
-        }
-        v.insert(2, g("Übersicht", overview));
+        v.insert(2, g("Statistik", vec![("stats", "Statistik")]));
         v.push(Group {
             menu: true,
             ..g("Einstellungen", vec![("account", "Einstellungen")])
         });
         return v;
     }
-    let mut overview = vec![("stats", "Statistik")];
-    if crate::geo::map_visible() {
-        overview.push(("map", "Karte"));
-    }
     vec![
         g("Start", vec![("start", "Start")]),
         g("Log", vec![("log", "Log")]),
-        g("Übersicht", overview),
+        g("Statistik", vec![("stats", "Statistik")]),
         g(
             "Filter",
             vec![
@@ -349,8 +345,10 @@ pub(crate) fn page_head(
             )
         };
         let logout = format!(
-            "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\">{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
-            esc(&me.label)
+            "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\"><div class=\"whoami\"><b>{}</b><span>{}</span></div>{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
+            esc(&me.label),
+            esc(&me.account),
+            if me.admin { "Admin" } else { "Nutzer" }
         );
         // Glocke für die Meldungen, immer sichtbar, Zähler bei offenen Meldungen.
         let bell = {
@@ -805,6 +803,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         {
             None => Face {
                 label: app.cfg.admin_user.clone(),
+                account: app.cfg.admin_user.clone(),
+                admin: who.is_none(),
                 photo: false,
                 bell: bell_n,
             },
@@ -814,6 +814,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 } else {
                     user.name.clone()
                 },
+                account: user.id.clone(),
+                admin: who.is_none(),
                 photo: crate::avatar::exists(&app, &user.id),
                 bell: bell_n,
             },
@@ -2559,7 +2561,32 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         }
     } else {
         inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
+        // Verdichten: Gleiche Anfragen (Domain, Gerät, Aktion, Grund) innerhalb von 2 Minuten werden eine Zeile
+        // mit Zähler. A, AAAA und HTTPS derselben Seite sind so nicht mehr drei Zeilen. Die Reihenfolge bleibt.
+        let mut groups: Vec<(&Event, u32, Vec<&str>)> = vec![];
+        // Gemerkt wird je Domain und Gerät die letzte Gruppe: Wechselt dazwischen die Aktion (erlaubt, geblockt),
+        // beginnt eine neue Zeile.
+        let mut at: HashMap<(&str, Option<&str>), usize> = HashMap::new();
         for e in &rows {
+            let key = (e.qname.as_str(), e.device.as_deref());
+            match at.get(&key) {
+                Some(&i)
+                    if groups[i].0.blocked == e.blocked
+                        && groups[i].0.reason == e.reason
+                        && groups[i].0.ts.saturating_sub(e.ts) <= 120 =>
+                {
+                    groups[i].1 += 1;
+                    if !groups[i].2.contains(&e.qtype.as_str()) {
+                        groups[i].2.push(e.qtype.as_str());
+                    }
+                }
+                _ => {
+                    at.insert(key, groups.len());
+                    groups.push((e, 1, vec![e.qtype.as_str()]));
+                }
+            }
+        }
+        for (e, n, types) in groups {
             let d = esc(&e.qname);
             let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
@@ -2584,10 +2611,15 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
                 String::new()
             };
             inner.push_str(&format!(
-                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
+                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
                 if e.blocked { " blocked" } else { "" },
                 time_string(e.ts),
-                esc(&e.qtype),
+                esc(&types.join(", ")),
+                if n > 1 {
+                    format!(" · ×{n}")
+                } else {
+                    String::new()
+                },
                 esc(&e.device.as_deref().map_or_else(|| "–".to_string(), |d| profs.device_label(d))),
                 pf = esc(&device_profile(&profs, e.device.as_deref())),
             ));
@@ -2946,7 +2978,7 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
 
 /// Packt einen Abschnitt, der mit `<h2>…</h2>` beginnt, in ein einklappbares Element (Titel = Kopfzeile).
 /// Ohne führende Überschrift bleibt der Abschnitt unverändert.
-fn fold(id: &str, open: bool, html: &str) -> String {
+pub(crate) fn fold(id: &str, open: bool, html: &str) -> String {
     let Some(rest) = html.strip_prefix("<h2>") else {
         return html.to_string();
     };
@@ -3169,6 +3201,7 @@ async fn oidc_route(
         crate::oidc::Role::Admin => (None, Some(account)),
         crate::oidc::Role::Member(_) => (Some(account), None),
     };
+    app.sessions.drop_sub_other_role(&id.sub, &who);
     let t = app.sessions.create_as(now_secs(), who, &id.sub, me);
     // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
     // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
