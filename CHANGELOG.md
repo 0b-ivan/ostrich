@@ -5,6 +5,17 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Update-Knopf: Unter „Meldungen“ erscheint bei einer neuen Version „Auf X.Y.Z aktualisieren“ (nur Admin, Same-Origin-geschützt). Ostrich bekommt dafür **keinen** Docker-Zugriff. Es legt nur `data/update/request.json` ab. Ein eigener Container `updater` (`deploy/updater/`, kein Port, einziger mit Docker-Socket) prüft die Version gegen die GitHub-Releases (nur veröffentlichte Releases, neuer als die laufende), lädt das Image, hält Ostrich an, sichert `data/` nach `data/backup/update-<alt>-<Zeit>.tar.gz` (die letzten drei bleiben), setzt `OSTRICH_VERSION` in `deploy/.env`, startet neu und prüft `/healthz`. Wird die neue Version nicht gesund, geht er selbst auf die alte Version und die gesicherten Daten zurück. Das Ergebnis steht in der Oberfläche. Aktualisiert wird nur auf Klick, nie von selbst. Geändert wird nur das Image, nicht die Dateien in `deploy/`.
+- `tests/updater.sh` prüft den Updater mit einem Docker-Stellvertreter (Erfolg, Rollback, Pull-Fehler, Vorabversion, unbekannte oder manipulierte Version, alte Anfrage), in der CI.
+
+### Wichtig beim Update
+- Einmalig von Hand: `git pull`, dann `docker compose up -d` im Ordner `deploy/` (baut und startet den Updater). In `deploy/.env` zusätzlich `OSTRICH_DEPLOY_DIR=<absoluter Pfad von deploy/>` setzen. Danach geht es per Knopf. Der Updater-Container ist Root auf dem Host (Docker-Socket). Wer das nicht will, löscht den Block `updater` aus `docker-compose.yml`, der Knopf erscheint dann nicht.
+
+### Geändert
+- `deploy/docker-compose.yml`: Image-Tag kommt aus `OSTRICH_VERSION` (Standard `0.6.0`). Von Hand aktualisierst du, indem du `OSTRICH_VERSION` in `.env` änderst, statt die Compose-Datei zu bearbeiten. So kollidiert `git pull` nicht mit deiner Version.
+- Der Hinweis in der Meldung „Neue Version“ nannte nur `compose pull`. Mit dem festen Tag reicht das nicht: Zuerst `git pull`, dann `OSTRICH_VERSION` setzen, dann `pull` und `up -d`.
+
 ## [0.6.0] - 2026-12-20
 
 ### Wichtig beim Update

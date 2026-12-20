@@ -53,6 +53,7 @@ pub mod sysinfo;
 pub mod templates;
 pub mod tls;
 pub mod tz;
+pub mod update;
 pub mod upstream;
 pub mod users;
 pub mod views;
