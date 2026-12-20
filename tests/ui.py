@@ -91,7 +91,8 @@ def category(page, name, category_id, back):
     with page.expect_request("**/lists/category") as sent:
         page.locator("li.cat", has_text=name).get_by_role("button").click()
     assert sent.value.method == "POST"
-    assert sent.value.post_data_json == {"id": category_id, "back": back}
+    # Jedes Formular auf den Profil-Seiten trägt das Profil mit (hier: Standard).
+    assert sent.value.post_data_json == {"id": category_id, "back": back, "p": "standard"}
 
 
 def security(page):
