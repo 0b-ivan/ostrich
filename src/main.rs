@@ -287,6 +287,7 @@ async fn run() -> Result<(), String> {
         geo: geo.clone(),
         cache,
         prefetch: Arc::new(tokio::sync::Semaphore::new(cfg.prefetch_max)),
+        rate: ostrich::ratelimit::RateLimit::new(cfg.rate_limit_ip, cfg.rate_limit_device),
         trusted_proxies: ostrich::acl::Acl::parse(&if cfg.trusted_proxies.is_empty() {
             ostrich::acl::default_nets()
         } else {

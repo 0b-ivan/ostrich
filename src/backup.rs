@@ -614,6 +614,8 @@ fn sanitize_profile(p: &Profile, st: &State, warn: &mut Vec<String>) -> Profile 
         id: p.id.clone(),
         name: p.name.trim().chars().take(30).collect(),
         rebinding: p.rebinding,
+        cname_guard: p.cname_guard,
+        idn_guard: p.idn_guard,
         safesearch: p.safesearch,
         owner: p.owner.clone().filter(|o| !o.is_empty()),
         kid: p.kid,

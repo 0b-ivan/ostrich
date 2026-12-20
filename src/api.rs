@@ -174,6 +174,16 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
         "/api/v1/rebinding",
         "`{\"enabled\":true|false|null}` (`null` = Wert aus der Konfiguration)",
     ),
+    (
+        "POST",
+        "/api/v1/cname",
+        "`{\"enabled\":true|false|null}` Tracker-Tarnung per CNAME erkennen (`null` = an)",
+    ),
+    (
+        "POST",
+        "/api/v1/idn",
+        "`{\"enabled\":true|false|null}` gefälschte IDN-Domains blocken (`null` = an)",
+    ),
 ];
 
 /// Profil aus `?profile=` (Vorgabe: Standard). `None` = unbekannt.
@@ -206,6 +216,8 @@ fn profile_json(st: &crate::state::State, p: &crate::state::Profile) -> Value {
             "youtube": p.safesearch.youtube,
         },
         "rebinding": p.rebinding,
+        "cname_guard": p.cname_guard,
+        "idn_guard": p.idn_guard,
         "timings": p.timings.iter().map(|t| json!({"id": t.id, "schedule": t.schedule, "invert": t.invert})).collect::<Vec<_>>(),
     })
 }
@@ -344,6 +356,8 @@ pub async fn handle(
             | "/api/v1/services"
             | "/api/v1/safesearch"
             | "/api/v1/rebinding"
+            | "/api/v1/cname"
+            | "/api/v1/idn"
             | "/api/v1/profile"
     );
     let pid = if scoped {
@@ -752,6 +766,32 @@ pub async fn handle(
                 }
             });
             if saved.is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.apply_rules();
+            let st = app.store.snapshot();
+            ok(profile_json(&st, st.profile(&pid)))
+        }
+        (Method::POST, a @ ("/api/v1/cname" | "/api/v1/idn")) => {
+            let Ok(n) = serde_json::from_slice::<RebindingSet>(body) else {
+                return bad("erwartet {\"enabled\":true|false|null}");
+            };
+            let cname = a == "/api/v1/cname";
+            if app
+                .store
+                .update(|s| {
+                    let pr = s.profile_mut(&pid);
+                    if cname {
+                        pr.cname_guard = n.enabled;
+                    } else {
+                        pr.idn_guard = n.enabled;
+                    }
+                })
+                .is_err()
+            {
                 return err(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "speichern fehlgeschlagen",

@@ -37,6 +37,8 @@
 | `POST /api/v1/services` | `{"id":"tiktok","enabled":true}` |
 | `POST /api/v1/safesearch` | `{"google":true,"bing":true,"duckduckgo":true,"youtube":0\|1\|2}`, alle Felder optional |
 | `POST /api/v1/rebinding` | `{"enabled":true\|false\|null}` (`null` = Wert aus der Konfiguration) |
+| `POST /api/v1/cname` | `{"enabled":true\|false\|null}` Tracker-Tarnung per CNAME erkennen (`null` = an) |
+| `POST /api/v1/idn` | `{"enabled":true\|false\|null}` gefälschte IDN-Domains blocken (`null` = an) |
 <!-- api:end -->
 
 Regeln, Listen, Kategorien, Dienste, Sichere Suche und Rebinding gelten je Profil. Alle diese Aufrufe nehmen `?profile=<id>` an. Ohne Angabe gilt das Profil „standard“, bei unbekannter Kennung kommt 404.

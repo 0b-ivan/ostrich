@@ -104,6 +104,7 @@ async fn resolver(mode: BlockResponse, calls: Arc<AtomicUsize>) -> Arc<Resolver>
         log: Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into())),
         cache: Arc::new(ostrich::cache::Cache::new(100)),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
+        rate: Default::default(),
         trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: Live::new(
             mode,
@@ -359,4 +360,52 @@ async fn eingesparte_daten_zaehlen_nur_werbe_blocks_je_geraet_und_profil() {
     assert_eq!(d.ads, 3);
     assert_eq!(d.ads_prof.get("kind"), Some(&3));
     assert_eq!(r.stats.devices(now, 1)["tablet"].ads, 3);
+}
+
+#[tokio::test]
+async fn idn_homograph_wird_geblockt_ohne_upstream() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let r = resolver(BlockResponse::NxDomain, calls.clone()).await;
+    let m = ask(&r, "xn--80ak6aa92e.com.", RecordType::A).await;
+    assert_eq!(m.metadata.response_code, ResponseCode::NXDomain);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert!(
+        r.log
+            .recent(10)
+            .iter()
+            .any(|e| e.blocked && e.reason == "idn-homograph")
+    );
+    // ehrlicher Umlautname geht zum Upstream
+    let _ = ask(&r, "xn--bcher-kva.de.", RecordType::A).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    // abgeschaltet im Profil: durch
+    let policy = ostrich::inspect::Policy {
+        idn: false,
+        ..Default::default()
+    };
+    r.profiles.store(Arc::new(Profiles::single_with(
+        Filter::default(),
+        Default::default(),
+        policy,
+    )));
+    let _ = ask(&r, "xn--80ak6aa92e.com.", RecordType::A).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn gerät_über_der_grenze_bekommt_refused() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut r = resolver(BlockResponse::NxDomain, calls.clone()).await;
+    Arc::get_mut(&mut r).unwrap().rate = ostrich::ratelimit::RateLimit::new(0, 5);
+    let mut refused = 0;
+    for _ in 0..30 {
+        let m = ask_as(&r, Some("d1"), "plain.org.", RecordType::A).await;
+        if m.metadata.response_code == ResponseCode::Refused {
+            refused += 1;
+        }
+    }
+    assert!((19..=20).contains(&refused), "{refused}");
+    // anderes Gerät ist nicht betroffen
+    let m = ask_as(&r, Some("d2"), "plain.org.", RecordType::A).await;
+    assert_eq!(m.metadata.response_code, ResponseCode::NoError);
 }

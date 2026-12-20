@@ -28,6 +28,11 @@ pub struct Resolver {
     pub trusted_proxies: crate::acl::Acl,
     /// Begrenzt gleichzeitige Erneuerungen im Hintergrund.
     pub prefetch: Arc<tokio::sync::Semaphore>,
+    pub rate: crate::ratelimit::RateLimit,
+}
+
+fn refused(msg: &Message, q: &Query) -> Result<Vec<u8>, String> {
+    block_message(msg, q, BlockResponse::Refused)
 }
 
 /// Antwort auf eine geblockte Anfrage.
@@ -220,6 +225,26 @@ impl Resolver {
             .to_ascii()
             .trim_end_matches('.')
             .to_ascii_lowercase();
+        if let Err(n) = self.rate.check(client, device, std::time::Instant::now()) {
+            // Nur gelegentlich ins Log, sonst füllt ein Flut-Client das Log.
+            if n % 1000 == 1 {
+                let detail = Detail {
+                    proto,
+                    src: "grenze",
+                    ..Default::default()
+                };
+                self.log_event(
+                    now_secs(),
+                    device,
+                    &name,
+                    q.query_type(),
+                    true,
+                    "rate-limit",
+                    detail,
+                );
+            }
+            return refused(&msg, q);
+        }
         if self.geo.enabled() && self.log.mode() != crate::querylog::LogMode::Aus {
             self.geo.note_client(now_secs(), device, client);
         }
@@ -270,6 +295,16 @@ impl Resolver {
             self.log_event(now, device, &name, qt, false, "sichere-suche", detail);
             self.stats.record(now, device, proto, &name, false, true);
             return out;
+        }
+        if prof.policy.idn && verdict != Verdict::Allowed && crate::inspect::idn_homograph(&name) {
+            let detail = Detail {
+                proto,
+                src: "idn-prüfung",
+                ..Default::default()
+            };
+            self.log_event(now, device, &name, qt, true, "idn-homograph", detail);
+            self.stats.record(now, device, proto, &name, true, false);
+            return block_message(&msg, q, self.live.block_response());
         }
         let ok_reason = if verdict == Verdict::Allowed {
             "regel-allow"

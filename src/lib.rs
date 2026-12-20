@@ -39,6 +39,7 @@ pub mod oidc;
 pub mod profiles;
 pub mod profui;
 pub mod querylog;
+pub mod ratelimit;
 pub mod resolver;
 pub mod safesearch;
 pub mod savings;

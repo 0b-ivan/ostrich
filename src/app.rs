@@ -130,6 +130,8 @@ pub fn compile_profiles(
     for p in &st.profiles {
         let policy = crate::inspect::Policy {
             rebinding: p.rebinding.unwrap_or(rebinding_default),
+            cname: p.cname_guard.unwrap_or(true),
+            idn: p.idn_guard.unwrap_or(true),
             zones: zones.to_vec(),
         };
         let mut c = Compiled::new(build_filter(st, p, sets), p.safesearch, policy);

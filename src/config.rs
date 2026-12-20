@@ -68,6 +68,10 @@ pub struct Config {
     pub prefetch_max: usize,
     /// Antworten mit privaten Adressen für öffentliche Namen verwerfen (DNS-Rebinding).
     pub rebinding_protection: bool,
+    /// Anfragen pro Sekunde und Client-Adresse (Spitze kurz bis das Doppelte); darüber wird mit REFUSED geantwortet. 0 = aus.
+    pub rate_limit_ip: u32,
+    /// Dasselbe pro Gerät (Gerätekennung im Pfad bzw. SNI). 0 = aus.
+    pub rate_limit_device: u32,
     /// Zonen, in denen private Adressen erlaubt sind.
     pub local_zones: Vec<String>,
     /// Anmeldung per OpenID Connect (z. B. Authentik), zusätzlich zum Passwort. Aussteller-Adresse (Discovery).
@@ -159,6 +163,8 @@ impl Default for Config {
             prefetch_max: 4,
             preheat_top: 500,
             rebinding_protection: true,
+            rate_limit_ip: 100,
+            rate_limit_device: 100,
             local_zones: crate::inspect::default_zones(),
             log_mode: LogMode::Alles,
             log_retention_days: 7,

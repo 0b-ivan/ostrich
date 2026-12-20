@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 /// Version des Tabellenaufbaus.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY, pos INTEGER NOT NULL, name TEXT NOT NULL,
     owner TEXT REFERENCES users (id) ON DELETE SET NULL, kid INTEGER NOT NULL,
     rebinding INTEGER, ss_google INTEGER NOT NULL, ss_bing INTEGER NOT NULL,
-    ss_duckduckgo INTEGER NOT NULL, ss_youtube INTEGER NOT NULL, upstream TEXT, upstream_fallback TEXT);
+    ss_duckduckgo INTEGER NOT NULL, ss_youtube INTEGER NOT NULL, upstream TEXT, upstream_fallback TEXT,
+    cname_guard INTEGER, idn_guard INTEGER);
 CREATE INDEX IF NOT EXISTS profiles_owner ON profiles (owner);
 CREATE TABLE IF NOT EXISTS devices (
     name TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL,
@@ -128,6 +129,22 @@ impl SqliteBackend {
         if !has_fb {
             conn.execute("ALTER TABLE profiles ADD COLUMN upstream_fallback TEXT", [])
                 .map_err(err)?;
+        }
+        // Schema 4 → 5: Schalter `cname_guard`, `idn_guard` im Profil.
+        for col in ["cname_guard", "idn_guard"] {
+            let has: bool = conn
+                .prepare(&format!(
+                    "SELECT 1 FROM pragma_table_info('profiles') WHERE name='{col}'"
+                ))
+                .and_then(|mut q| q.exists([]))
+                .map_err(err)?;
+            if !has {
+                conn.execute(
+                    &format!("ALTER TABLE profiles ADD COLUMN {col} INTEGER"),
+                    [],
+                )
+                .map_err(err)?;
+            }
         }
         let v: Option<i64> = conn
             .query_row(
@@ -341,7 +358,7 @@ impl Backend for SqliteBackend {
             let mut q = self
                 .conn
                 .prepare(
-                    "SELECT id, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream, upstream_fallback
+                    "SELECT id, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream, upstream_fallback, cname_guard, idn_guard
                      FROM profiles ORDER BY pos",
                 )
                 .map_err(err)?;
@@ -361,6 +378,8 @@ impl Backend for SqliteBackend {
                         },
                         upstream: r.get(9)?,
                         upstream_fallback: r.get(10)?,
+                        cname_guard: r.get(11)?,
+                        idn_guard: r.get(12)?,
                         ..Default::default()
                     })
                 })
@@ -476,11 +495,11 @@ impl Backend for SqliteBackend {
         }
         for (i, p) in st.profiles.iter().enumerate() {
             tx.execute(
-                "INSERT INTO profiles (id, pos, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream, upstream_fallback)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                "INSERT INTO profiles (id, pos, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream, upstream_fallback, cname_guard, idn_guard)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
                 params![
                     p.id, i as i64, p.name, p.owner, p.kid, p.rebinding, p.safesearch.google, p.safesearch.bing,
-                    p.safesearch.duckduckgo, p.safesearch.youtube, p.upstream, p.upstream_fallback
+                    p.safesearch.duckduckgo, p.safesearch.youtube, p.upstream, p.upstream_fallback, p.cname_guard, p.idn_guard
                 ],
             )
             .map_err(err)?;
@@ -718,7 +737,7 @@ label = "handy"
                 .query_row("SELECT is_admin FROM users WHERE id='a'", [], |r| r.get(0))
                 .unwrap(),
         );
-        assert_eq!((v.as_str(), a), ("4", 0));
+        assert_eq!((v.as_str(), a), ("5", 0));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -1523,6 +1523,29 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             }
             go("/security")
         }
+        (Method::POST, p @ ("/security/cname" | "/security/idn")) => {
+            let cname = p == "/security/cname";
+            let cur = {
+                let st = app.store.snapshot();
+                let pr = st.profile(&pid);
+                if cname { pr.cname_guard } else { pr.idn_guard }.unwrap_or(true)
+            };
+            if app
+                .store
+                .update(|s| {
+                    let pr = s.profile_mut(&pid);
+                    if cname {
+                        pr.cname_guard = Some(!cur);
+                    } else {
+                        pr.idn_guard = Some(!cur);
+                    }
+                })
+                .is_ok()
+            {
+                app.apply_rules();
+            }
+            go("/security")
+        }
         (Method::GET, "/security") => security_page(&app, &pid),
         (Method::POST, "/lists/timing") => {
             let id = f("id").to_string();
@@ -2957,6 +2980,28 @@ fn security_page(app: &App, pid: &str) -> Resp {
         if rb { " on" } else { "" },
         if rb { "[ AN ]" } else { "[ AUS ]" }
     ));
+    for (title, name, action, text, on) in [
+        (
+            "Tracker-Tarnung (CNAME)",
+            "Tarnnamen entlarven",
+            "/security/cname",
+            "Manche Tracker verstecken sich hinter einem harmlos aussehenden Namen der Webseite selbst (zum Beispiel stats.shop.de zeigt heimlich auf einen Werbedienst). Ostrich folgt der Namenskette und blockt, wenn am Ende ein Eintrag aus deinen Listen steht. Im Log steht dann „cname-tarnung“.",
+            p.cname_guard.unwrap_or(true),
+        ),
+        (
+            "Gefälschte Domains (IDN)",
+            "Verwechselbare Schriftzeichen blocken",
+            "/security/idn",
+            "Betrüger registrieren Namen mit fremden Buchstaben, die wie lateinische aussehen (ein kyrillisches „а“ in apple.com). Ostrich blockt Namen, die Schriften mischen, nur aus Verwechslungs-Zeichen bestehen oder unsichtbare Zeichen enthalten. Normale Umlaut-Namen (bücher.de) und Namen rein in einer Schrift (пример.рф) bleiben frei. Im Log steht „idn-homograph“.",
+            p.idn_guard.unwrap_or(true),
+        ),
+    ] {
+        body.push_str(&format!(
+            "<h2>{title}</h2><ul class=\"cats\"><li class=\"cat{}\"><div class=\"ct\"><b>{name}</b><span class=\"mute\">{text}</span></div><form method=\"post\" action=\"{action}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li></ul>",
+            if on { " on" } else { "" },
+            if on { "[ AN ]" } else { "[ AUS ]" }
+        ));
+    }
     body.push_str(&categories_html(
         &st,
         p,
