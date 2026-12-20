@@ -149,7 +149,7 @@ pub fn sso_page(
     let mut o = String::from("<div class=\"row\"><h1>SSO</h1></div>");
     if let Some(m) = q.get("m") {
         let (ok, text) = match m.as_str() {
-            "ok" | "pw" => (true, "Gespeichert.".to_string()),
+            "ok" | "pw" | "direkt" => (true, "Gespeichert.".to_string()),
             "reset" => (
                 true,
                 "Zurückgesetzt. Es gelten die Werte aus der Konfigurationsdatei.".into(),
@@ -285,6 +285,13 @@ pub fn sso_page(
     o.push_str("<h2>Passwort-Login</h2>");
     if st.password_login_off {
         o.push_str("<p>Der Passwort-Login der Weboberfläche ist <b>abgeschaltet</b>. Angemeldet wird nur per SSO. Vom Server selbst (<code>http://127.0.0.1:8090</code>) geht das Passwort immer, als Notzugang. Die API mit Token ist nicht betroffen.</p><form method=\"post\" action=\"/sso/passwordlogin\" class=\"actions\"><input type=\"hidden\" name=\"value\" value=\"an\"><button class=\"btn\">[ Passwort-Login wieder einschalten ]</button></form><p class=\"mute\">Auf dem Server geht es auch mit <code>ostrich ctl password-login on</code>.</p>");
+        let direct = !st.sso_direct_off;
+        o.push_str(&format!(
+            "<p>Weiterleitung: {} <span class=\"mute\">Ostrich zeigt die Anmeldeseite gar nicht, sondern schickt gleich zum Anmeldeserver. Nach dem Abmelden und nach Fehlern erscheint die Seite trotzdem (mit „Mit SSO anmelden“), damit keine Endlosschleife entsteht. Vom Server selbst (<code>127.0.0.1</code>) bleibt die normale Seite.</span></p><form method=\"post\" action=\"/sso/direct\" class=\"actions\"><input type=\"hidden\" name=\"value\" value=\"{}\"><button class=\"btn\">[ {} ]</button></form>",
+            if direct { "<b>an</b>" } else { "<b>aus</b>" },
+            if direct { "aus" } else { "an" },
+            if direct { "Direkt-Weiterleitung abschalten" } else { "Direkt-Weiterleitung einschalten" }
+        ));
     } else {
         o.push_str("<p>Wenn SSO bei dir läuft, kannst du den Passwort-Login abschalten. Dann gilt für die Weboberfläche nur noch SSO. Der Notzugang vom Server selbst (<code>http://127.0.0.1:8090</code>, ohne Proxy) und die API mit Token bleiben. Das Abschalten beendet alle Passwort-Sitzungen.</p>");
         if only_pw > 0 {

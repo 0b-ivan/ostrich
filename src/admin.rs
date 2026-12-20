@@ -718,7 +718,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 app.sessions.destroy(&t);
             }
             redirect(
-                "/login",
+                "/login?stay=1",
                 Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()),
             )
         }
@@ -968,6 +968,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 return redirect("/sso?m=speichern", None);
             }
             redirect("/sso?m=pw", None)
+        }
+        (Method::POST, "/sso/direct") => {
+            let off = f("value") == "aus";
+            if app.store.update(|s| s.sso_direct_off = off).is_err() {
+                return redirect("/sso?m=speichern", None);
+            }
+            redirect("/sso?m=direkt", None)
         }
         (Method::POST, "/sso/save") => {
             let t = |k: &str, max: usize| f(k).trim().chars().take(max).collect::<String>();
@@ -1801,6 +1808,10 @@ struct LoginCtx {
     /// Direkt von diesem Rechner, nicht über einen Proxy: Loopback ohne Weiterleitungs-Kopfzeilen und mit
     /// Host localhost/127.0.0.1. Das ist der Notzugang, wenn der Passwort-Login sonst abgeschaltet ist.
     local: bool,
+    /// `/login?stay=1`: Die Anmeldeseite soll erscheinen (nach Abmelden und Fehlern), keine Weiterleitung.
+    stay: bool,
+    /// Kurzlebiges Cookie: Die Weiterleitung zum Anmeldeserver lief in den letzten 60 Sekunden schon einmal.
+    auto_tried: bool,
 }
 
 impl LoginCtx {
@@ -1837,6 +1848,11 @@ impl LoginCtx {
                 h("host").unwrap_or("localhost")
             ),
             user_agent: h("user-agent").unwrap_or("").chars().take(300).collect(),
+            stay: req
+                .uri()
+                .query()
+                .is_some_and(|q| q.split('&').any(|p| p == "stay=1")),
+            auto_tried: cookie_named(req, "ostrich_sso_try").is_some(),
             local: peer.is_loopback()
                 && [
                     "x-forwarded-for",
@@ -1913,6 +1929,22 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
     let pw_off = app.store.snapshot().password_login_off
         && !ctx.local
         && crate::oidc::enabled(&crate::oidc::settings(app));
+    // Nur SSO: Die Anmeldeseite gar nicht zeigen, sondern gleich zum Anmeldeserver schicken. Nicht nach dem
+    // Abmelden, nicht nach einem Fehler und nicht, wenn das gerade schon versucht wurde (keine Endlosschleife).
+    if *method == Method::GET
+        && pw_off
+        && !app.store.snapshot().sso_direct_off
+        && !ctx.stay
+        && !ctx.auto_tried
+    {
+        let secure = if ctx.secure { "; Secure" } else { "" };
+        return redirect(
+            "/login/oidc",
+            Some(format!(
+                "ostrich_sso_try=1; Path=/login; Max-Age=60; HttpOnly; SameSite=Lax{secure}"
+            )),
+        );
+    }
     if *method == Method::POST {
         if pw_off {
             return resp(
@@ -2712,7 +2744,7 @@ async fn oidc_route(
         // Grund nur ins Log der Maschine, die Seite nennt ihn knapp (nie Token oder Secret).
         eprintln!("oidc: Anmeldung abgelehnt: {why}");
         let body = format!(
-            "<div class=\"login\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\">{}</p><p><a class=\"btn\" href=\"/login\">[ Zurück ]</a></p></div>",
+            "<div class=\"login\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\">{}</p><p><a class=\"btn\" href=\"/login?stay=1\">[ Zurück ]</a></p></div>",
             esc(why)
         );
         let mut r = page("", "Anmelden", &body, false, Mode::Local);
