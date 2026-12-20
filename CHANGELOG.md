@@ -5,6 +5,10 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Oben rechts steht jetzt der angemeldete Nutzer mit Name und Foto in Graustufen (ohne Foto: Initialen). Ein Klick öffnet ein Menü mit „Einstellungen“ (bei Nutzern „Konto“) und „Abmelden“. „Einstellungen“ ist damit nicht mehr in der Hauptleiste; die zweite Leiste (Allgemein, Nutzer, SSO, Sicherung) bleibt. Das Menü braucht kein JavaScript.
+- Das Foto kommt aus dem SSO-Claim `picture`. Ostrich lädt es einmal beim Login selbst (nur https, max. 256 KiB, PNG/JPEG/GIF/WebP) und liefert es unter `/avatar` aus. Der Browser spricht nie mit dem Anmeldeserver.
+
 ### Entfernt
 - Cloudflare Access für die Admin-Oberfläche (`access_listen`, `access_team`, `access_aud`). Die Oberfläche läuft mit Passwort oder SSO. Die JWT-Signaturprüfung für SSO bleibt (`src/jwt.rs`). Die drei Schlüssel in `ostrich.toml` werden ignoriert.
 

@@ -205,3 +205,10 @@ main>.row+.saveform>h2:first-child{margin-top:32px;padding-top:0;border-top:0}
 @media(max-width:700px){.seg:not(.short){display:flex;flex-direction:column;width:100%}.seg:not(.short) label.radio+label.radio{border-left:0;border-top:1px solid var(--line)}}
 ul.cats>:last-child,ul.cats>:last-child>.cat{border-bottom:0}
 main table:has(+h2) tr:last-child>td{border-bottom:0}
+.user{position:relative}.user summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 4px;cursor:pointer;color:var(--ink)}.user summary::-webkit-details-marker{display:none}.user summary:focus-visible{outline:1px solid var(--ink);outline-offset:2px}
+.face{width:28px;height:28px;border-radius:50%;object-fit:cover;filter:grayscale(1);background:var(--panel);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:.7rem;letter-spacing:.04em;flex:none}
+.uname{max-width:14ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem}
+.umenu{position:absolute;right:0;top:100%;z-index:20;min-width:180px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column}
+.umenu a,.umenu button{display:block;width:100%;text-align:left;padding:12px 16px;min-height:44px;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.umenu form:last-child button{border-bottom:0}.umenu a:hover,.umenu button:hover,.umenu a[aria-current]{background:var(--bg)}
+@media(max-width:700px){.uname{display:none}}
