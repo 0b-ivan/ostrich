@@ -1861,6 +1861,15 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         }
         (Method::POST, "/users/delete") => {
             let id = f("id").to_string();
+            if crate::accountdel::can_delete(&app.store.snapshot(), &id).is_err() {
+                return redirect("/users?m=admin", None);
+            }
+            if f("mode") == "alles" {
+                if crate::accountdel::wipe(&app, &id).is_err() {
+                    return redirect("/users?m=fehler", None);
+                }
+                return redirect("/users?m=ok", None);
+            }
             if app
                 .store
                 .update(|s| {
@@ -1876,6 +1885,32 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             }
             app.sessions.drop_user(&id);
             redirect("/users?m=ok", None)
+        }
+        (Method::GET, "/account/delete") => match who.as_deref() {
+            Some(u) => {
+                let st = app.store.snapshot();
+                let sso = st.users.iter().any(|x| x.id == u && !x.oidc.is_empty());
+                crate::accountdel::page_for(&st, u, sso, query.get("m").map(String::as_str))
+            }
+            None => redirect("/settings", None),
+        },
+        (Method::POST, "/account/delete") => {
+            let Some(u) = who.clone() else {
+                return redirect("/settings", None);
+            };
+            if crate::accountdel::can_self_delete(&app.store.snapshot(), &u).is_err() {
+                return redirect("/account/delete", None);
+            }
+            if f("confirm").trim() != u {
+                return redirect("/account/delete?m=name", None);
+            }
+            if crate::accountdel::wipe(&app, &u).is_err() {
+                return redirect("/account/delete?m=fehler", None);
+            }
+            redirect(
+                "/login?stay=1&geloescht=1",
+                Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()),
+            )
         }
         (Method::GET, "/account") => match who.as_deref() {
             Some(u) => crate::users::account_page(
@@ -2003,6 +2038,8 @@ struct LoginCtx {
     stay: bool,
     /// Gerade abgemeldet (`&abgemeldet=1`): Die Seite sagt es.
     out: bool,
+    /// Konto gerade gelöscht (`&geloescht=1`).
+    deleted: bool,
     /// Kurzlebiges Cookie: Die Weiterleitung zum Anmeldeserver lief in den letzten 60 Sekunden schon einmal.
     auto_tried: bool,
 }
@@ -2049,6 +2086,10 @@ impl LoginCtx {
                 .uri()
                 .query()
                 .is_some_and(|q| q.split('&').any(|p| p == "abgemeldet=1")),
+            deleted: req
+                .uri()
+                .query()
+                .is_some_and(|q| q.split('&').any(|p| p == "geloescht=1")),
             auto_tried: cookie_named(req, "ostrich_sso_try").is_some(),
             local: peer.is_loopback()
                 && [
@@ -2192,6 +2233,9 @@ async fn authenticate(app: &App, name: &str, pw: &str) -> Option<Option<String>>
 
 async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
     let mut msg = String::new();
+    if ctx.deleted && *method == Method::GET {
+        msg = "<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>".into();
+    }
     // Nur wirksam, solange SSO wirklich läuft (sonst sperrt sich niemand aus) und nicht vom Rechner selbst.
     let pw_off = app.store.snapshot().password_login_off
         && !ctx.local
@@ -2252,7 +2296,9 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         ""
     };
     let body = if pw_off {
-        let note = if ctx.out {
+        let note = if ctx.deleted {
+            "<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>"
+        } else if ctx.out {
             "<p class=\"notice\">Abgemeldet.</p>"
         } else {
             ""
@@ -3079,7 +3125,7 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
 }
 
 /// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
-fn sync_keys(app: &App) {
+pub(crate) fn sync_keys(app: &App) {
     let st = app.store.snapshot();
     app.live.set_keys(
         st.devices

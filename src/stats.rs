@@ -427,6 +427,21 @@ impl Stats {
         self.save()
     }
 
+    /// Zahlen zu diesen Geräten (interne Kennungen) und Profilen aus allen Tagen entfernen und sichern. Die
+    /// Gesamtzähler (Anfragen, Blocks, Ranglisten) haben keine Zuordnung und bleiben.
+    pub fn forget(&self, devices: &[String], profiles: &[String]) -> Result<(), String> {
+        for d in self.days.lock().unwrap().values_mut() {
+            for n in devices {
+                d.dev.remove(n);
+                d.devices.remove(n);
+            }
+            for p in profiles {
+                d.ads_prof.remove(p);
+            }
+        }
+        self.save()
+    }
+
     /// Tage älter als `keep_days` entfernen.
     pub fn prune(&self, now: u64, keep_days: u64) {
         let cutoff = date_string(now.saturating_sub(keep_days * 86400));
@@ -570,5 +585,21 @@ mod dev_tests {
         assert_eq!(d["a"].blocked, 1);
         assert_eq!((d["a"].doh, d["a"].dot), (1, 1));
         assert_eq!(d["b"].today, 1);
+    }
+
+    #[test]
+    fn vergessen_entfernt_geraete_und_profilzaehler() {
+        let s = Stats::open(None);
+        const NOW: u64 = 1_800_000_000;
+        s.record(NOW, Some("a1"), "DoH", "ads.com", true, false);
+        s.record(NOW, Some("t1"), "DoH", "ok.com", false, false);
+        s.note_ads(NOW, Some("a1"), "anna");
+        s.note_ads(NOW, Some("t1"), "tom");
+        s.forget(&["a1".into()], &["anna".into()]).unwrap();
+        let dev = s.devices(NOW, 1);
+        assert!(!dev.contains_key("a1") && dev.contains_key("t1"));
+        let day = s.summary(NOW, 1);
+        assert!(!day.devices.contains_key("a1") && day.devices.contains_key("t1"));
+        assert!(!day.ads_prof.contains_key("anna") && day.ads_prof.contains_key("tom"));
     }
 }
