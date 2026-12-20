@@ -827,8 +827,8 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         .unwrap_or((10.0, 50.0));
     let mut zb = format!(
         "<a class=\"btn sm\" href=\"{}\">[ + ]</a><a class=\"btn sm\" href=\"{}\">[ − ]</a><a class=\"btn sm\" href=\"{}\">[ Welt ]</a><a class=\"btn sm\" href=\"{}\">[ Europa ]</a><a class=\"btn sm\" href=\"{}\">[ Server ]</a>",
-        mk(view.zoomed(1.6), true),
-        mk(view.zoomed(1.0 / 1.6), true),
+        mk(view.zoomed(1.25), true),
+        mk(view.zoomed(1.0 / 1.25), true),
         mk(View::world(), true),
         mk(View::centered(12.0, 50.0, 420.0), true),
         mk(View::centered(slon, slat, 150.0), true),

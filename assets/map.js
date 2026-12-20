@@ -57,16 +57,24 @@
     var p = Object.keys(pointers).map(function (k) { return pointers[k]; });
     return Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]);
   }
+  // Mausrad: nur nach Klick in die Karte oder mit Strg/Cmd (Trackpad-Pinch sendet Strg), sonst scrollt die Seite.
+  // Kleine, weiche Schritte: der Wert hängt von der Scrollstärke ab und ist je Ereignis begrenzt.
+  var armed = false;
+  box.addEventListener('mouseleave', function () { armed = false; });
   box.addEventListener('wheel', function (e) {
+    if (!armed && !e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
+    var d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+    d = Math.max(-60, Math.min(60, d));
     var f = frac(e);
-    zoomAt(e.deltaY < 0 ? 1.3 : 1 / 1.3, f[0], f[1]);
+    zoomAt(Math.exp(-d * (e.ctrlKey ? 0.012 : 0.004)), f[0], f[1]);
   }, { passive: false });
   box.addEventListener('dblclick', function (e) {
     var f = frac(e);
-    zoomAt(2, f[0], f[1]);
+    zoomAt(1.5, f[0], f[1]);
   });
   box.addEventListener('pointerdown', function (e) {
+    armed = true;
     pointers[e.pointerId] = [e.clientX, e.clientY];
     moved = 0;
     last = Object.keys(pointers).length === 2 ? dist() : 0;
