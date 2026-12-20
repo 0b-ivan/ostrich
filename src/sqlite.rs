@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 /// Version des Tabellenaufbaus.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY, pos INTEGER NOT NULL, name TEXT NOT NULL,
     owner TEXT REFERENCES users (id) ON DELETE SET NULL, kid INTEGER NOT NULL,
     rebinding INTEGER, ss_google INTEGER NOT NULL, ss_bing INTEGER NOT NULL,
-    ss_duckduckgo INTEGER NOT NULL, ss_youtube INTEGER NOT NULL, upstream TEXT);
+    ss_duckduckgo INTEGER NOT NULL, ss_youtube INTEGER NOT NULL, upstream TEXT, upstream_fallback TEXT);
 CREATE INDEX IF NOT EXISTS profiles_owner ON profiles (owner);
 CREATE TABLE IF NOT EXISTS devices (
     name TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL,
@@ -118,6 +118,15 @@ impl SqliteBackend {
             .map_err(err)?;
         if !has_up {
             conn.execute("ALTER TABLE profiles ADD COLUMN upstream TEXT", [])
+                .map_err(err)?;
+        }
+        // Schema 3 → 4: Spalte `upstream_fallback` im Profil.
+        let has_fb: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('profiles') WHERE name='upstream_fallback'")
+            .and_then(|mut q| q.exists([]))
+            .map_err(err)?;
+        if !has_fb {
+            conn.execute("ALTER TABLE profiles ADD COLUMN upstream_fallback TEXT", [])
                 .map_err(err)?;
         }
         let v: Option<i64> = conn
@@ -332,7 +341,7 @@ impl Backend for SqliteBackend {
             let mut q = self
                 .conn
                 .prepare(
-                    "SELECT id, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream
+                    "SELECT id, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream, upstream_fallback
                      FROM profiles ORDER BY pos",
                 )
                 .map_err(err)?;
@@ -351,6 +360,7 @@ impl Backend for SqliteBackend {
                             youtube: r.get(8)?,
                         },
                         upstream: r.get(9)?,
+                        upstream_fallback: r.get(10)?,
                         ..Default::default()
                     })
                 })
@@ -466,11 +476,11 @@ impl Backend for SqliteBackend {
         }
         for (i, p) in st.profiles.iter().enumerate() {
             tx.execute(
-                "INSERT INTO profiles (id, pos, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                "INSERT INTO profiles (id, pos, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream, upstream_fallback)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
                 params![
                     p.id, i as i64, p.name, p.owner, p.kid, p.rebinding, p.safesearch.google, p.safesearch.bing,
-                    p.safesearch.duckduckgo, p.safesearch.youtube, p.upstream
+                    p.safesearch.duckduckgo, p.safesearch.youtube, p.upstream, p.upstream_fallback
                 ],
             )
             .map_err(err)?;
@@ -708,7 +718,7 @@ label = "handy"
                 .query_row("SELECT is_admin FROM users WHERE id='a'", [], |r| r.get(0))
                 .unwrap(),
         );
-        assert_eq!((v.as_str(), a), ("3", 0));
+        assert_eq!((v.as_str(), a), ("4", 0));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

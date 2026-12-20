@@ -127,7 +127,7 @@ fn summary(p: &Profile) -> String {
     }
 }
 
-pub fn profiles_page(st: &State, error: Option<&str>) -> Resp {
+pub fn profiles_page(st: &State, error: Option<&str>, server: &[String]) -> Resp {
     let mut body = String::from(
         "<div class=\"row\"><h1>Profile</h1></div><p class=\"mute\">Ein Profil bündelt Regeln, Listen, Dienste, Sicherheit, Sichere Suche und Zeitpläne. Jedes Gerät gehört zu genau einem Profil. Geräte ordnest du unter „Geräte“ zu.</p>",
     );
@@ -139,6 +139,9 @@ pub fn profiles_page(st: &State, error: Option<&str>) -> Resp {
             "<p class=\"notice\">Mehr als {MAX_PROFILES} Profile sind nicht möglich.</p>"
         )),
         Some("fehler") => body.push_str("<p class=\"notice\">Speichern hat nicht geklappt.</p>"),
+        Some("fallback") => {
+            body.push_str("<p class=\"notice\">Upstream und Fallback müssen verschieden sein.</p>");
+        }
         _ => {}
     }
     for p in &st.profiles {
@@ -159,28 +162,44 @@ pub fn profiles_page(st: &State, error: Option<&str>) -> Resp {
                 format!("<a class=\"btn sm\" href=\"/profiles/confirm?id={q}\">[ Löschen ]</a>")
             }
         ));
-        let mut opts = format!(
-            "<option value=\"\"{}>Vorgabe des Servers</option>",
-            if p.upstream.is_none() {
-                " selected"
-            } else {
-                ""
+        let select = |name: &str, cur: Option<&str>| {
+            let mut o = format!(
+                "<select name=\"{name}\"><option value=\"\"{}>Vorgabe des Servers</option>",
+                if cur.is_none() { " selected" } else { "" }
+            );
+            for (k, l) in crate::views::UPSTREAM_LABELS {
+                o.push_str(&format!(
+                    "<option value=\"{k}\"{}>{}</option>",
+                    if cur == Some(k) { " selected" } else { "" },
+                    esc(l)
+                ));
             }
-        );
-        for (k, l) in crate::views::UPSTREAM_LABELS {
-            opts.push_str(&format!(
-                "<option value=\"{k}\"{}>{}</option>",
-                if p.upstream.as_deref() == Some(k) {
-                    " selected"
-                } else {
-                    ""
-                },
-                esc(l)
-            ));
-        }
+            o.push_str("</select>");
+            o
+        };
+        // Die ganze Kette im Klartext: erst der eigene Upstream, dann der eigene Fallback, am Ende der Server.
+        let label = |k: &Option<String>| {
+            k.as_deref()
+                .and_then(crate::views::preset_choice)
+                .map(|(_, u)| crate::views::upstream_label(&u))
+        };
+        let srv = if server.is_empty() {
+            "Server".to_string()
+        } else {
+            format!("Server ({})", server.join(", "))
+        };
+        let chain = match (label(&p.upstream), label(&p.upstream_fallback)) {
+            (Some(u), Some(f)) => format!("{u} → {f} → {srv}"),
+            (Some(u), None) => format!("{u} → {srv}"),
+            (None, Some(f)) => format!("{srv} → {f}"),
+            (None, None) => srv,
+        };
         body.push_str(&format!(
-            "<form method=\"post\" action=\"/profiles/upstream\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Upstream<select name=\"upstream\">{opts}</select></label><button class=\"btn sm\">[ Speichern ]</button></form>",
-            esc(&p.id)
+            "<form method=\"post\" action=\"/profiles/upstream\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Upstream{}</label><label>Fallback{}</label><button class=\"btn sm\">[ Speichern ]</button><p class=\"mute\">Reihenfolge bei Ausfall: {}</p></form>",
+            esc(&p.id),
+            select("upstream", p.upstream.as_deref()),
+            select("fallback", p.upstream_fallback.as_deref()),
+            esc(&chain)
         ));
         body.push_str(&format!(
             "<form method=\"post\" action=\"/profiles/rename\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Name<input name=\"name\" value=\"{}\" maxlength=\"30\" required></label><button class=\"btn sm\">[ Umbenennen ]</button></form></section>",

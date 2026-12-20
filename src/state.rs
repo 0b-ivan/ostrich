@@ -89,6 +89,8 @@ pub struct Profile {
     pub kid: bool,
     /// Eigener Upstream (Kennung aus `views::UPSTREAM_PRESETS`). Leer = Vorgabe des Servers.
     pub upstream: Option<String>,
+    /// Eigener Ausweich-Upstream (Kennung wie bei `upstream`). Leer = nur die Kette des Servers.
+    pub upstream_fallback: Option<String>,
 }
 
 /// Ein Nutzer mit eigenem Login. Der Admin steht nicht hier, sondern in der Config (`admin_user`).

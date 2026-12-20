@@ -1609,10 +1609,19 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             app.reload_lists().await;
             go("/lists")
         }
-        (Method::GET, "/profiles") => crate::profui::profiles_page(
-            &view_state(&app),
-            query.get("fehler").map(String::as_str),
-        ),
+        (Method::GET, "/profiles") => {
+            let server: Vec<String> = app
+                .upstream
+                .status()
+                .iter()
+                .map(|(u, _)| crate::views::upstream_label(u))
+                .collect();
+            crate::profui::profiles_page(
+                &view_state(&app),
+                query.get("fehler").map(String::as_str),
+                &server,
+            )
+        }
         (Method::POST, "/profiles/new") => {
             let name: String = f("name").trim().chars().take(30).collect();
             if name.is_empty() {
@@ -1685,19 +1694,29 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         (Method::POST, "/profiles/upstream") => {
             let id = f("id").to_string();
             // Nur feste Voreinstellungen, nie eine freie Adresse. Leer = Vorgabe des Servers.
-            let choice = f("upstream").to_string();
-            let up = if choice.is_empty() {
-                None
-            } else if crate::views::preset_choice(&choice).is_some() {
-                Some(choice)
-            } else {
+            let pick = |name: &str| -> Result<Option<String>, ()> {
+                let c = f(name);
+                if c.is_empty() {
+                    Ok(None)
+                } else if crate::views::preset_choice(c).is_some() {
+                    Ok(Some(c.to_string()))
+                } else {
+                    Err(())
+                }
+            };
+            let (Ok(up), Ok(fb)) = (pick("upstream"), pick("fallback")) else {
                 return redirect("/profiles?fehler=fehler", None);
             };
+            // Derselbe Upstream als Fallback hilft nicht.
+            if up.is_some() && up == fb {
+                return redirect("/profiles?fehler=fallback", None);
+            }
             if app
                 .store
                 .update(|s| {
                     if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
                         p.upstream = up;
+                        p.upstream_fallback = fb;
                     }
                 })
                 .is_err()
