@@ -108,7 +108,7 @@ pub(crate) fn resp(status: StatusCode, ctype: &str, body: impl Into<Bytes>) -> R
         .unwrap()
 }
 
-fn redirect(to: &str, cookie: Option<String>) -> Resp {
+pub(crate) fn redirect(to: &str, cookie: Option<String>) -> Resp {
     let mut b = Response::builder()
         .status(StatusCode::SEE_OTHER)
         .header("location", to)
@@ -117,6 +117,31 @@ fn redirect(to: &str, cookie: Option<String>) -> Resp {
         b = b.header("set-cookie", c);
     }
     b.body(Full::new(Bytes::new())).unwrap()
+}
+
+/// Hängt das Profil an eine Adresse, außer es ist „Standard“.
+pub(crate) fn with_profile_url(to: &str, pid: &str) -> String {
+    if pid == crate::state::STANDARD {
+        return to.to_string();
+    }
+    let sep = if to.contains('?') { '&' } else { '?' };
+    format!("{to}{sep}p={}", enc(pid))
+}
+
+/// Schreibt die Profilkennung als verstecktes Feld in jedes POST-Formular der Seite.
+pub(crate) fn with_profile_forms(body: &str, pid: &str) -> String {
+    let hidden = format!("<input type=\"hidden\" name=\"p\" value=\"{}\">", esc(pid));
+    let mut out = String::with_capacity(body.len() + 64);
+    let mut rest = body;
+    while let Some(i) = rest.find("<form method=\"post\"") {
+        let after = &rest[i..];
+        let Some(end) = after.find('>') else { break };
+        out.push_str(&rest[..i + end + 1]);
+        out.push_str(&hidden);
+        rest = &rest[i + end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn safe_back(s: &str) -> &str {
@@ -141,6 +166,7 @@ fn nav_items() -> Vec<(&'static str, &'static str)> {
         ("rules", "Regeln"),
         ("lists", "Listen"),
         ("security", "Sicherheit"),
+        ("profiles", "Profile"),
         ("devices", "Geräte"),
         ("stats", "Statistik"),
         ("settings", "Einstellungen"),
@@ -489,6 +515,21 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         return redirect("/login", None);
     }
     let f = |k: &str| form.get(k).map(String::as_str).unwrap_or("");
+    // Profil, auf das sich Regeln, Listen, Dienste, Sicherheit und Sichere Suche beziehen (?p= bzw. Formularfeld p).
+    let pid = {
+        let want = form
+            .get("p")
+            .or(query.get("p"))
+            .map(String::as_str)
+            .unwrap_or("");
+        let st = app.store.snapshot();
+        st.profiles
+            .iter()
+            .find(|p| p.id == want)
+            .map_or(crate::state::STANDARD, |p| p.id.as_str())
+            .to_string()
+    };
+    let go = |to: &str| redirect(&with_profile_url(to, &pid), None);
 
     match (method.clone(), path.as_str()) {
         (Method::GET, "/") => redirect("/log", None),
@@ -502,10 +543,15 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             )
         }
         (Method::GET, "/log") => log_page(&app, &query, mode),
-        (Method::GET, "/rules") => rules_page(&app, query.get("fehler").map(String::as_str), mode),
-        (Method::GET, "/lists") => {
-            lists_page(&app, query.get("m").is_some_and(|m| m == "zeit"), mode)
+        (Method::GET, "/rules") => {
+            rules_page(&app, &pid, query.get("fehler").map(String::as_str), mode)
         }
+        (Method::GET, "/lists") => lists_page(
+            &app,
+            &pid,
+            query.get("m").is_some_and(|m| m == "zeit"),
+            mode,
+        ),
         (Method::GET, "/setup") => {
             let os = query
                 .get("os")
@@ -863,28 +909,33 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 RuleKind::Deny
             };
             let Some(p) = normalize_pattern(f("domain")) else {
-                return redirect("/rules?fehler=domain", None);
+                return go("/rules?fehler=domain");
             };
             let _ = app.store.update(|s| {
-                if !s.std_mut().rules.iter().any(|r| r.pattern == p) {
-                    s.std_mut().rules.push(Rule {
+                if !s.profile_mut(&pid).rules.iter().any(|r| r.pattern == p) {
+                    s.profile_mut(&pid).rules.push(Rule {
                         kind,
                         pattern: p.clone(),
                     });
-                } else if let Some(r) = s.std_mut().rules.iter_mut().find(|r| r.pattern == p) {
+                } else if let Some(r) = s
+                    .profile_mut(&pid)
+                    .rules
+                    .iter_mut()
+                    .find(|r| r.pattern == p)
+                {
                     r.kind = kind; // eine Regel pro Domain: neue Art ersetzt die alte
                 }
             });
             app.apply_rules();
-            redirect(back, None)
+            go(back)
         }
         (Method::POST, "/rules/del") => {
             let p = f("pattern").to_string();
             let _ = app
                 .store
-                .update(|s| s.std_mut().rules.retain(|r| r.pattern != p));
+                .update(|s| s.profile_mut(&pid).rules.retain(|r| r.pattern != p));
             app.apply_rules();
-            redirect("/rules", None)
+            go("/rules")
         }
         (Method::POST, "/lists/add") => {
             let (name, url) = (f("name").trim().to_string(), f("url").trim().to_string());
@@ -894,11 +945,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                     || url.starts_with("http://")
                     || url.starts_with('/'));
             if !ok {
-                return redirect("/lists?fehler=eingabe", None);
+                return go("/lists?fehler=eingabe");
             }
             let _ = app.store.update(|s| {
-                if !s.std_mut().lists.iter().any(|l| l.url == url) {
-                    s.std_mut().lists.push(ListSrc {
+                if !s.profile_mut(&pid).lists.iter().any(|l| l.url == url) {
+                    s.profile_mut(&pid).lists.push(ListSrc {
                         name,
                         url,
                         enabled: true,
@@ -906,25 +957,25 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 }
             });
             app.reload_lists().await;
-            redirect("/lists", None)
+            go("/lists")
         }
         (Method::POST, "/lists/del") => {
             let u = f("url").to_string();
             let _ = app
                 .store
-                .update(|s| s.std_mut().lists.retain(|l| l.url != u));
+                .update(|s| s.profile_mut(&pid).lists.retain(|l| l.url != u));
             app.reload_lists().await;
-            redirect("/lists", None)
+            go("/lists")
         }
         (Method::POST, "/lists/toggle") => {
             let u = f("url").to_string();
             let _ = app.store.update(|s| {
-                if let Some(l) = s.std_mut().lists.iter_mut().find(|l| l.url == u) {
+                if let Some(l) = s.profile_mut(&pid).lists.iter_mut().find(|l| l.url == u) {
                     l.enabled = !l.enabled;
                 }
             });
             app.reload_lists().await;
-            redirect("/lists", None)
+            go("/lists")
         }
         (Method::POST, "/lists/category") => {
             let id = f("id").to_string();
@@ -934,17 +985,17 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 "/lists"
             };
             if crate::catalog::find(&id).is_none() {
-                return redirect(back, None);
+                return go(back);
             }
             let _ = app.store.update(|s| {
-                if s.std_mut().categories.contains(&id) {
-                    s.std_mut().categories.retain(|c| *c != id);
+                if s.profile_mut(&pid).categories.contains(&id) {
+                    s.profile_mut(&pid).categories.retain(|c| *c != id);
                 } else {
-                    s.std_mut().categories.push(id.clone());
+                    s.profile_mut(&pid).categories.push(id.clone());
                 }
             });
             app.reload_lists().await;
-            redirect(back, None)
+            go(back)
         }
         (Method::POST, "/lists/service") => {
             let id = f("id").to_string();
@@ -954,35 +1005,40 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 "/lists"
             };
             if crate::catalog::service(&id).is_none() {
-                return redirect(back, None);
+                return go(back);
             }
             let _ = app.store.update(|s| {
-                if s.std_mut().services.contains(&id) {
-                    s.std_mut().services.retain(|c| *c != id);
+                if s.profile_mut(&pid).services.contains(&id) {
+                    s.profile_mut(&pid).services.retain(|c| *c != id);
                 } else {
-                    s.std_mut().services.push(id.clone());
+                    s.profile_mut(&pid).services.push(id.clone());
                 }
             });
             app.apply_rules();
-            redirect(back, None)
+            go(back)
         }
         (Method::POST, "/security/rebinding") => {
-            let now_on = !app.live.rebinding();
+            let cur = app
+                .store
+                .snapshot()
+                .profile(&pid)
+                .rebinding
+                .unwrap_or(app.cfg.rebinding_protection);
             if app
                 .store
-                .update(|s| s.std_mut().rebinding = Some(now_on))
+                .update(|s| s.profile_mut(&pid).rebinding = Some(!cur))
                 .is_ok()
             {
-                app.live.set_rebinding(now_on);
+                app.apply_rules();
             }
-            redirect("/security", None)
+            go("/security")
         }
-        (Method::GET, "/security") => security_page(&app, mode),
+        (Method::GET, "/security") => security_page(&app, &pid, mode),
         (Method::POST, "/lists/timing") => {
             let id = f("id").to_string();
             let is_cat = crate::catalog::find(&id).is_some();
             if !is_cat && crate::catalog::service(&id).is_none() {
-                return redirect("/lists", None);
+                return go("/lists");
             }
             let (invert, sid) = match f("value").split_once(':') {
                 Some(("in", sid)) => (false, sid.to_string()),
@@ -990,9 +1046,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 _ => (false, String::new()),
             };
             let _ = app.store.update(|s| {
-                s.std_mut().timings.retain(|t| t.id != id);
+                s.profile_mut(&pid).timings.retain(|t| t.id != id);
                 if s.schedules.iter().any(|x| x.id == sid) {
-                    s.std_mut().timings.push(crate::state::Timing {
+                    s.profile_mut(&pid).timings.push(crate::state::Timing {
                         id: id.clone(),
                         schedule: sid.clone(),
                         invert,
@@ -1004,12 +1060,12 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             } else {
                 app.apply_rules();
             }
-            redirect("/lists", None)
+            go("/lists")
         }
         (Method::POST, "/safesearch") => {
             let (id, value) = (f("id").to_string(), f("value").to_string());
             let _ = app.store.update(|s| {
-                let ss = &mut s.std_mut().safesearch;
+                let ss = &mut s.profile_mut(&pid).safesearch;
                 match id.as_str() {
                     "google" => ss.google = !ss.google,
                     "bing" => ss.bing = !ss.bing,
@@ -1018,8 +1074,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                     _ => {}
                 }
             });
-            app.live.set_safe(app.store.snapshot().std().safesearch);
-            redirect("/lists", None)
+            app.apply_rules();
+            go("/lists")
         }
         (Method::POST, "/schedules/add") => {
             let name: String = f("name").trim().chars().take(30).collect();
@@ -1031,14 +1087,14 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             }
             let (from, to) = (parse_hm(f("from")), parse_hm(f("to")));
             let (Some(from), Some(to)) = (from, to) else {
-                return redirect("/lists?m=zeit", None);
+                return go("/lists?m=zeit");
             };
             if name.is_empty()
                 || days == 0
                 || from == to
                 || app.store.snapshot().schedules.len() >= 20
             {
-                return redirect("/lists?m=zeit", None);
+                return go("/lists?m=zeit");
             }
             let id = crate::auth::random_hex(3);
             let _ = app.store.update(|s| {
@@ -1050,7 +1106,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                     to,
                 });
             });
-            redirect("/lists", None)
+            go("/lists")
         }
         (Method::POST, "/schedules/del") => {
             let id = f("id").to_string();
@@ -1061,11 +1117,100 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 }
             });
             app.reload_lists().await;
-            redirect("/lists", None)
+            go("/lists")
+        }
+        (Method::GET, "/profiles") => crate::profui::profiles_page(
+            &app.store.snapshot(),
+            query.get("fehler").map(String::as_str),
+            mode,
+        ),
+        (Method::POST, "/profiles/new") => {
+            let name: String = f("name").trim().chars().take(30).collect();
+            if name.is_empty() {
+                return redirect("/profiles?fehler=name", None);
+            }
+            let st = app.store.snapshot();
+            if st.profiles.len() >= crate::profui::MAX_PROFILES {
+                return redirect("/profiles?fehler=viele", None);
+            }
+            let id = crate::profui::new_id(&st, &name);
+            let mut new = match f("from").strip_prefix("copy:") {
+                Some(src) => st.profile(src).clone(),
+                None => crate::state::Profile::default(),
+            };
+            new.id = id.clone();
+            new.name = name;
+            if app.store.update(|s| s.profiles.push(new)).is_err() {
+                return redirect("/profiles?fehler=fehler", None);
+            }
+            app.reload_lists().await;
+            redirect(&with_profile_url("/lists", &id), None)
+        }
+        (Method::POST, "/profiles/rename") => {
+            let name: String = f("name").trim().chars().take(30).collect();
+            let id = f("id").to_string();
+            if name.is_empty() {
+                return redirect("/profiles?fehler=name", None);
+            }
+            if app
+                .store
+                .update(|s| {
+                    if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
+                        p.name = name;
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/profiles?fehler=fehler", None);
+            }
+            redirect("/profiles", None)
+        }
+        (Method::GET, "/profiles/confirm") => crate::profui::delete_confirm(
+            &app.store.snapshot(),
+            query.get("id").map(String::as_str).unwrap_or(""),
+            mode,
+        ),
+        (Method::POST, "/profiles/delete") => {
+            let id = f("id").to_string();
+            if id == crate::state::STANDARD {
+                return redirect("/profiles", None);
+            }
+            if app
+                .store
+                .update(|s| {
+                    s.profiles.retain(|p| p.id != id);
+                    for d in s.devices.iter_mut().filter(|d| d.profile == id) {
+                        d.profile = crate::state::STANDARD.into();
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/profiles?fehler=fehler", None);
+            }
+            app.apply_rules();
+            redirect("/profiles", None)
+        }
+        (Method::POST, "/setup/profile") => {
+            let (name, prof) = (f("name").to_string(), f("profile").to_string());
+            let known = app.store.snapshot().profiles.iter().any(|p| p.id == prof);
+            if known
+                && app
+                    .store
+                    .update(|s| {
+                        if let Some(d) = s.devices.iter_mut().find(|d| d.name == name) {
+                            d.profile = prof;
+                        }
+                    })
+                    .is_err()
+            {
+                return redirect("/setup?m=fehler", None);
+            }
+            app.apply_rules();
+            redirect("/setup", None)
         }
         (Method::POST, "/lists/reload") => {
             app.reload_lists().await;
-            redirect("/lists", None)
+            go("/lists")
         }
         _ => resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
     }
@@ -1423,8 +1568,9 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     page("log", "Log", &body, true, mode)
 }
 
-fn rules_page(app: &App, fehler: Option<&str>, mode: Mode) -> Resp {
+fn rules_page(app: &App, pid: &str, fehler: Option<&str>, mode: Mode) -> Resp {
     let st = app.store.snapshot();
+    let p = st.profile(pid);
     let mut body = String::from("<div class=\"row\"><h1>Regeln</h1></div><p class=\"mute\">Erlauben gewinnt vor Blocken, Blocken vor den Listen. Gilt auch für Subdomains.</p>");
     if fehler.is_some() {
         body.push_str(
@@ -1432,11 +1578,11 @@ fn rules_page(app: &App, fehler: Option<&str>, mode: Mode) -> Resp {
         );
     }
     body.push_str("<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><label>Art<select name=\"kind\"><option value=\"allow\">Erlauben</option><option value=\"deny\">Blocken</option></select></label><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>");
-    if st.std().rules.is_empty() {
+    if p.rules.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Regeln.</p>");
     } else {
         body.push_str("<table><tr><th>Domain</th><th>Art</th><th></th></tr>");
-        for r in &st.std().rules {
+        for r in &p.rules {
             let p = esc(&r.pattern);
             body.push_str(&format!(
                 "<tr><td>{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
@@ -1445,6 +1591,7 @@ fn rules_page(app: &App, fehler: Option<&str>, mode: Mode) -> Resp {
         }
         body.push_str("</table>");
     }
+    let body = crate::profui::wrap(&st, pid, "/rules", &body);
     page("rules", "Regeln", &body, true, mode)
 }
 
@@ -1474,11 +1621,11 @@ fn days_text(mask: u8) -> String {
 }
 
 /// Auswahl „immer / gesperrt nur zu / gesperrt außer zu“ für eine Kategorie oder einen Dienst.
-fn timing_select(st: &crate::state::State, id: &str) -> String {
+fn timing_select(st: &crate::state::State, p: &crate::state::Profile, id: &str) -> String {
     if st.schedules.is_empty() {
         return String::new();
     }
-    let cur = st.std().timings.iter().find(|t| t.id == id);
+    let cur = p.timings.iter().find(|t| t.id == id);
     let sel = |v: &str| {
         let on = match (cur, v.split_once(':')) {
             (None, None) => true,
@@ -1506,8 +1653,8 @@ fn timing_select(st: &crate::state::State, id: &str) -> String {
     o
 }
 
-fn timing_note(st: &crate::state::State, id: &str) -> String {
-    let Some(t) = st.std().timings.iter().find(|t| t.id == id) else {
+fn timing_note(st: &crate::state::State, p: &crate::state::Profile, id: &str) -> String {
+    let Some(t) = p.timings.iter().find(|t| t.id == id) else {
         return String::new();
     };
     match st.schedules.iter().find(|s| s.id == t.schedule) {
@@ -1529,6 +1676,7 @@ fn timing_note(st: &crate::state::State, id: &str) -> String {
 /// Kategorien als Schalter: Name, Beschreibung, Zustand und Anzahl der Einträge.
 fn categories_html(
     st: &crate::state::State,
+    p: &crate::state::Profile,
     status: &[crate::app::ListStatus],
     group: crate::catalog::Group,
     head: &str,
@@ -1536,7 +1684,7 @@ fn categories_html(
 ) -> String {
     let mut o = format!("{head}<ul class=\"cats\">");
     for c in crate::catalog::categories(group) {
-        let on = st.std().categories.iter().any(|e| e == c.id);
+        let on = p.categories.iter().any(|e| e == c.id);
         let s = status
             .iter()
             .find(|s| s.name == crate::catalog::list_name(c));
@@ -1570,7 +1718,7 @@ fn categories_html(
             (true, None) => "<span class=\"cstat\">wird geladen</span>".to_string(),
         };
         let timing = if on && group == crate::catalog::Group::Inhalt {
-            timing_select(st, c.id)
+            timing_select(st, p, c.id)
         } else {
             String::new()
         };
@@ -1579,7 +1727,7 @@ fn categories_html(
             if on { " on" } else { "" },
             esc(c.name),
             esc(c.desc),
-            if on && group == crate::catalog::Group::Inhalt { timing_note(st, c.id) } else { String::new() },
+            if on && group == crate::catalog::Group::Inhalt { timing_note(st, p, c.id) } else { String::new() },
             c.id,
             if on { "[ AN ]" } else { "[ AUS ]" }
         ));
@@ -1589,7 +1737,7 @@ fn categories_html(
 }
 
 /// Dienste sperren: ein Schalter je Dienst, mit optionalem Zeitplan.
-fn services_html(st: &crate::state::State) -> String {
+fn services_html(st: &crate::state::State, p: &crate::state::Profile) -> String {
     let mut o = String::from("<h2>Dienste sperren</h2><p class=\"mute\">Sperrt die bekannten Adressen eines Dienstes samt Unteradressen. Die Listen pflege ich von Hand, sie sind nicht vollständig. Apps mit eigenen Servern oder fest eingebauten Adressen kann DNS nicht aufhalten.</p>");
     let mut group = "";
     for sv in crate::catalog::SERVICES
@@ -1603,16 +1751,16 @@ fn services_html(st: &crate::state::State) -> String {
             group = sv.group;
             let any_on = crate::catalog::SERVICES
                 .iter()
-                .any(|x| x.group == group && st.std().services.iter().any(|e| e == x.id));
+                .any(|x| x.group == group && p.services.iter().any(|e| e == x.id));
             o.push_str(&format!(
                 "<details class=\"grp\"{}><summary>{}</summary><ul class=\"cats\">",
                 if any_on { " open" } else { "" },
                 esc(group)
             ));
         }
-        let on = st.std().services.iter().any(|e| e == sv.id);
+        let on = p.services.iter().any(|e| e == sv.id);
         let timing = if on {
-            timing_select(st, sv.id)
+            timing_select(st, p, sv.id)
         } else {
             String::new()
         };
@@ -1620,7 +1768,7 @@ fn services_html(st: &crate::state::State) -> String {
             "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b>{}{timing}</div><form method=\"post\" action=\"/lists/service\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
             esc(sv.name),
-            if on { timing_note(st, sv.id) } else { String::new() },
+            if on { timing_note(st, p, sv.id) } else { String::new() },
             sv.id,
             if on { "[ GESPERRT ]" } else { "[ FREI ]" }
         ));
@@ -1630,11 +1778,12 @@ fn services_html(st: &crate::state::State) -> String {
 }
 
 /// Seite „Sicherheit“: Schutz vor Schadseiten und Missbrauch, alles über gepflegte Listen und eingebaute Mengen.
-fn security_page(app: &App, mode: Mode) -> Resp {
+fn security_page(app: &App, pid: &str, mode: Mode) -> Resp {
     let st = app.store.snapshot();
+    let p = st.profile(pid);
     let status = app.list_status.lock().unwrap().clone();
-    let total = app.filter.load().list.len();
-    let rb = app.live.rebinding();
+    let total = app.profiles.load().get(pid).filter.entries();
+    let rb = p.rebinding.unwrap_or(app.cfg.rebinding_protection);
     let mut body = format!(
         "<div class=\"row\"><h1>Sicherheit</h1><span class=\"meta\">{} Domains aktiv</span></div><p class=\"mute\">Schutz vor Schadseiten und Missbrauch. Jeder Schalter ist eine gepflegte Liste oder eine kleine eingebaute Menge. Allow-Regeln gewinnen immer, und jede Liste kann Treffer falsch machen: Wenn etwas nicht geht, schau im Log nach.</p>",
         crate::views::num(total as u64)
@@ -1646,6 +1795,7 @@ fn security_page(app: &App, mode: Mode) -> Resp {
     ));
     body.push_str(&categories_html(
         &st,
+        p,
         &status,
         crate::catalog::Group::Sicherheit,
         "<h2>Listen</h2><p class=\"mute\">Der Speicherbedarf steht nach dem Einschalten dabei (8 Byte je Eintrag).</p>",
@@ -1656,7 +1806,7 @@ fn security_page(app: &App, mode: Mode) -> Resp {
         .iter()
         .filter(|s| s.group == "Sicherheit")
     {
-        let on = st.std().services.iter().any(|e| e == sv.id);
+        let on = p.services.iter().any(|e| e == sv.id);
         body.push_str(&format!(
             "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span></div><form method=\"post\" action=\"/lists/service\"><input type=\"hidden\" name=\"back\" value=\"/security\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
@@ -1670,12 +1820,13 @@ fn security_page(app: &App, mode: Mode) -> Resp {
         ));
     }
     body.push_str("</ul>");
+    let body = crate::profui::wrap(&st, pid, "/security", &body);
     page("security", "Sicherheit", &body, true, mode)
 }
 
 /// Sichere Suche: ein Schalter je Suchmaschine, YouTube dreistufig.
-fn safesearch_html(st: &crate::state::State) -> String {
-    let ss = st.std().safesearch;
+fn safesearch_html(p: &crate::state::Profile) -> String {
+    let ss = p.safesearch;
     let mut o = String::from("<h2>Sichere Suche</h2><p class=\"mute\">Erzwingt die gefilterte Suche bei der Suchmaschine, für alle Geräte. Ostrich schreibt dazu die Adresse der Suche auf deren Filteradresse um. Browser mit eigenem DNS-über-HTTPS umgehen das.</p><ul class=\"cats\">");
     for (id, name, on) in [
         ("google", "Google", ss.google),
@@ -1731,32 +1882,34 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
     o
 }
 
-fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
+fn lists_page(app: &App, pid: &str, bad_time: bool, mode: Mode) -> Resp {
     let st = app.store.snapshot();
+    let p = st.profile(pid);
     let status = app.list_status.lock().unwrap().clone();
-    let total = app.filter.load().list.len();
+    let total = app.profiles.load().get(pid).filter.entries();
     let mut body = format!(
         "<div class=\"row\"><h1>Listen</h1><span class=\"meta\">{total} Domains aktiv</span></div><p class=\"mute\">Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle {} Std.</p>",
         app.cfg.list_update_hours
     );
     body.push_str(&categories_html(
         &st,
+        p,
         &status,
         crate::catalog::Group::Inhalt,
         "<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p>",
         "/lists",
     ));
-    body.push_str(&services_html(&st));
-    body.push_str(&safesearch_html(&st));
+    body.push_str(&services_html(&st, p));
+    body.push_str(&safesearch_html(p));
     body.push_str(&schedules_html(&st, bad_time));
     body.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
-    if st.std().lists.is_empty() {
+    if p.lists.is_empty() {
         body.push_str(
             "<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>",
         );
     } else {
         body.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
-        for l in &st.std().lists {
+        for l in &p.lists {
             let u = esc(&l.url);
             let s = status.iter().find(|s| s.name == l.name);
             let (n, state) = match (l.enabled, s) {
@@ -1779,6 +1932,7 @@ fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
         body.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
     }
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
+    let body = crate::profui::wrap(&st, pid, "/lists", &body);
     page("lists", "Listen", &body, true, mode)
 }
 

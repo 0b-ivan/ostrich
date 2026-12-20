@@ -145,7 +145,6 @@ mod tests {
     use hickory_proto::rr::rdata::{svcb::IpHint, A, AAAA, CNAME, HTTPS};
     use hickory_proto::rr::{Record, RecordType};
     use std::str::FromStr;
-    use std::sync::Arc;
 
     fn n(s: &str) -> Name {
         Name::from_str(s).unwrap()
@@ -155,7 +154,7 @@ mod tests {
         let mut f = Filter::default();
         let mut l = DomainSet::new();
         l.insert("tracker.example");
-        f.list = Arc::new(l);
+        f.add_list(l);
         f.deny.insert("evil.example");
         f.allow.insert("nas.example.org");
         f

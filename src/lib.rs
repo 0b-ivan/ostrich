@@ -30,6 +30,8 @@ pub mod live;
 pub mod mapdata;
 pub mod mapdata_fine;
 pub mod net;
+pub mod profiles;
+pub mod profui;
 pub mod querylog;
 pub mod resolver;
 pub mod safesearch;

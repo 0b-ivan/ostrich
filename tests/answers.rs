@@ -11,6 +11,7 @@ use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use ostrich::filter::{DomainSet, Filter};
 use ostrich::live::{BlockResponse, Live, Slugs};
+use ostrich::profiles::Profiles;
 use ostrich::querylog::{LogMode, QueryLog};
 use ostrich::resolver::Resolver;
 use ostrich::upstream;
@@ -97,12 +98,11 @@ async fn resolver(mode: BlockResponse, calls: Arc<AtomicUsize>) -> Arc<Resolver>
     let mut f = Filter::default();
     let mut l = DomainSet::new();
     l.insert("tracker.example");
-    f.list = Arc::new(l);
+    f.add_list(l);
     let up = upstream_url(calls).await;
     Arc::new(Resolver {
         log: Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into())),
         cache: Arc::new(ostrich::cache::Cache::new(100)),
-        policy: ostrich::inspect::Policy::default(),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
         trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: Live::new(
@@ -115,17 +115,33 @@ async fn resolver(mode: BlockResponse, calls: Arc<AtomicUsize>) -> Arc<Resolver>
         ),
         stats: Arc::new(ostrich::stats::Stats::open(None)),
         geo: Arc::new(ostrich::geo::GeoHandle::new(false)),
-        filter: Arc::new(ArcSwap::from_pointee(f)),
+        profiles: Arc::new(ArcSwap::from_pointee(Profiles::single(f))),
         upstream: upstream::Upstream::new(upstream::https_client(), up),
     })
 }
 
+fn set_rebinding(r: &Resolver, on: bool) {
+    let policy = ostrich::inspect::Policy {
+        rebinding: on,
+        ..Default::default()
+    };
+    r.profiles.store(Arc::new(Profiles::single_with(
+        Filter::default(),
+        Default::default(),
+        policy,
+    )));
+}
+
 async fn ask(r: &Arc<Resolver>, name: &str, t: RecordType) -> Message {
+    ask_as(r, None, name, t).await
+}
+
+async fn ask_as(r: &Arc<Resolver>, device: Option<&str>, name: &str, t: RecordType) -> Message {
     let mut m = Message::new(0, MessageType::Query, OpCode::Query);
     m.metadata.id = 77;
     m.metadata.recursion_desired = true;
     m.add_query(Query::query(n(name), t));
-    Message::from_bytes(&r.handle(&m.to_bytes().unwrap(), None).await.unwrap()).unwrap()
+    Message::from_bytes(&r.handle(&m.to_bytes().unwrap(), device).await.unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -177,9 +193,9 @@ async fn allow_beats_rebinding_and_plain_a_passes() {
     let mut f = Filter::default();
     let mut l = DomainSet::new();
     l.insert("tracker.example");
-    f.list = Arc::new(l);
+    f.add_list(l);
     f.allow.insert("hint.org");
-    r.filter.store(Arc::new(f));
+    r.profiles.store(Arc::new(Profiles::single(f)));
     let m = ask(&r, "hint.org.", RecordType::HTTPS).await;
     assert_eq!(m.answers.len(), 1);
 }
@@ -188,11 +204,11 @@ async fn allow_beats_rebinding_and_plain_a_passes() {
 async fn rebinding_schalter_gilt_auch_fuer_cache_treffer() {
     let calls = Arc::new(AtomicUsize::new(0));
     let r = resolver(BlockResponse::NxDomain, calls.clone()).await;
-    r.live.set_rebinding(false);
+    set_rebinding(&r, false);
     let erlaubte = ask(&r, "hint.org.", RecordType::HTTPS).await;
     assert_eq!(erlaubte.answers.len(), 1);
 
-    r.live.set_rebinding(true);
+    set_rebinding(&r, true);
     let gesperrte = ask(&r, "hint.org.", RecordType::HTTPS).await;
     assert_eq!(gesperrte.metadata.response_code, ResponseCode::NXDomain);
     assert_eq!(r.log.recent(1)[0].reason, "rebinding");
@@ -240,4 +256,55 @@ async fn cache_treffer_messen() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     samples.sort_unstable();
     println!("Cache p50 {:?}, p95 {:?}", samples[4_999], samples[9_499]);
+}
+
+#[tokio::test]
+async fn profil_wirkt_im_resolver_je_geraet() {
+    use ostrich::state::{DeviceKey, Profile, Rule, RuleKind, State};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let r = resolver(BlockResponse::NxDomain, calls.clone()).await;
+    let mut st = State::default();
+    st.std_mut().safesearch.google = false;
+    st.profiles.push(Profile {
+        id: "kind".into(),
+        name: "Kinder".into(),
+        rules: vec![Rule {
+            kind: RuleKind::Deny,
+            pattern: "target.org".into(),
+        }],
+        safesearch: ostrich::safesearch::SafeSearch {
+            google: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    st.devices = vec![DeviceKey {
+        name: "tablet".into(),
+        hash: "x".into(),
+        created: 0,
+        profile: "kind".into(),
+    }];
+    r.profiles.store(Arc::new(ostrich::app::compile_profiles(
+        &st,
+        &Default::default(),
+        false,
+        &[],
+    )));
+    // Das Kinderprofil sperrt target.org und schreibt Google um, das Standardprofil tut beides nicht.
+    let kind = ask_as(&r, Some("tablet"), "target.org.", RecordType::A).await;
+    assert_eq!(kind.metadata.response_code, ResponseCode::NXDomain);
+    let andere = ask_as(&r, Some("handy"), "target.org.", RecordType::A).await;
+    assert_eq!(andere.metadata.response_code, ResponseCode::NoError);
+    let ohne = ask(&r, "target.org.", RecordType::A).await;
+    assert_eq!(ohne.metadata.response_code, ResponseCode::NoError);
+    let g = ask_as(&r, Some("tablet"), "www.google.com.", RecordType::A).await;
+    assert!(matches!(
+        &g.answers[0].data,
+        hickory_proto::rr::RData::CNAME(c) if c.0.to_ascii() == "forcesafesearch.google.com."
+    ));
+    let g2 = ask_as(&r, Some("handy"), "www.google.com.", RecordType::A).await;
+    assert!(g2
+        .answers
+        .iter()
+        .all(|a| !matches!(&a.data, hickory_proto::rr::RData::CNAME(_))));
 }

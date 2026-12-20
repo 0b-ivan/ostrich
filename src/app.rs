@@ -4,8 +4,9 @@ use crate::config::Config;
 use crate::filter::{DomainSet, Filter, Timed, Window};
 use crate::geo::GeoHandle;
 use crate::live::Live;
+use crate::profiles::{Compiled, Profiles};
 use crate::querylog::QueryLog;
-use crate::state::{normalize_pattern, RuleKind, State, Store};
+use crate::state::{normalize_pattern, ListSrc, Profile, RuleKind, State, Store};
 use crate::stats::Stats;
 use crate::upstream::HttpsClient;
 use arc_swap::ArcSwap;
@@ -22,7 +23,8 @@ pub struct ListStatus {
 pub struct App {
     pub cfg: Config,
     pub store: Store,
-    pub filter: Arc<ArcSwap<Filter>>,
+    /// Übersetzte Profile (Filter, Sichere Suche, Antwortprüfung); der Resolver liest dieselbe Zelle.
+    pub profiles: Arc<ArcSwap<Profiles>>,
     pub log: Arc<QueryLog>,
     pub live: Arc<Live>,
     pub stats: Arc<Stats>,
@@ -34,20 +36,18 @@ pub struct App {
     pub cache: Arc<crate::cache::Cache>,
     pub sessions: Sessions,
     pub list_status: Mutex<Vec<ListStatus>>,
-    /// Mengen der Kategorien mit Zeitplan (eigene Menge je Kategorie, damit der Zeitplan ohne Download wechseln kann).
-    pub cat_sets: Mutex<CatSets>,
-    /// Ausnahmen der eingeschalteten Kategorien (siehe `Filter::allow_lists`).
-    pub cat_allow: Mutex<Arc<DomainSet>>,
+    /// Geladene Domainmengen je Quell-URL. Jede Quelle liegt nur einmal im Speicher, egal wie viele Profile sie nutzen.
+    pub sets: Mutex<SetCache>,
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)
     pub jwks: Mutex<(u64, String)>,
 }
 
-pub type CatSets = HashMap<String, Arc<DomainSet>>;
+pub type SetCache = HashMap<String, Arc<DomainSet>>;
 
-/// Zeitfenster zu einer Kennung (Kategorie oder Dienst), falls ein Zeitplan gesetzt ist.
+/// Zeitfenster zu einer Kennung (Kategorie oder Dienst) im Profil, falls ein Zeitplan gesetzt ist.
 /// Ein Zeitplan, den es nicht mehr gibt, sperrt vorsichtshalber immer.
-pub fn window_for(st: &State, id: &str) -> (Option<Window>, bool) {
-    let Some(t) = st.std().timings.iter().find(|t| t.id == id) else {
+pub fn window_for(st: &State, p: &Profile, id: &str) -> (Option<Window>, bool) {
+    let Some(t) = p.timings.iter().find(|t| t.id == id) else {
         return (None, false);
     };
     let w = st
@@ -62,31 +62,27 @@ pub fn window_for(st: &State, id: &str) -> (Option<Window>, bool) {
     (w, t.invert)
 }
 
-/// Aus Regeln + vorhandener Listenmenge einen Filter bauen (billig, ohne Download).
-pub fn build_filter(
-    st: &State,
-    list: Arc<DomainSet>,
-    cats: &CatSets,
-    allow_lists: Arc<DomainSet>,
-) -> Filter {
-    let mut f = Filter {
-        list,
-        allow_lists,
-        ..Default::default()
-    };
-    for r in &st.std().rules {
-        if let Some(p) = normalize_pattern(&r.pattern) {
+/// Filter eines Profils aus Regeln und den bereits geladenen Mengen (billig, ohne Download).
+pub fn build_filter(st: &State, p: &Profile, sets: &SetCache) -> Filter {
+    let mut f = Filter::default();
+    for r in &p.rules {
+        if let Some(pat) = normalize_pattern(&r.pattern) {
             match r.kind {
-                RuleKind::Allow => f.allow.insert(&p),
-                RuleKind::Deny => f.deny.insert(&p),
+                RuleKind::Allow => f.allow.insert(&pat),
+                RuleKind::Deny => f.deny.insert(&pat),
             }
         }
     }
     f.allow.finish();
     f.deny.finish();
-    for id in &st.std().services {
+    for l in p.lists.iter().filter(|l| l.enabled) {
+        if let Some(set) = sets.get(&l.url) {
+            f.add_shared(set.clone());
+        }
+    }
+    for id in &p.services {
         if let Some(sv) = crate::catalog::service(id) {
-            let (window, invert) = window_for(st, id);
+            let (window, invert) = window_for(st, p, id);
             f.timed.push(Timed {
                 set: Arc::new(crate::catalog::service_set(sv)),
                 window,
@@ -94,73 +90,121 @@ pub fn build_filter(
             });
         }
     }
-    for (id, set) in cats {
-        if st.std().categories.contains(id) {
-            let (window, invert) = window_for(st, id);
+    for c in crate::catalog::CATEGORIES
+        .iter()
+        .filter(|c| p.categories.iter().any(|e| e == c.id))
+    {
+        if let Some(set) = sets.get(c.url) {
+            let (window, invert) = window_for(st, p, c.id);
             f.timed.push(Timed {
                 set: set.clone(),
                 window,
                 invert,
             });
         }
+        if let Some(a) = c.allow_url.and_then(|u| sets.get(u)) {
+            f.allow_lists.push(a.clone());
+        }
     }
     f
 }
 
+/// Alle Profile übersetzen. Der Rebinding-Schutz kommt aus dem Profil, sonst aus der Config.
+pub fn compile_profiles(
+    st: &State,
+    sets: &SetCache,
+    rebinding_default: bool,
+    zones: &[String],
+) -> Profiles {
+    let mut by_id = HashMap::new();
+    for p in &st.profiles {
+        let policy = crate::inspect::Policy {
+            rebinding: p.rebinding.unwrap_or(rebinding_default),
+            zones: zones.to_vec(),
+        };
+        let mut c = Compiled::new(build_filter(st, p, sets), p.safesearch, policy);
+        c.id = p.id.clone();
+        by_id.insert(p.id.clone(), Arc::new(c));
+    }
+    let default = by_id
+        .get(crate::state::STANDARD)
+        .cloned()
+        .unwrap_or_else(|| {
+            Arc::new(Compiled::new(
+                Filter::default(),
+                Default::default(),
+                Default::default(),
+            ))
+        });
+    let devices = st
+        .devices
+        .iter()
+        .filter(|d| by_id.contains_key(&d.profile))
+        .map(|d| (d.name.clone(), d.profile.clone()))
+        .collect();
+    Profiles::new(by_id, devices, default)
+}
+
 impl App {
-    pub fn apply_rules(&self) {
-        let list = self.filter.load().list.clone();
-        let cats = self.cat_sets.lock().unwrap().clone();
-        let allow = self.cat_allow.lock().unwrap().clone();
-        self.filter.store(Arc::new(build_filter(
+    fn compile(&self, sets: &SetCache) -> Profiles {
+        let zones = self.cfg.local_zones.clone();
+        compile_profiles(
             &self.store.snapshot(),
-            list,
-            &cats,
-            allow,
-        )));
+            sets,
+            self.cfg.rebinding_protection,
+            &zones,
+        )
     }
 
-    /// Listen neu laden (Download), dann Filter atomar tauschen.
+    /// Regeln, Schalter oder Gerätezuordnung haben sich geändert: Profile neu übersetzen (ohne Download).
+    pub fn apply_rules(&self) {
+        let sets = self.sets.lock().unwrap().clone();
+        self.profiles.store(Arc::new(self.compile(&sets)));
+    }
+
+    /// Listen neu laden (Download), dann Profile atomar tauschen. Jede Quelle wird einmal geladen,
+    /// auch wenn mehrere Profile sie nutzen.
     pub async fn reload_lists(&self) {
         let st = self.store.snapshot();
-        // Kategorien mit Zeitplan bekommen eine eigene Menge, die übrigen gehen in die gemeinsame.
-        let (timed, plain): (Vec<_>, Vec<_>) = crate::catalog::as_lists(&st.std().categories)
-            .into_iter()
-            .partition(|l| {
-                crate::catalog::CATEGORIES
-                    .iter()
-                    .any(|c| c.url == l.url && st.std().timings.iter().any(|t| t.id == c.id))
-            });
-        let mut all = st.std().lists.clone();
-        all.extend(plain);
-        let (set, mut report) =
-            crate::lists::load_set(&self.cfg.data_dir, &self.client, &all).await;
-        let mut cats = CatSets::new();
-        for l in timed {
-            let (one, r) =
-                crate::lists::load_set(&self.cfg.data_dir, &self.client, std::slice::from_ref(&l))
-                    .await;
-            report.extend(r);
-            if let Some(c) = crate::catalog::CATEGORIES.iter().find(|c| c.url == l.url) {
-                cats.insert(c.id.to_string(), Arc::new(one));
+        let mut wanted: Vec<ListSrc> = Vec::new();
+        let mut add = |l: ListSrc| {
+            if !wanted.iter().any(|w| w.url == l.url) {
+                wanted.push(l);
+            }
+        };
+        for p in &st.profiles {
+            for l in p.lists.iter().filter(|l| l.enabled) {
+                add(l.clone());
+            }
+            for l in crate::catalog::as_lists(&p.categories) {
+                add(l);
+            }
+            for c in crate::catalog::CATEGORIES
+                .iter()
+                .filter(|c| p.categories.iter().any(|e| e == c.id))
+            {
+                if let Some(u) = c.allow_url {
+                    add(ListSrc {
+                        name: format!("Ausnahmen: {}", c.name),
+                        url: u.to_string(),
+                        enabled: true,
+                    });
+                }
             }
         }
-        *self.cat_sets.lock().unwrap() = cats.clone();
-        let allow_srcs: Vec<_> = crate::catalog::CATEGORIES
-            .iter()
-            .filter(|c| st.std().categories.iter().any(|e| e == c.id))
-            .filter_map(|c| {
-                c.allow_url.map(|u| crate::state::ListSrc {
-                    name: format!("Ausnahmen: {}", c.name),
-                    url: u.to_string(),
-                    enabled: true,
-                })
-            })
-            .collect();
-        let (allow_set, _) =
-            crate::lists::load_set(&self.cfg.data_dir, &self.client, &allow_srcs).await;
-        let allow_set = Arc::new(allow_set);
-        *self.cat_allow.lock().unwrap() = allow_set.clone();
+        let mut sets = SetCache::new();
+        let mut report = Vec::new();
+        for l in wanted {
+            let (set, r) =
+                crate::lists::load_set(&self.cfg.data_dir, &self.client, std::slice::from_ref(&l))
+                    .await;
+            // Ausnahmelisten tauchen nicht als eigene Zeile in der Listenübersicht auf (wie bisher).
+            if !l.name.starts_with("Ausnahmen: ") {
+                report.extend(r);
+            }
+            sets.insert(l.url.clone(), Arc::new(set));
+        }
+        *self.sets.lock().unwrap() = sets.clone();
         *self.list_status.lock().unwrap() = report
             .into_iter()
             .map(|(name, entries, error)| ListStatus {
@@ -170,12 +214,7 @@ impl App {
             })
             .collect();
         // Regeln erneut lesen, falls sich während des Downloads etwas geändert hat.
-        self.filter.store(Arc::new(build_filter(
-            &self.store.snapshot(),
-            Arc::new(set),
-            &cats,
-            allow_set,
-        )));
+        self.profiles.store(Arc::new(self.compile(&sets)));
     }
 }
 
@@ -190,7 +229,8 @@ mod tests {
         let mut set = DomainSet::new();
         set.insert("ads.test");
         set.finish();
-        let cats = CatSets::from([("werbung".into(), Arc::new(set))]);
+        let url = crate::catalog::find("werbung").unwrap().url;
+        let sets = SetCache::from([(url.to_string(), Arc::new(set))]);
         let mut st = State {
             schedules: vec![Schedule {
                 id: "nacht".into(),
@@ -218,7 +258,7 @@ mod tests {
                 pattern: "ok.ads.test".into(),
             },
         ];
-        let build = |st: &State| build_filter(st, Arc::default(), &cats, Arc::default());
+        let build = |st: &State| build_filter(st, st.std(), &sets);
         let f = build(&st);
         let montag = 4 * 86400;
         assert_eq!(f.check_at("X.Ads.Test.", montag - 7201), Verdict::Listed);
@@ -237,5 +277,56 @@ mod tests {
         assert_eq!(build(&st).check_at("x.ads.test", montag), Verdict::Listed);
         st.std_mut().categories.clear();
         assert_eq!(build(&st).check_at("x.ads.test", montag), Verdict::Pass);
+    }
+
+    #[test]
+    fn profile_gelten_je_geraet_und_teilen_die_listen() {
+        use crate::state::{DeviceKey, Profile};
+        let mut set = DomainSet::new();
+        set.insert("ads.test");
+        set.finish();
+        let set = Arc::new(set);
+        let url = crate::catalog::find("werbung").unwrap().url;
+        let sets = SetCache::from([(url.to_string(), set.clone())]);
+        let deny = |d: &str| Rule {
+            kind: RuleKind::Deny,
+            pattern: d.into(),
+        };
+        let mut st = State::default();
+        st.std_mut().rules = vec![deny("a.test")];
+        st.std_mut().categories = vec!["werbung".into()];
+        st.profiles.push(Profile {
+            id: "kind".into(),
+            name: "Kinder".into(),
+            rules: vec![deny("b.test")],
+            categories: vec!["werbung".into()],
+            ..Default::default()
+        });
+        let dev = |n: &str, p: &str| DeviceKey {
+            name: n.into(),
+            hash: n.into(),
+            created: 0,
+            profile: p.into(),
+        };
+        st.devices = vec![
+            dev("tablet", "kind"),
+            dev("handy", "standard"),
+            dev("alt", "weg"),
+        ];
+        let ps = crate::app::compile_profiles(&st, &sets, true, &[]);
+        let v = |d: Option<&str>, n: &str| ps.for_device(d).filter.check_at(n, 0);
+        assert_eq!(v(Some("tablet"), "b.test"), Verdict::Denied);
+        assert_eq!(v(Some("tablet"), "a.test"), Verdict::Pass);
+        assert_eq!(v(Some("handy"), "a.test"), Verdict::Denied);
+        assert_eq!(v(Some("handy"), "b.test"), Verdict::Pass);
+        // Unbekanntes Gerät, Gerät mit gelöschtem Profil und Anfragen ohne Gerät: Standard.
+        for d in [Some("unbekannt"), Some("alt"), None] {
+            assert_eq!(v(d, "a.test"), Verdict::Denied);
+            assert_eq!(v(d, "b.test"), Verdict::Pass);
+        }
+        // Beide Profile blocken die Kategorie, aber die Menge liegt nur einmal im Speicher.
+        assert_eq!(v(Some("tablet"), "x.ads.test"), Verdict::Listed);
+        assert_eq!(v(Some("handy"), "x.ads.test"), Verdict::Listed);
+        assert!(Arc::strong_count(&set) >= 4);
     }
 }

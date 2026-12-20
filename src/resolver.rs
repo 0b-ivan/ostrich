@@ -1,9 +1,10 @@
 //! Pipeline: parsen -> filtern -> Cache -> Upstream. Kennt kein HTTP.
 use crate::cache::{Cache, Key, Lookup};
-use crate::filter::{Filter, Verdict};
+use crate::filter::Verdict;
 use crate::geo::GeoHandle;
-use crate::inspect::{check_answer, Policy};
+use crate::inspect::check_answer;
 use crate::live::{BlockResponse, Live};
+use crate::profiles::{Compiled, Profiles};
 use crate::querylog::{now_secs, Detail, Event, QueryLog};
 use crate::stats::Stats;
 use crate::upstream::Upstream;
@@ -16,14 +17,13 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 
 pub struct Resolver {
-    pub filter: Arc<ArcSwap<Filter>>,
+    pub profiles: Arc<ArcSwap<Profiles>>,
     pub upstream: Upstream,
     pub log: Arc<QueryLog>,
     pub cache: Arc<Cache>,
     pub live: Arc<Live>,
     pub stats: Arc<Stats>,
     pub geo: Arc<GeoHandle>,
-    pub policy: Policy,
     /// Proxys, deren X-Forwarded-For gilt.
     pub trusted_proxies: crate::acl::Acl,
     /// Begrenzt gleichzeitige Erneuerungen im Hintergrund.
@@ -166,19 +166,9 @@ impl Resolver {
     }
 
     /// Antwort prüfen (CNAME-Kette, HTTPS/SVCB-Ziele, Rebinding). `Some(Grund)` = verwerfen.
-    fn inspect(&self, wire: &[u8], name: &str) -> Option<&'static str> {
+    fn inspect(&self, wire: &[u8], name: &str, prof: &Compiled) -> Option<&'static str> {
         let m = Message::from_bytes(wire).ok()?;
-        let want = self.live.rebinding();
-        if want == self.policy.rebinding {
-            check_answer(&m, name, &self.filter.load(), &self.policy)
-        } else {
-            // Schalter in der Oberfläche weicht von der Config ab (selten): Richtlinie mit gleichen Zonen.
-            let p = Policy {
-                rebinding: want,
-                zones: self.policy.zones.clone(),
-            };
-            check_answer(&m, name, &self.filter.load(), &p)
-        }
+        check_answer(&m, name, &prof.filter, &prof.policy)
     }
 
     /// Wire-Bytes rein, Wire-Bytes raus. `Err` = Anfrage unbrauchbar (-> HTTP 400/502).
@@ -216,7 +206,9 @@ impl Resolver {
         if self.geo.enabled() && self.log.mode() != crate::querylog::LogMode::Aus {
             self.geo.note_client(now_secs(), device, client);
         }
-        let verdict = self.filter.load().check(&name);
+        let profiles = self.profiles.load();
+        let prof = profiles.for_device(device).clone();
+        let verdict = prof.filter.check(&name);
         let now = now_secs();
         let qt = q.query_type();
         if matches!(verdict, Verdict::Denied | Verdict::Listed) {
@@ -235,7 +227,7 @@ impl Resolver {
             return block_message(&msg, q, self.live.block_response());
         }
         if matches!(qt, RecordType::A | RecordType::AAAA | RecordType::HTTPS) {
-            if let Some(target) = crate::safesearch::target(&name, &self.live.safe()) {
+            if let Some(target) = crate::safesearch::target(&name, &prof.safe) {
                 let out = self.safe_answer(&msg, q, target, qt).await;
                 let detail = Detail {
                     proto,
@@ -268,7 +260,7 @@ impl Resolver {
             Lookup::Miss => (None, false, false),
         };
         if let Some(hit) = hit {
-            if let Some(why) = self.inspect(&hit, &name) {
+            if let Some(why) = self.inspect(&hit, &name, &prof) {
                 let detail = Detail {
                     proto,
                     src: "antwortprüfung",
@@ -302,7 +294,7 @@ impl Resolver {
         let ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         match upstream {
             Ok(out) => {
-                if let Some(why) = self.inspect(&out, &name) {
+                if let Some(why) = self.inspect(&out, &name, &prof) {
                     let detail = Detail {
                         proto,
                         src: "antwortprüfung",
@@ -396,7 +388,7 @@ impl Resolver {
         let mut started = 0;
         for name in names {
             if matches!(
-                self.filter.load().check(&name),
+                self.profiles.load().default_profile().filter.check(&name),
                 Verdict::Denied | Verdict::Listed
             ) {
                 continue;
@@ -461,7 +453,8 @@ impl Resolver {
         let now = now_secs();
         match self.upstream.query(wire).await {
             Ok(out) => {
-                if self.inspect(&out, &key.name).is_none() {
+                let prof = self.profiles.load().default_profile().clone();
+                if self.inspect(&out, &key.name, &prof).is_none() {
                     self.cache.put(key, &out, std::time::Instant::now());
                     if count_prefetch {
                         self.stats.record_prefetch(now);

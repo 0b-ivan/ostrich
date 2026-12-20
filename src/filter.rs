@@ -120,14 +120,30 @@ pub struct Filter {
     /// Kategorien und Dienste mit Sperrzeiten (ohne Zeitplan: immer aktiv).
     pub timed: Vec<Timed>,
     /// Ausnahmen aus Kategorien (z. B. gute Seiten unter gesperrten Endungen). Wirken wie eigene Allow-Regeln.
-    pub allow_lists: Arc<DomainSet>,
+    pub allow_lists: Vec<Arc<DomainSet>>,
     pub allow: DomainSet,
     pub deny: DomainSet,
-    /// Geteilt: Regeländerungen bauen nur allow/deny neu, die große Listenmenge bleibt dieselbe.
-    pub list: Arc<DomainSet>,
 }
 
 impl Filter {
+    /// Eine Blockliste, die immer gilt. Die Menge selbst wird mit anderen Profilen geteilt.
+    pub fn add_list(&mut self, set: DomainSet) {
+        self.add_shared(Arc::new(set));
+    }
+
+    pub fn add_shared(&mut self, set: Arc<DomainSet>) {
+        self.timed.push(Timed {
+            set,
+            window: None,
+            invert: false,
+        });
+    }
+
+    /// Summe der Einträge aller Blocklisten und Kategorien (ohne Dienste und Regeln).
+    pub fn entries(&self) -> usize {
+        self.timed.iter().map(|t| t.set.len()).sum()
+    }
+
     pub fn check(&self, qname: &str) -> Verdict {
         self.check_at(qname, crate::tz::local(crate::querylog::now_secs()))
     }
@@ -142,15 +158,14 @@ impl Filter {
         } else {
             q
         };
-        if self.allow.matches(q) || self.allow_lists.matches(q) {
+        if self.allow.matches(q) || self.allow_lists.iter().any(|a| a.matches(q)) {
             Verdict::Allowed
         } else if self.deny.matches(q) {
             Verdict::Denied
-        } else if self.list.matches(q)
-            || self
-                .timed
-                .iter()
-                .any(|t| t.active(local) && t.set.matches(q))
+        } else if self
+            .timed
+            .iter()
+            .any(|t| t.active(local) && t.set.matches(q))
         {
             Verdict::Listed
         } else {
@@ -168,7 +183,7 @@ mod tests {
         let mut l = DomainSet::new();
         l.insert("ads.example.com");
         l.finish();
-        f.list = Arc::new(l);
+        f.add_list(l);
         f.deny.insert("evil.org");
         f.allow.insert("ok.ads.example.com");
         assert_eq!(f.check("x.ads.example.com."), Verdict::Listed);
@@ -254,11 +269,11 @@ mod allow_list_tests {
         let mut a = DomainSet::new();
         a.insert("gut.icu");
         a.finish();
-        let f = Filter {
-            list: Arc::new(l),
-            allow_lists: Arc::new(a),
+        let mut f = Filter {
+            allow_lists: vec![Arc::new(a)],
             ..Default::default()
         };
+        f.add_list(l);
         assert_eq!(f.check_at("evil.icu", 0), Verdict::Listed);
         assert_eq!(f.check_at("www.gut.icu", 0), Verdict::Allowed);
     }

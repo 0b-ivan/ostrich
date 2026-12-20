@@ -1,10 +1,9 @@
 use arc_swap::ArcSwap;
 use ostrich::{
     admin::{self, Mode},
-    app::{build_filter, App},
+    app::{compile_profiles, App},
     auth::{hash_password, random_hex, Sessions},
     config::Config,
-    filter::DomainSet,
     net,
     querylog::{now_secs, QueryLog},
     resolver::Resolver,
@@ -149,8 +148,6 @@ async fn run() -> Result<(), String> {
             .collect(),
     );
     live.set_legacy(!st.legacy_off);
-    live.set_safe(st.std().safesearch);
-    live.set_rebinding(st.std().rebinding.unwrap_or(cfg.rebinding_protection));
     let geo = Arc::new(ostrich::geo::GeoHandle::new(
         st.map_enabled.unwrap_or(cfg.map_enabled),
     ));
@@ -194,11 +191,11 @@ async fn run() -> Result<(), String> {
         });
     }
 
-    let filter = Arc::new(ArcSwap::from_pointee(build_filter(
+    let profiles = Arc::new(ArcSwap::from_pointee(compile_profiles(
         &store.snapshot(),
-        Arc::new(DomainSet::new()),
         &Default::default(),
-        Default::default(),
+        cfg.rebinding_protection,
+        &cfg.local_zones,
     )));
     // Upstream: Wert aus der Oberfläche (state.toml) vor Wert aus der Config.
     let st = store.snapshot();
@@ -219,7 +216,7 @@ async fn run() -> Result<(), String> {
         cache: cache.clone(),
         cfg: cfg.clone(),
         store,
-        filter: filter.clone(),
+        profiles: profiles.clone(),
         log: log.clone(),
         live: live.clone(),
         stats: stats.clone(),
@@ -227,8 +224,7 @@ async fn run() -> Result<(), String> {
         client: client.clone(),
         sessions: Sessions::default(),
         list_status: Mutex::new(vec![]),
-        cat_sets: Mutex::new(Default::default()),
-        cat_allow: Mutex::new(Default::default()),
+        sets: Mutex::new(Default::default()),
         jwks: Mutex::new((0, String::new())),
     });
     app.reload_lists().await;
@@ -257,10 +253,6 @@ async fn run() -> Result<(), String> {
         stats: stats.clone(),
         geo: geo.clone(),
         cache,
-        policy: ostrich::inspect::Policy {
-            rebinding: cfg.rebinding_protection,
-            zones: cfg.local_zones.clone(),
-        },
         prefetch: Arc::new(tokio::sync::Semaphore::new(cfg.prefetch_max)),
         trusted_proxies: ostrich::acl::Acl::parse(&if cfg.trusted_proxies.is_empty() {
             ostrich::acl::default_nets()
@@ -268,7 +260,7 @@ async fn run() -> Result<(), String> {
             cfg.trusted_proxies.clone()
         })
         .map_err(|e| format!("trusted_proxies: {e}"))?,
-        filter,
+        profiles,
         upstream,
     });
 

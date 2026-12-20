@@ -68,7 +68,6 @@ async fn resolver(filter: Filter) -> Arc<Resolver> {
     Arc::new(Resolver {
         log,
         cache: Arc::new(ostrich::cache::Cache::new(100)),
-        policy: ostrich::inspect::Policy::default(),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
         trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: ostrich::live::Live::new(
@@ -81,7 +80,9 @@ async fn resolver(filter: Filter) -> Arc<Resolver> {
         ),
         stats: Arc::new(ostrich::stats::Stats::open(None)),
         geo: Arc::new(ostrich::geo::GeoHandle::new(false)),
-        filter: Arc::new(ArcSwap::from_pointee(filter)),
+        profiles: Arc::new(ArcSwap::from_pointee(ostrich::profiles::Profiles::single(
+            filter,
+        ))),
         upstream: upstream::Upstream::new(client, up),
     })
 }
@@ -140,7 +141,7 @@ async fn blocks_and_passes() {
     let mut f = Filter::default();
     let mut l = ostrich::filter::DomainSet::new();
     l.insert("ads.example.com");
-    f.list = Arc::new(l);
+    f.add_list(l);
     let (base, slug, c, log) = start(f).await;
 
     // geblockt -> NXDOMAIN (RCODE 3), ID bleibt
@@ -227,10 +228,18 @@ async fn doh_und_dot_nutzen_denselben_geraetezugang() {
     let key = new_device_key();
     res.live.set_legacy(false);
     res.live.set_keys(vec![(hash_key(&key), "radio".into())]);
-    res.live.set_safe(ostrich::safesearch::SafeSearch {
-        google: true,
-        ..Default::default()
-    });
+    let mut f2 = Filter::default();
+    f2.deny.insert("block.test");
+    f2.allow.insert("frei.block.test");
+    res.profiles
+        .store(Arc::new(ostrich::profiles::Profiles::single_with(
+            f2,
+            ostrich::safesearch::SafeSearch {
+                google: true,
+                ..Default::default()
+            },
+            Default::default(),
+        )));
     let (server, client) = tls();
     let doh = listener().await;
     let dot = listener().await;
