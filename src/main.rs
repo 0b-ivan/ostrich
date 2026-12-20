@@ -24,6 +24,30 @@ async fn main() {
         }
         return;
     }
+    // `ostrich state-export <Datenverzeichnis> <Datei.toml>`: Zustand als TOML (Rückweg, Sicherung).
+    if args.first().map(String::as_str) == Some("state-export") {
+        let (Some(dir), Some(out)) = (args.get(1), args.get(2)) else {
+            eprintln!("Aufruf: ostrich state-export <Datenverzeichnis> <Datei.toml>");
+            std::process::exit(2);
+        };
+        if let Err(e) = ostrich::state::export_toml(dir.as_ref(), out.as_ref()) {
+            eprintln!("fehler: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    // `ostrich state-import <Datenverzeichnis> <Datei.toml>`: Zustand aus TOML einspielen (Ostrich beenden).
+    if args.first().map(String::as_str) == Some("state-import") {
+        let (Some(dir), Some(file)) = (args.get(1), args.get(2)) else {
+            eprintln!("Aufruf: ostrich state-import <Datenverzeichnis> <Datei.toml>");
+            std::process::exit(2);
+        };
+        if let Err(e) = ostrich::state::import_toml(dir.as_ref(), file.as_ref()) {
+            eprintln!("fehler: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(e) = run().await {
         eprintln!("fehler: {e}");
         std::process::exit(1);
@@ -92,7 +116,7 @@ async fn run() -> Result<(), String> {
     let client = upstream::https_client();
 
     ostrich::oidc::init_secret(&cfg.data_dir);
-    let store = Store::open(cfg.data_dir.join("state.toml"), seed(&cfg))?;
+    let store = Store::open(&cfg.data_dir, seed(&cfg))?;
     if store.snapshot().admin_hash.is_none() {
         match std::env::var("OSTRICH_ADMIN_PASSWORD") {
             Ok(pw) => store.update(|s| s.admin_hash = Some(hash_password(&pw)))?,
@@ -115,7 +139,7 @@ async fn run() -> Result<(), String> {
         }
     }
 
-    // Einstellungen: Wert aus der Oberfläche (state.toml) vor Wert aus der Config.
+    // Einstellungen: Wert aus der Oberfläche (Datenbank) vor Wert aus der Config.
     let st = store.snapshot();
     let log_mode = st.log_mode.unwrap_or(cfg.log_mode);
     let retention = st.log_retention_days.unwrap_or(cfg.log_retention_days);
@@ -198,7 +222,7 @@ async fn run() -> Result<(), String> {
         cfg.rebinding_protection,
         &cfg.local_zones,
     )));
-    // Upstream: Wert aus der Oberfläche (state.toml) vor Wert aus der Config.
+    // Upstream: Wert aus der Oberfläche (Datenbank) vor Wert aus der Config.
     let st = store.snapshot();
     let upstream = upstream::Upstream::with_fallbacks(
         client.clone(),

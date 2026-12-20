@@ -1,8 +1,8 @@
 # Konfiguration
 
-Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du in der Oberfläche änderst (Block-Antwort, Log, Karte, Upstream, Regeln, Listen, Passwort), landen in `data/state.toml` und übersteuern die Config. Die Werte `lists`, `allow`, `deny` der Config gelten nur beim allerersten Start.
+Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du in der Oberfläche änderst (Block-Antwort, Log, Karte, Upstream, Regeln, Listen, Passwort), landen in der Datenbank `data/ostrich.db` und übersteuern die Config. Die Werte `lists`, `allow`, `deny` der Config gelten nur beim allerersten Start.
 
-**Profile:** Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und die Zuordnung zu Zeitplänen stehen in `state.toml` je Profil (`[[profiles]]`), jedes Gerät verweist mit `profile` auf eins. Das Profil `standard` gibt es immer. Upstream, Log, Karte, Passwort und Zeitpläne selbst (die Fenster) sind global. Ältere Dateien mit `rules`, `lists`, `categories` usw. auf oberster Ebene werden beim Laden ins Profil „Standard“ übernommen.
+**Profile:** Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und die Zuordnung zu Zeitplänen stehen in `ostrich.db` je Profil, jedes Gerät verweist mit `profile` auf eins. Das Profil `standard` gibt es immer. Upstream, Log, Karte, Passwort und Zeitpläne selbst (die Fenster) sind global. Ältere `state.toml`-Dateien mit `rules`, `lists`, `categories` usw. auf oberster Ebene werden beim Laden ins Profil „Standard“ übernommen.
 
 | Option | Standard | Bedeutung |
 |---|---|---|
@@ -88,7 +88,7 @@ Ohne Auswahl exportiert Ostrich alles außer `admin`. Ein einzelnes Profil expor
 
 **Vertraulich:** Die Datei enthält Hashes von Geräteschlüsseln und Passwörtern. Behandle sie wie ein Passwort. Nie enthalten sind `.env`, `OSTRICH_OIDC_SECRET`, `data/secrets.toml`, API-Token, Cloudflare-Token, Log, Statistik und Cache. Die musst du auf dem neuen Server selbst setzen.
 
-Import: Ostrich prüft die Datei (Kennungen, Adressen, bekannte Kategorien und Dienste, Hashes, Grenzen), zeigt eine Vorschau mit allem, was neu ist, sich ändert oder verworfen wird, und übernimmt erst auf Knopfdruck (`--apply`, `apply=1`). Vor dem Übernehmen liegt der alte Stand unter `data/backup/state-<Zeit>.toml` (die letzten 10 bleiben). Profile, Geräte, Nutzer und Zeitpläne mit gleicher Kennung werden ersetzt, alles andere bleibt. `rules` und `lists` fügen nur hinzu. Zurück geht es, indem du Ostrich beendest, die Sicherung als `data/state.toml` kopierst und neu startest.
+Import: Ostrich prüft die Datei (Kennungen, Adressen, bekannte Kategorien und Dienste, Hashes, Grenzen), zeigt eine Vorschau mit allem, was neu ist, sich ändert oder verworfen wird, und übernimmt erst auf Knopfdruck (`--apply`, `apply=1`). Vor dem Übernehmen liegt der alte Stand unter `data/backup/state-<Zeit>.toml` (die letzten 10 bleiben). Profile, Geräte, Nutzer und Zeitpläne mit gleicher Kennung werden ersetzt, alles andere bleibt. `rules` und `lists` fügen nur hinzu. Zurück geht es, indem du Ostrich beendest, `ostrich state-import data/ data/backup/state-<Zeit>.toml` ausführst und neu startest.
 
 Umzug auf einen neuen Server: neuen Ostrich aufsetzen (`ostrich.toml`, `.env`, Zertifikat), dort alles außer `admin` importieren (das Admin-Passwort aus der Erstanmeldung bleibt), `OSTRICH_OIDC_SECRET` setzen, DNS-Eintrag umstellen.
 
@@ -120,7 +120,7 @@ oidc_scopes       = "openid profile email"
 oidc_redirect_url = ""                # nur nötig, wenn die Rücksprung-Adresse von https://<Host>/login/oidc/callback abweicht
 ```
 
-Das Client-Secret steht **nie** in `ostrich.toml` oder `state.toml`. Es gibt zwei Wege. Ohne Secret bleibt SSO aus.
+Das Client-Secret steht **nie** in `ostrich.toml` oder `ostrich.db`. Es gibt zwei Wege. Ohne Secret bleibt SSO aus.
 
 - **Umgebung (hat Vorrang):** bei Compose in `deploy/.env`: `OSTRICH_OIDC_SECRET=…`. Die Seite zeigt dann „aus .env, hier nicht änderbar“.
 - **Oberfläche:** Einstellungen → SSO → Client-Secret. Das Feld ist nur zum Schreiben da, das Secret wird nie wieder angezeigt, nur „Gesetzt ✓“. Du kannst es ersetzen oder löschen. Es liegt getrennt in `data/secrets.toml` (Rechte 0600, nur der Ostrich-Nutzer), nicht im Export, nicht im Log und nicht in API-Antworten. Nur Admins können es setzen.

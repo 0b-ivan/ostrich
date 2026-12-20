@@ -24,6 +24,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Nur SSO (Passwort-Login aus): `/login` leitet gleich zum Anmeldeserver weiter, ohne die Ostrich-Seite zu zeigen. Nach Abmelden und Fehlern erscheint die Seite, keine Endlosschleife. Der Notzugang über 127.0.0.1 bleibt. Abschaltbar unter Einstellungen → SSO. Die Seite ist eine mittige Karte mit Knopf über die ganze Breite („Mit <Anmeldeserver> anmelden“), Kontextzeile und Hinweis „Abgemeldet“.
 
 ### Geändert
+- Zustand (Profile, Geräte, Nutzer, Einstellungen) liegt in SQLite (`data/ostrich.db`) statt in `state.toml`. Eine vorhandene `state.toml` wird beim ersten Start automatisch übernommen und als `state.toml.migrated` aufgehoben. Rückweg und Sicherung: `ostrich state-export <Datenverzeichnis> <Datei.toml>`, Einspielen mit `ostrich state-import`. Der Speicher ist hinter einer Schnittstelle (`Backend`) gekapselt, damit später Postgres passt.
 - Abhängigkeit `base64` 0.23.
 
 ## [0.5.3] - 2026-12-20
