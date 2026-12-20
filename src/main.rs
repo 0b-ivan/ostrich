@@ -1,6 +1,6 @@
 use arc_swap::ArcSwap;
 use ostrich::{
-    admin::{self, Mode},
+    admin,
     app::{App, compile_profiles},
     auth::{Sessions, hash_password, random_hex},
     config::Config,
@@ -193,11 +193,15 @@ async fn run() -> Result<(), String> {
         });
     }
 
-    let log = Arc::new(QueryLog::new(
-        log_mode,
-        cfg.log_ring,
-        cfg.data_dir.join("log"),
-    ));
+    let logdb = Arc::new(ostrich::logdb::LogDb::new(cfg.data_dir.join("log.db")));
+    match logdb.init(&cfg.data_dir.join("log")) {
+        Ok(0) => {}
+        Ok(n) => eprintln!(
+            "Log: {n} Einträge aus den alten Tagesdateien übernommen (data/log/*.imported, kann gelöscht werden)"
+        ),
+        Err(e) => return Err(e),
+    }
+    let log = Arc::new(QueryLog::with_store(log_mode, cfg.log_ring, logdb));
     log.prune(now, retention);
     {
         let (log, live) = (log.clone(), live.clone());
@@ -205,12 +209,15 @@ async fn run() -> Result<(), String> {
             let mut n = 0u32;
             loop {
                 tokio::time::sleep(Duration::from_secs(10)).await;
-                if let Err(e) = log.flush() {
+                // Schreiben blockiert kurz: nicht auf den Tokio-Threads, die DNS beantworten.
+                let l = log.clone();
+                if let Ok(Err(e)) = tokio::task::spawn_blocking(move || l.flush()).await {
                     eprintln!("log: {e}");
                 }
                 n += 1;
                 if n.is_multiple_of(8640) {
-                    log.prune(now_secs(), live.retention_days()); // täglich
+                    let (l, days) = (log.clone(), live.retention_days());
+                    let _ = tokio::task::spawn_blocking(move || l.prune(now_secs(), days)).await; // täglich
                 }
             }
         });
@@ -250,7 +257,6 @@ async fn run() -> Result<(), String> {
         sessions: Sessions::default(),
         list_status: Mutex::new(vec![]),
         sets: Mutex::new(Default::default()),
-        jwks: Mutex::new((0, String::new())),
         watch: Default::default(),
         oidc: Default::default(),
     });
@@ -428,7 +434,7 @@ async fn run() -> Result<(), String> {
             .await
             .map_err(|e| format!("{addr}: {e}"))?;
         eprintln!("Admin lokal auf http://{addr}");
-        tasks.push(tokio::spawn(admin::serve(l, app.clone(), Mode::Local)));
+        tasks.push(tokio::spawn(admin::serve(l, app.clone())));
     }
     if !cfg.sync_from.is_empty() {
         if cfg.sync_token.len() < 32 {
@@ -437,17 +443,6 @@ async fn run() -> Result<(), String> {
         eprintln!("Folge-Node: Einstellungen von {}", cfg.sync_from);
         tasks.push(tokio::spawn(ostrich::sync::run(app.clone())));
     }
-    if !cfg.access_listen.is_empty() {
-        if cfg.access_team.is_empty() || cfg.access_aud.is_empty() {
-            return Err("access_listen braucht access_team und access_aud".into());
-        }
-        let l = tokio::net::TcpListener::bind(&cfg.access_listen)
-            .await
-            .map_err(|e| format!("{}: {e}", cfg.access_listen))?;
-        eprintln!("Admin (Cloudflare Access) auf {}", cfg.access_listen);
-        tasks.push(tokio::spawn(admin::serve(l, app.clone(), Mode::Access)));
-    }
-
     // Container-Stopp sendet SIGTERM: Log und Statistik vorher sichern.
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|e| e.to_string())?;

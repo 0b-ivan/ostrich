@@ -74,7 +74,7 @@ pub async fn handle_from(
     // Eigener Gerätschlüssel: der Name gehört zum Schlüssel. Alter gemeinsamer Schlüssel: Name aus der Adresse.
     let device = match res.live.authorize(slug, crate::querylog::now_secs()) {
         Some(crate::live::Access::Device(n)) => Some(n),
-        Some(crate::live::Access::Legacy) => device,
+        Some(crate::live::Access::Legacy) => crate::live::legacy_label(device),
         None => return Ok(reply(StatusCode::NOT_FOUND, "text/plain", "not found\n")),
     };
     let wire: Vec<u8> = match *req.method() {
@@ -284,7 +284,7 @@ pub async fn serve_dot(
             };
             let device = match &access {
                 crate::live::Access::Device(n) => Some(n.clone()),
-                crate::live::Access::Legacy => device,
+                crate::live::Access::Legacy => crate::live::legacy_label(device),
             };
             framed_conn(stream, res, device, Some(peer.ip()), Some((slug, access))).await;
         });

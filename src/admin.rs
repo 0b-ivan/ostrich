@@ -12,14 +12,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    /// Lokal, Passwort-Login mit Session-Cookie.
-    Local,
-    /// Hinter Cloudflare Access, JWT-Prüfung.
-    Access,
-}
-
 pub(crate) type Resp = Response<Full<Bytes>>;
 
 const CSS: &[u8] = include_bytes!("../assets/ostrich.css");
@@ -234,8 +226,8 @@ fn nav_groups() -> Vec<Group> {
     ]
 }
 
-pub(crate) fn page(current: &str, title: &str, body: &str, show_nav: bool, mode: Mode) -> Resp {
-    page_head(current, title, body, show_nav, mode, "")
+pub(crate) fn page(current: &str, title: &str, body: &str, show_nav: bool) -> Resp {
+    page_head(current, title, body, show_nav, "")
 }
 
 pub(crate) fn page_head(
@@ -243,7 +235,6 @@ pub(crate) fn page_head(
     title: &str,
     body: &str,
     show_nav: bool,
-    mode: Mode,
     head: &str,
 ) -> Resp {
     let mut subnav = String::new();
@@ -285,11 +276,7 @@ pub(crate) fn page_head(
                 format!("<nav class=\"sub\" aria-label=\"Unterseiten\">{l}</nav>")
             })
             .unwrap_or_default();
-        let logout = if mode == Mode::Local {
-            "<form method=\"post\" action=\"/logout\"><button class=\"btn small\">Abmelden</button></form>"
-        } else {
-            ""
-        };
+        let logout = "<form method=\"post\" action=\"/logout\"><button class=\"btn small\">Abmelden</button></form>";
         // Glocke für die Meldungen (nur Admin), immer sichtbar, Zähler bei offenen Meldungen.
         let bell = if who().is_none() {
             let open = crate::watch::COUNT.load(std::sync::atomic::Ordering::Relaxed);
@@ -355,57 +342,12 @@ fn same_origin(req: &Request<Incoming>) -> bool {
     }
 }
 
-async fn access_ok(app: &App, req: &Request<Incoming>) -> bool {
-    let Some(tok) = req
-        .headers()
-        .get("cf-access-jwt-assertion")
-        .and_then(|v| v.to_str().ok())
-    else {
-        return false;
-    };
-    let (team, aud) = (&app.cfg.access_team, &app.cfg.access_aud);
-    if team.is_empty() || aud.is_empty() {
-        return false;
-    }
-    let iss = format!("https://{team}");
-    let now = now_secs();
-    let kid = crate::access::token_kid(tok);
-    let cached = { app.jwks.lock().unwrap().clone() };
-    let known = kid
-        .as_deref()
-        .is_some_and(|k| cached.1.contains(&format!("\"{k}\"")));
-    let jwks = if known && now < cached.0 + 3600 {
-        cached.1
-    } else if now >= cached.0 + 60 {
-        match crate::upstream::fetch_text(
-            &app.client,
-            &format!("https://{team}/cdn-cgi/access/certs"),
-            1 << 20,
-        )
-        .await
-        {
-            Ok(t) => {
-                *app.jwks.lock().unwrap() = (now, t.clone());
-                t
-            }
-            Err(e) => {
-                eprintln!("access: JWKS: {e}");
-                cached.1
-            }
-        }
-    } else {
-        cached.1
-    };
-    crate::access::verify(tok, &jwks, aud, &iss, now).is_ok()
-}
-
 pub async fn handle(
     req: Request<Incoming>,
     app: Arc<App>,
-    mode: Mode,
     peer: std::net::IpAddr,
 ) -> Result<Resp, std::convert::Infallible> {
-    Ok(route(req, app, mode, peer).await)
+    Ok(route(req, app, peer).await)
 }
 
 fn latency_metrics(out: &mut String, cache: &[u32], upstream: &[u32]) {
@@ -531,7 +473,7 @@ pub fn first_password_file(data_dir: &std::path::Path) -> std::path::PathBuf {
     data_dir.join("erststart-passwort.txt")
 }
 
-async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net::IpAddr) -> Resp {
+async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) -> Resp {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     if path == "/healthz" {
@@ -584,7 +526,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
     }
 
     // Back-Channel-Logout: kommt vom Anmeldeserver, ohne Cookie und ohne Origin. Die Prüfung ist das signierte Token.
-    if mode == Mode::Local && method == Method::POST && path == "/login/oidc/backchannel" {
+    if method == Method::POST && path == "/login/oidc/backchannel" {
         let client = peer.to_string();
         if locked(&client, now_secs()) {
             return resp(
@@ -612,19 +554,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
     }
 
     // Anmeldung: `session` = Some(None) Admin, Some(Some(id)) Mitglied.
-    let session: Option<Option<String>> = match mode {
-        Mode::Local => cookie_token(&req).and_then(|t| app.sessions.who(&t, now_secs())),
-        Mode::Access => {
-            if !access_ok(&app, &req).await {
-                return resp(
-                    StatusCode::FORBIDDEN,
-                    "text/plain",
-                    "kein gültiges Access-Token\n",
-                );
-            }
-            Some(None)
-        }
-    };
+    let session: Option<Option<String>> =
+        cookie_token(&req).and_then(|t| app.sessions.who(&t, now_secs()));
     let authed = session.is_some();
     let who: Option<String> = session.flatten();
     if method == Method::POST && !same_origin(&req) {
@@ -650,18 +581,16 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
         HashMap::new()
     };
 
-    if mode == Mode::Local && path == "/login" {
+    if path == "/login" {
         return login(&app, &method, &form, &login_ctx).await;
     }
-    if mode == Mode::Local
-        && method == Method::GET
+    if method == Method::GET
         && (path == "/login/oidc" || path == "/login/oidc/callback")
         && crate::oidc::enabled(&crate::oidc::settings(&app))
     {
         return oidc_route(&app, &path, &query, oidc_bind, &login_ctx).await;
     }
-    if mode == Mode::Local
-        && method == Method::GET
+    if method == Method::GET
         && let Some(tok) = path.strip_prefix("/s/")
     {
         return match crate::setup::take(tok, now_secs())
@@ -731,16 +660,15 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()),
             )
         }
-        (Method::GET, "/log") => log_page(&app, &query, mode),
+        (Method::GET, "/log") => log_page(&app, &query),
         (Method::GET, "/rules") => {
-            rules_page(&app, &pid, query.get("fehler").map(String::as_str), mode)
+            rules_page(&app, &pid, query.get("fehler").map(String::as_str))
         }
         (Method::GET, "/lists") => lists_page(
             &app,
             &pid,
             query.get("m").is_some_and(|m| m == "zeit"),
             query.get("fehler").map(String::as_str),
-            mode,
         ),
         (Method::GET, "/setup") => {
             let os = query
@@ -781,7 +709,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 "Geräte",
                 &crate::devsetup::body(&app, os, ip, reveal.as_ref()),
                 true,
-                mode,
             )
         }
         (Method::GET, "/setup/iphone") => {
@@ -829,7 +756,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             let body = format!(
                 "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>Achtung:</strong> {text}</p><form method=\"post\" action=\"{url}\" class=\"actions\"><input type=\"hidden\" name=\"name\" value=\"{n}\"><button class=\"btn\">{btn}</button><a href=\"/setup\">Abbrechen</a></form>"
             );
-            page("devices", title, &body, true, mode)
+            page("devices", title, &body, true)
         }
         (Method::POST, "/setup/new") | (Method::POST, "/setup/rotate") => {
             let typed = f("name").to_string();
@@ -927,9 +854,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
         (Method::GET, "/data/confirm") => {
             let all = query.get("action").map(String::as_str) == Some("all");
             let n = app.stats.summary(now_secs(), 365).total;
-            let (files, size) = log_files(&app.cfg.data_dir);
+            let (rows, size) = app.log.disk_stats();
             let what = if all {
-                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} im Speicher, {} Dateien mit {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(app.log.recent(usize::MAX).len() as u64), files, crate::views::bytes_text(size))
+                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} Einträge, {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(rows), crate::views::bytes_text(size))
             } else {
                 format!("Statistik ({} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte", crate::views::num(n))
             };
@@ -941,7 +868,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             let body = format!(
                 "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>Achtung:</strong> Gelöscht wird: {what}. Das lässt sich nicht rückgängig machen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben.</p><form method=\"post\" action=\"{url}\" class=\"fields\"><label>Zur Bestätigung „löschen“ eintippen<input name=\"word\" autocomplete=\"off\" required></label><button class=\"btn\">[ Endgültig löschen ]</button><a href=\"/settings\">Abbrechen</a></form>"
             );
-            page("settings", title, &body, true, mode)
+            page("settings", title, &body, true)
         }
         (Method::POST, p @ ("/data/stats" | "/data/all")) => {
             let w = f("word").trim().to_lowercase();
@@ -969,7 +896,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             }
             redirect("/setup", None)
         }
-        (Method::GET, "/log/entry") => entry_page(&app, &query, mode),
+        (Method::GET, "/log/entry") => entry_page(&app, &query),
         (Method::POST, "/setup/iphone/qr") => {
             let Some((name, key)) = crate::setup::reveal_get(f("rev"), now_secs()) else {
                 return redirect("/setup", None);
@@ -986,14 +913,14 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 esc(&url),
                 esc(f("rev"))
             );
-            page("devices", "Profil per QR laden", &body, true, mode)
+            page("devices", "Profil per QR laden", &body, true)
         }
         (Method::GET, "/sso") => {
             let via_sso = token
                 .as_deref()
                 .and_then(|t| app.sessions.sub(t, now_secs()))
                 .is_some();
-            crate::ssoui::sso_page(&app, &login_ctx.base_url, &query, via_sso, mode)
+            crate::ssoui::sso_page(&app, &login_ctx.base_url, &query, via_sso)
         }
         (Method::POST, "/sso/passwordlogin") => {
             if f("value") == "aus" {
@@ -1075,7 +1002,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             Ok(m) => redirect(&format!("/sso?m=test&e={}", enc(&m)), None),
             Err(e) => redirect(&format!("/sso?m=fehler&e={}", enc(&e)), None),
         },
-        (Method::GET, "/notices") => crate::watch::notices_page(&app, mode),
+        (Method::GET, "/notices") => crate::watch::notices_page(&app),
         (Method::POST, "/notices/dismiss") => {
             let id = f("id").to_string();
             let _ = app.store.update(|s| {
@@ -1117,10 +1044,10 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             crate::watch::refresh_count(&app);
             redirect("/notices", None)
         }
-        (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
-        (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
+        (Method::GET, "/settings") => crate::views::settings_page(&app, &query),
+        (Method::GET, "/stats") => crate::views::stats_page(&app, &query),
         (Method::GET, "/map/events") if app.geo.enabled() => crate::views::map_events(&app, &query),
-        (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query, mode),
+        (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query),
         (Method::POST, "/settings/save") => {
             let (Some(blk), Some(m), Ok(days)) = (
                 crate::live::BlockResponse::parse(f("value")),
@@ -1241,13 +1168,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             redirect("/settings?m=rotiert", None)
         }
         (Method::POST, "/settings/password") => {
-            if mode != Mode::Local {
-                return resp(
-                    StatusCode::FORBIDDEN,
-                    "text/plain",
-                    "Passwort gibt es nur im lokalen Login\n",
-                );
-            }
             let hash = app.store.snapshot().admin_hash.unwrap_or_default();
             let (new, again) = (f("new"), f("again"));
             if !verify_password(f("old"), &hash) {
@@ -1406,7 +1326,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             }
             go("/security")
         }
-        (Method::GET, "/security") => security_page(&app, &pid, mode),
+        (Method::GET, "/security") => security_page(&app, &pid),
         (Method::POST, "/lists/timing") => {
             let id = f("id").to_string();
             let is_cat = crate::catalog::find(&id).is_some();
@@ -1495,7 +1415,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
         (Method::GET, "/profiles") => crate::profui::profiles_page(
             &view_state(&app),
             query.get("fehler").map(String::as_str),
-            mode,
         ),
         (Method::POST, "/profiles/new") => {
             let name: String = f("name").trim().chars().take(30).collect();
@@ -1569,7 +1488,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
         (Method::GET, "/profiles/confirm") => crate::profui::delete_confirm(
             &view_state(&app),
             query.get("id").map(String::as_str).unwrap_or(""),
-            mode,
         ),
         (Method::POST, "/profiles/delete") => {
             let id = f("id").to_string();
@@ -1618,7 +1536,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             &app.store.snapshot(),
             &crate::backup::list_backups(&app.cfg.data_dir),
             query.get("m").map(String::as_str),
-            mode,
         ),
         (Method::GET, "/backup/export") => {
             let parts = parts_from(|k| query.get(k).is_some_and(|v| !v.is_empty()));
@@ -1649,10 +1566,10 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                     Err(_) => redirect("/backup?m=leer", None),
                 };
             }
-            crate::backupui::preview_page(&ex, &data, &sel, &plan, mode)
+            crate::backupui::preview_page(&ex, &data, &sel, &plan)
         }
         (Method::GET, "/users") => {
-            crate::users::users_page(&app.store.snapshot(), query.get("m").map(String::as_str), mode)
+            crate::users::users_page(&app.store.snapshot(), query.get("m").map(String::as_str))
         }
         (Method::POST, "/users/new") => {
             let id = f("id").trim().to_lowercase();
@@ -1717,7 +1634,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             redirect("/users?m=ok", None)
         }
         (Method::GET, "/users/confirm") => {
-            crate::users::delete_confirm(query.get("id").map(String::as_str).unwrap_or(""), mode)
+            crate::users::delete_confirm(query.get("id").map(String::as_str).unwrap_or(""))
         }
         (Method::POST, "/users/delete") => {
             let id = f("id").to_string();
@@ -1742,7 +1659,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 &app.store.snapshot(),
                 u,
                 query.get("m").map(String::as_str),
-                mode,
             ),
             None => redirect("/settings", None),
         },
@@ -1931,20 +1847,40 @@ impl LoginCtx {
 
 const MAX_FAILS: u32 = 5;
 const LOCK_SECS: u64 = 900;
-const GLOBAL_MAX_FAILS: u32 = 30;
+const GLOBAL_SOFT_FAILS: u32 = 30;
 
 static FAILS: std::sync::Mutex<Option<HashMap<String, (u32, u64)>>> = std::sync::Mutex::new(None);
 
-/// Fehlversuche je Gegenstelle (und insgesamt unter "*"): nach MAX_FAILS gesperrt, bis LOCK_SECS
-/// nach dem letzten Fehlversuch vergangen sind. Wert: (Anzahl, Zeit des letzten Versuchs).
+/// Fehlversuche je Gegenstelle: nach MAX_FAILS gesperrt, bis LOCK_SECS nach dem letzten Fehlversuch vergangen
+/// sind. Wert: (Anzahl, Zeit des letzten Versuchs). Unter "*" zählen alle Fehlversuche zusammen, das sperrt
+/// aber niemanden (sonst könnte ein Fremder den Admin aussperren), sondern bremst nur (`under_attack`).
 fn locked(client: &str, now: u64) -> bool {
     let mut g = FAILS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.get_or_insert_with(HashMap::new);
     m.retain(|_, (_, last)| *last + LOCK_SECS > now);
-    let over = |k: &str, max: u32| m.get(k).is_some_and(|(n, _)| *n >= max);
-    over(client, MAX_FAILS) || over("*", GLOBAL_MAX_FAILS)
+    m.get(client).is_some_and(|(n, _)| *n >= MAX_FAILS)
+}
+
+/// Viele Fehlversuche von vielen Adressen: jeder weitere Fehlversuch wird zusätzlich gebremst.
+fn under_attack(now: u64) -> bool {
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.get_or_insert_with(HashMap::new);
+    m.retain(|_, (_, last)| *last + LOCK_SECS > now);
+    m.get("*").is_some_and(|(n, _)| *n >= GLOBAL_SOFT_FAILS)
+}
+
+/// Nach einer erfolgreichen Anmeldung beginnt die Zählung dieser Gegenstelle neu.
+fn clear_fails(client: &str) {
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(m) = g.as_mut() {
+        m.remove(client);
+    }
 }
 
 fn note_fail(client: &str, now: u64) {
@@ -1966,8 +1902,29 @@ fn note_fail(client: &str, now: u64) {
 mod lock_tests {
     use super::*;
 
+    /// Die Fehlversuche liegen in einer gemeinsamen Tabelle; die Tests laufen nacheinander, sonst räumen sie sich gegenseitig ab.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn globale_zaehlung_sperrt_niemanden() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // 30+ Fehlversuche verschiedener Adressen sperren eine unbeteiligte Adresse nicht (kein Aussperren des Admins).
+        for i in 0..GLOBAL_SOFT_FAILS + 5 {
+            note_fail(&format!("fremd-{i}"), 5000);
+        }
+        assert!(under_attack(5001));
+        assert!(!locked("admin-zuhause", 5001));
+        clear_fails("fremd-0");
+        assert!(!locked("fremd-0", 5001));
+    }
+
     #[test]
     fn sperre_nach_fehlversuchen_und_ablauf() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let c = "test-client-lock";
         assert!(!locked(c, 1000));
         for _ in 0..MAX_FAILS {
@@ -1977,6 +1934,35 @@ mod lock_tests {
         assert!(!locked("anderer-client", 1001));
         assert!(!locked(c, 1000 + LOCK_SECS + 1));
     }
+}
+
+/// Passwort prüfen. `Some(None)` = Admin, `Some(Some(id))` = Mitglied, `None` = abgelehnt. Bei unbekanntem
+/// Benutzer wird gegen einen Dummy-Hash gerechnet, damit die Antwortzeit nicht verrät, ob es ihn gibt.
+/// Ein Hash mit weniger Runden als heute üblich wird nach dem Login neu gespeichert.
+async fn authenticate(app: &App, name: &str, pw: &str) -> Option<Option<String>> {
+    let st = app.store.snapshot();
+    let id = name.trim().to_lowercase();
+    let (who, stored) = if name == app.cfg.admin_user {
+        (None, st.admin_hash.clone().filter(|h| !h.is_empty()))
+    } else {
+        let u = st.users.iter().find(|u| u.id == id);
+        (Some(id.clone()), u.map(|u| u.hash.clone()))
+    };
+    if !crate::auth::verify_blocking(pw, stored.as_deref()).await {
+        return None;
+    }
+    if stored.as_deref().is_some_and(crate::auth::needs_rehash) {
+        let h = crate::auth::hash_blocking(pw).await;
+        let _ = app.store.update(|s| match &who {
+            None => s.admin_hash = Some(h),
+            Some(id) => {
+                if let Some(u) = s.users.iter_mut().find(|u| &u.id == id) {
+                    u.hash = h;
+                }
+            }
+        });
+    }
+    Some(who)
 }
 
 async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
@@ -2018,16 +2004,8 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         }
         let name = form.get("user").map(String::as_str).unwrap_or("");
         let pw = form.get("password").map(String::as_str).unwrap_or("");
-        let st = app.store.snapshot();
-        let admin = name == app.cfg.admin_user
-            && verify_password(pw, &st.admin_hash.clone().unwrap_or_default());
-        let member = st
-            .users
-            .iter()
-            .find(|u| u.id == name.trim().to_lowercase())
-            .is_some_and(|u| verify_password(pw, &u.hash));
-        if admin || member {
-            let who = (!admin).then(|| name.trim().to_lowercase());
+        if let Some(who) = authenticate(app, name, pw).await {
+            clear_fails(&ctx.client);
             let t = app.sessions.create(now_secs(), who);
             return redirect(
                 "/log",
@@ -2038,7 +2016,9 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
             );
         }
         note_fail(&ctx.client, now_secs());
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
+        // Bremst Raten, bei vielen Fehlversuchen von vielen Adressen stärker.
+        let wait = if under_attack(now_secs()) { 4 } else { 1 };
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
     }
     let sso = if crate::oidc::enabled(&crate::oidc::settings(app)) {
@@ -2063,7 +2043,7 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
             "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form>{sso}</div>"
         )
     };
-    page("", "Anmelden", &body, false, Mode::Local)
+    page("", "Anmelden", &body, false)
 }
 
 fn tag(blocked: bool) -> &'static str {
@@ -2130,21 +2110,49 @@ fn visible_event(st: &crate::state::State, who: Option<&str>, e: &Event) -> bool
     }
 }
 
-fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+/// Was der Anfragende im Log durchsuchen darf (entspricht `visible_event`).
+fn log_scope(st: &crate::state::State, who: Option<&str>) -> crate::logdb::Scope {
+    use crate::logdb::Scope;
+    if who.is_some() {
+        Scope::Devices(st.devices.iter().map(|d| d.name.clone()).collect())
+    } else {
+        Scope::All {
+            hidden: st
+                .devices
+                .iter()
+                .filter(|d| !st.admin_sees_device(&d.name))
+                .map(|d| d.name.clone())
+                .collect(),
+        }
+    }
+}
+
+fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let ts: u64 = get("ts").parse().unwrap_or(0);
     let dev = get("d");
     let (who, vst) = (who(), view_state(app));
-    let found = app.log.recent(usize::MAX).into_iter().find(|e| {
-        visible_event(&vst, who.as_deref(), e)
-            && e.ts == ts
-            && e.qname == get("q")
-            && e.qtype == get("t")
-            && e.device.as_deref().unwrap_or("") == dev
-    });
+    let found = app
+        .log
+        .search(&crate::logdb::Query {
+            scope: log_scope(&vst, who.as_deref()),
+            text: get("q").to_string(),
+            since: ts,
+            limit: 5000,
+            ..Default::default()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, e)| e)
+        .find(|e| {
+            e.ts == ts
+                && e.qname == get("q")
+                && e.qtype == get("t")
+                && e.device.as_deref().unwrap_or("") == dev
+        });
     let Some(e) = found else {
         let body = "<div class=\"row\"><h1>Anfrage</h1></div><p class=\"notice\">Diese Anfrage ist nicht mehr im Log.</p><p><a class=\"btn\" href=\"/log\">[ Zurück zum Log ]</a></p>";
-        return page("log", "Anfrage", body, true, mode);
+        return page("log", "Anfrage", body, true);
     };
     let dash = |s: &str| {
         if s.is_empty() {
@@ -2217,10 +2225,10 @@ fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         ));
     }
     body.push_str("<p class=\"mute\">Nicht erfasst: welche Liste genau geblockt hat.</p>");
-    page("log", "Anfrage", &body, true, mode)
+    page("log", "Anfrage", &body, true)
 }
 
-fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let profs = app.store.snapshot();
     let aktion = q.get("aktion").map(String::as_str).unwrap_or("alle");
     let geraet = q.get("geraet").map(String::as_str).unwrap_or("");
@@ -2235,26 +2243,51 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         .into_iter()
         .filter(|e| visible_event(&vst, who.as_deref(), e))
         .collect();
-    let mut devices: Vec<String> = all.iter().filter_map(|e| e.device.clone()).collect();
+    let mut devices: Vec<String> = vst.devices.iter().map(|d| d.name.clone()).collect();
+    devices.extend(all.iter().filter_map(|e| e.device.clone()));
     devices.sort();
     devices.dedup();
-    let rows: Vec<&Event> = all
-        .iter()
-        .filter(|e| match aktion {
-            "geblockt" => e.blocked,
-            "erlaubt" => !e.blocked,
-            _ => true,
-        })
-        .filter(|e| geraet.is_empty() || e.device.as_deref() == Some(geraet))
-        .filter(|e| {
-            suche.is_empty()
-                || e.qname.contains(&suche)
-                || e.device.as_deref().is_some_and(|d| {
-                    d.contains(&suche) || profs.device_label(d).to_lowercase().contains(&suche)
-                })
-        })
-        .take(200)
-        .collect();
+    let vor: i64 = q.get("vor").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let filtered = aktion != "alle" || !geraet.is_empty() || !suche.is_empty() || vor > 0;
+    // Ohne Filter zeigt die Seite den RAM-Ring (live, schnell). Mit Filter oder Seitenwechsel wird das ganze
+    // gespeicherte Log durchsucht (Datenbank), gleich begrenzt auf das, was der Anfragende sehen darf.
+    let mut next: Option<i64> = None;
+    let rows: Vec<Event> = if filtered {
+        let found = app
+            .log
+            .search(&crate::logdb::Query {
+                scope: log_scope(&vst, who.as_deref()),
+                text: suche.clone(),
+                device: geraet.to_string(),
+                device_like: if suche.is_empty() {
+                    vec![]
+                } else {
+                    vst.devices
+                        .iter()
+                        .filter(|d| vst.device_label(&d.name).to_lowercase().contains(&suche))
+                        .map(|d| d.name.clone())
+                        .collect()
+                },
+                blocked: match aktion {
+                    "geblockt" => Some(true),
+                    "erlaubt" => Some(false),
+                    _ => None,
+                },
+                before: vor,
+                limit: 200,
+                ..Default::default()
+            })
+            .unwrap_or_default();
+        if found.len() == 200 {
+            next = found.last().map(|r| r.0);
+        }
+        found.into_iter().map(|r| r.1).collect()
+    } else {
+        if all.len() > 200 {
+            next = Some(i64::MAX);
+        }
+        all.iter().take(200).cloned().collect()
+    };
     let mut c = app.stats.summary(now_secs(), 1);
     if who.is_some() {
         // Zähler nur aus den eigenen Einträgen im Log, nicht aus der Statistik des ganzen Servers.
@@ -2301,7 +2334,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         ));
     } else {
         inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
-        for e in rows {
+        for e in &rows {
             let d = esc(&e.qname);
             let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
@@ -2335,16 +2368,24 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             ));
         }
         inner.push_str("</ul>");
+        if let Some(n) = next {
+            inner.push_str(&format!(
+                "<p><a class=\"btn\" href=\"/log?aktion={}&amp;geraet={}&amp;q={}&amp;vor={n}\">[ Ältere Anfragen ]</a></p>",
+                esc(aktion),
+                esc(geraet),
+                esc(&suche)
+            ));
+        }
     }
     if q.get("frag").map(String::as_str) == Some("1") {
         return resp(StatusCode::OK, "text/html; charset=utf-8", inner);
     }
     body.push_str(&format!("<div id=\"logbox\">{inner}</div>"));
     body.push_str("<script src=\"/static/log.js\" defer></script>");
-    page("log", "Log", &body, true, mode)
+    page("log", "Log", &body, true)
 }
 
-fn rules_page(app: &App, pid: &str, fehler: Option<&str>, mode: Mode) -> Resp {
+fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
     let mut body = String::from(
@@ -2370,7 +2411,7 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>, mode: Mode) -> Resp {
         body.push_str("</table>");
     }
     let body = crate::profui::wrap(&st, pid, "/rules", &body);
-    page("rules", "Regeln", &body, true, mode)
+    page("rules", "Regeln", &body, true)
 }
 
 /// "HH:MM" in Minuten ab Mitternacht.
@@ -2557,7 +2598,7 @@ fn services_html(st: &crate::state::State, p: &crate::state::Profile) -> String 
 }
 
 /// Seite „Sicherheit“: Schutz vor Schadseiten und Missbrauch, alles über gepflegte Listen und eingebaute Mengen.
-fn security_page(app: &App, pid: &str, mode: Mode) -> Resp {
+fn security_page(app: &App, pid: &str) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
     let status = app.list_status.lock().unwrap().clone();
@@ -2600,7 +2641,7 @@ fn security_page(app: &App, pid: &str, mode: Mode) -> Resp {
     }
     body.push_str("</ul>");
     let body = crate::profui::wrap(&st, pid, "/security", &body);
-    page("security", "Sicherheit", &body, true, mode)
+    page("security", "Sicherheit", &body, true)
 }
 
 /// Sichere Suche: ein Schalter je Suchmaschine, YouTube dreistufig.
@@ -2680,7 +2721,7 @@ fn fold(id: &str, open: bool, html: &str) -> String {
     )
 }
 
-fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: Mode) -> Resp {
+fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
     let status = app.list_status.lock().unwrap().clone();
@@ -2742,24 +2783,10 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: 
     body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
     let body = crate::profui::wrap(&st, pid, "/lists", &body);
-    page("lists", "Listen", &body, true, mode)
+    page("lists", "Listen", &body, true)
 }
 
 /// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
-fn log_files(dir: &std::path::Path) -> (usize, u64) {
-    let (mut n, mut size) = (0, 0);
-    if let Ok(rd) = std::fs::read_dir(dir) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with("log-") && name.ends_with(".ndjson.gz") {
-                n += 1;
-                size += e.metadata().map(|m| m.len()).unwrap_or(0);
-            }
-        }
-    }
-    (n, size)
-}
-
 fn sync_keys(app: &App) {
     let st = app.store.snapshot();
     app.live.set_keys(
@@ -2772,7 +2799,7 @@ fn sync_keys(app: &App) {
     app.apply_rules();
 }
 
-pub async fn serve(listener: TcpListener, app: Arc<App>, mode: Mode) {
+pub async fn serve(listener: TcpListener, app: Arc<App>) {
     loop {
         let Ok((tcp, peer)) = listener.accept().await else {
             continue;
@@ -2780,7 +2807,7 @@ pub async fn serve(listener: TcpListener, app: Arc<App>, mode: Mode) {
         let app = app.clone();
         tokio::spawn(async move {
             let ip = peer.ip();
-            let svc = hyper::service::service_fn(move |r| handle(r, app.clone(), mode, ip));
+            let svc = hyper::service::service_fn(move |r| handle(r, app.clone(), ip));
             let _ = Builder::new(TokioExecutor::new())
                 .serve_connection(TokioIo::new(tcp), svc)
                 .await;
@@ -2840,7 +2867,7 @@ async fn oidc_route(
             "<div class=\"login card\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\" role=\"alert\">{}</p><p><a class=\"btn wide\" href=\"/login?stay=1\">[ Zurück ]</a></p></div>",
             esc(why)
         );
-        let mut r = page("", "Anmelden", &body, false, Mode::Local);
+        let mut r = page("", "Anmelden", &body, false);
         *r.status_mut() = StatusCode::FORBIDDEN;
         r.headers_mut().append(
             "set-cookie",
@@ -2903,7 +2930,6 @@ async fn oidc_route(
         "Angemeldet",
         body,
         false,
-        Mode::Local,
         "<meta http-equiv=\"refresh\" content=\"0;url=/log\">",
     );
     for c in [

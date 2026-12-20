@@ -1,5 +1,5 @@
 //! Seite „Sicherung“ (Einstellungen): Export, Import mit Vorschau, Liste der Sicherungen.
-use crate::admin::{Mode, Resp, esc, page};
+use crate::admin::{Resp, esc, page};
 use crate::backup::{Export, PARTS, Plan};
 use crate::state::State;
 
@@ -42,7 +42,7 @@ fn checks(sel: &[String], offer: &[&str]) -> String {
     o
 }
 
-pub fn backup_page(st: &State, backups: &[String], msg: Option<&str>, mode: Mode) -> Resp {
+pub fn backup_page(st: &State, backups: &[String], msg: Option<&str>) -> Resp {
     let mut o = String::from(
         "<div class=\"row\"><h1>Sicherung</h1></div><p class=\"mute\">Konfiguration als Datei mitnehmen, um auf einem anderen Server neu zu starten, oder nur Teile davon übertragen. Log, Statistik und Cache gehören nicht dazu.</p>",
     );
@@ -79,17 +79,11 @@ pub fn backup_page(st: &State, backups: &[String], msg: Option<&str>, mode: Mode
         }
         o.push_str("</ul><p class=\"mute\">Zurückspielen: Ostrich beenden, <code>ostrich state-import data/ data/backup/&lt;Datei&gt;</code> ausführen, Ostrich starten.</p>");
     }
-    page("backup", "Sicherung", &o, true, mode)
+    page("backup", "Sicherung", &o, true)
 }
 
 /// Vorschau: was sich ändert, was verworfen wird, und die Schalter zum Anpassen oder Übernehmen.
-pub fn preview_page(
-    ex: &Export,
-    data: &str,
-    sel: &[String],
-    plan: &Result<Plan, String>,
-    mode: Mode,
-) -> Resp {
+pub fn preview_page(ex: &Export, data: &str, sel: &[String], plan: &Result<Plan, String>) -> Resp {
     let mut o = String::from("<div class=\"row\"><h1>Import: Vorschau</h1></div>");
     o.push_str(&format!(
         "<p class=\"mute\">Datei von Ostrich {} vom {} {} mit: {}.</p>",
@@ -137,5 +131,5 @@ pub fn preview_page(
         }
     }
     o.push_str("</form>");
-    page("backup", "Import: Vorschau", &o, true, mode)
+    page("backup", "Import: Vorschau", &o, true)
 }
