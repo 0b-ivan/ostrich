@@ -336,6 +336,10 @@ mod tests {
             assert_eq!(v(d, "a.test"), Verdict::Denied);
             assert_eq!(v(d, "b.test"), Verdict::Pass);
         }
+        // Altschlüssel: Der Name aus der Adresse ist nur ein Etikett und wählt nie das Profil des Geräts.
+        let lg = crate::live::legacy_label(Some("tablet".into()));
+        assert_eq!(v(lg.as_deref(), "a.test"), Verdict::Denied);
+        assert_eq!(v(lg.as_deref(), "b.test"), Verdict::Pass);
         // Beide Profile blocken die Kategorie, aber die Menge liegt nur einmal im Speicher.
         assert_eq!(v(Some("tablet"), "x.ads.test"), Verdict::Listed);
         assert_eq!(v(Some("handy"), "x.ads.test"), Verdict::Listed);
