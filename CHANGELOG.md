@@ -5,12 +5,14 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Einrichtungslink pro Gerät: Beim Anlegen oder Neu-Anmelden eines Geräts zeigt die Geräteseite einen Link `/e/…`, den du dem Gerät schicken kannst. Er braucht keinen Login, gilt 7 Tage und erkennt das System: iPhone/Mac bekommen „Profil laden“, Android Hostname und Schritte, Windows ein PowerShell-Skript für DoH, Linux die Anleitung. Der Token ist verschlüsselt und beglaubigt (Serverschlüssel `data/setuplink.key`), Ostrich speichert den Geräteschlüssel dafür nicht. Neu Anmelden oder Löschen des Geräts entwertet den Link.
+
 ### Geändert
 - Oben rechts steht jetzt der angemeldete Nutzer mit Name und Foto in Graustufen (ohne Foto: Initialen). Ein Klick öffnet ein Menü mit „Einstellungen“ (bei Nutzern „Konto“) und „Abmelden“. „Einstellungen“ ist damit nicht mehr in der Hauptleiste; die zweite Leiste (Allgemein, Nutzer, SSO, Sicherung) bleibt. Das Menü braucht kein JavaScript.
 - Das Foto kommt aus dem SSO-Claim `picture`. Ostrich lädt es einmal beim Login selbst (nur https, max. 256 KiB, PNG/JPEG/GIF/WebP) und liefert es unter `/avatar` aus. Der Browser spricht nie mit dem Anmeldeserver.
-
+- Neue Startseite nach dem Login (Reiter „Start“) statt direkt im Log: Zustand in einem Satz (Upstream), Anfragen, Blocks und geschätzte Ersparnis von heute, die eigenen Geräte mit „zuletzt gesehen“ und Einrichtungsstand, offene Hinweise aus der Glocke und Schnellaktionen. Nutzer sehen nur ihre Geräte und Zähler. Das Log bleibt ein eigener Reiter.
 - Leere Zustände zeigen den nächsten Schritt: Das Log ohne Gerät bietet „Erstes Gerät anlegen“, mit Geräten aber ohne Anfragen die Geräteliste mit Link zur Einrichtung, und bei aktivem Filter „Filter lockern“. Der Platzhalter mit `<schlüssel>` entfällt. Auch Regeln, Listen und Geräte erklären, was zu tun ist.
-
 - Admin ist eine Rolle, kein gemeinsamer Nutzer: Jeder Admin, der sich per SSO anmeldet, bekommt ein eigenes Konto (Kennung aus dem Benutzernamen, an die `sub` gebunden) mit eigenem Profil. Neue Profile und Geräte gehören ihm, so bleiben Gerätenamen getrennt. Ein Admin sieht weiter alle Geräte, Profile und Logs. Der Passwort-Admin bleibt der Notzugang. Die Nutzerseite zeigt „Admin“. Datenbank-Schema 2 (Spalte `is_admin`, wird beim Start angelegt).
 - Unbound: Das Compose-File nutzt `klutchell/unbound:1.26.3` (gepflegt) statt `mvance/unbound:latest` (seit Oktober 2024 nicht mehr aktualisiert) und startet es mit der eigenen Konfiguration. Dependabot schlägt neue Image-Versionen in `deploy/docker-compose.yml` als Pull Request vor. Die Konfiguration antwortet nicht auf ANY, prüft Verweise entlang des Pfads, nutzt 1232 Byte EDNS-Puffer und verwirft zusätzlich Antworten mit Adressen aus 127.0.0.0/8, fc00::/7 und fe80::/10.
 - Klartext-Anfragen an Unbound allokieren 4 KiB statt 64 KiB je Anfrage.

@@ -190,6 +190,29 @@ def rule(page, row, action):
     expect(page.locator("h1")).to_have_text("Log")
 
 
+def einrichtungslink(page, link_path):
+    """Öffentlicher Einrichtungslink: ohne Login, passend zum System, Müll wird abgelehnt."""
+    origin = "{0.scheme}://{0.netloc}".format(urlsplit(page.url))
+    android = (
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+    )
+    ctx = page.context.browser.new_context(user_agent=android)
+    anon = ctx.new_page()
+    anon.goto(origin + link_path)
+    expect(anon.locator("h1")).to_have_text("Einrichtung")
+    expect(anon.locator("h2").nth(1)).to_have_text("Android")
+    expect(anon.locator("nav.tabs")).to_be_visible()
+    screenshot(anon, "einrichtungslink")
+    anon.goto(origin + link_path + "?os=windows")
+    expect(anon.locator("pre", has_text="Add-DnsClientDohServerAddress")).to_have_count(1)
+    anon.goto(origin + link_path + "?os=apple")
+    expect(anon.locator("h2").nth(1)).to_have_text("iPhone, iPad, Mac")
+    expect(anon.get_by_role("button", name="QR-Code zeigen")).to_have_count(0)
+    bad = anon.goto(origin + link_path[:-3] + "xyz")
+    assert bad.status == 404, (bad.status, link_path)
+    ctx.close()
+
+
 def log(page, doh, path):
     page.get_by_role("link", name="Log", exact=True).click()
     expect(page.locator(".notice")).to_contain_text(re.compile("Noch kein"))
@@ -326,7 +349,9 @@ def check(page, folder, admin, doh, password):
     page.get_by_label("Benutzer").fill("admin")
     page.get_by_label("Passwort").fill(password)
     page.keyboard.press("Enter")
-    expect(page.locator("h1")).to_have_text("Log")
+    expect(page.locator("h1")).to_have_text("Start")
+    expect(page.locator("p.mute").first).to_have_text("Alles in Ordnung.")
+    expect(page.get_by_role("link", name="Erstes Gerät anlegen")).to_be_visible()
     page.get_by_role("link", name="Übersicht").click()
     expect(page.locator(".kpi .v").first).to_have_text("0")
 
@@ -334,12 +359,19 @@ def check(page, folder, admin, doh, password):
     devices.click()
     page.get_by_label("Neues Gerät").fill("demo")
     page.get_by_role("button", name="Anlegen").click()
+    link_path = urlsplit(
+        page.locator('[data-copy*="/e/"]').first.get_attribute("data-copy")
+    ).path
+    einrichtungslink(page, link_path)
     page.get_by_role("link", name="Browser").click()
-    path = urlsplit(page.locator("[data-copy]").get_attribute("data-copy")).path
+    path = urlsplit(page.locator('[data-copy*="/dns-query/"]').get_attribute("data-copy")).path
     devices.click()
     expect(page.locator("[data-copy]")).to_have_count(0)
     expect(page.locator(".devtab")).to_contain_text("demo")
     screenshot(page, "geraete")
+    page.get_by_role("link", name="Start", exact=True).click()
+    expect(page.locator(".devtab")).to_contain_text("Einrichtung fehlt")
+    screenshot(page, "start")
     lists(page, folder)
     security(page)
     notices(page, admin)
