@@ -69,10 +69,11 @@ Wichtig:
 ## Updates und Sicherung
 
 - Update mit dem fertigen Image: `docker compose pull && docker compose up -d` im Ordner `deploy/`. Hat sich etwas in `deploy/` geändert (neue Dienste wie Unbound, Konfigurationsdateien), vorher im Checkout `git pull`, sonst fehlen sie. `data/` bleibt erhalten. Das Compose-File nutzt `ghcr.io/0b-ivan/ostrich:main`. Für einen festen Stand ein Versions-Tag (`:0.2.0`) oder die SHA eintragen. `:latest` gibt es nur für geprüfte Releases.
-- Sicherung vor jedem Update: `data/state.toml` (Profile, Geräte, Nutzer, Passwörter als Hash, Einstellungen) und `ostrich.toml`. Stats, Cache und Log sind verzichtbar.
-- Beim ersten Start einer Version mit Profilen wird die alte `state.toml` zum Profil „Standard“ übernommen, ohne Verhaltensänderung. Danach lässt sie sich nicht mehr von einer Version ohne Profile lesen. Rollback also mit dem Backup von vorher.
+- Sicherung vor jedem Update: `data/ostrich.db` (Profile, Geräte, Nutzer, Passwörter als Hash, Einstellungen) und `ostrich.toml`, am besten bei beendetem Ostrich kopieren (SQLite im WAL-Modus: die Dateien `ostrich.db-wal` und `-shm` gehören dazu). Oder als Textdatei: `ostrich state-export data/ sicherung.toml`. Stats und Cache sind verzichtbar.
+- Beim ersten Start einer Version mit SQLite wird eine vorhandene `data/state.toml` in `data/ostrich.db` übernommen (ältere Stände zum Profil „Standard“, ohne Verhaltensänderung) und in `state.toml.migrated` umbenannt. Sie bleibt als Sicherung liegen.
 - Umzug auf einen anderen Server und Teilübertragungen: Einstellungen › Sicherung, siehe [Konfiguration](konfiguration.md#sicherung-export-und-import). Vor jedem Import legt Ostrich selbst eine Sicherung unter `data/backup/` an.
-- Rollback: Backup von `state.toml` zurückkopieren und das Image-Tag auf den vorherigen Stand setzen.
+- Rollback auf eine Version ohne SQLite: Ostrich beenden, `ostrich state-export data/ data/state.toml` ausführen (zeigt den aktuellen Stand) und das Image-Tag auf den vorherigen Stand setzen. Wer nur die Datei aus der Übernahme will, kopiert `state.toml.migrated` zurück, verliert dann aber Änderungen seit dem Update.
+- Sicherung einspielen (Datei aus `data/backup/` oder `state-export`): Ostrich beenden, `ostrich state-import data/ <Datei.toml>`, starten.
 - Versionen und Änderungen: [Releases](https://github.com/0b-ivan/ostrich/releases) und `CHANGELOG.md`. Die Fußzeile der Oberfläche zeigt Version und Commit.
 
 ## Rauchtest nach einem Update
