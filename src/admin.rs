@@ -217,7 +217,7 @@ fn nav_groups() -> Vec<Group> {
         v.insert(2, g("Übersicht", overview));
         v.push(Group {
             menu: true,
-            ..g("Konto", vec![("account", "Konto")])
+            ..g("Einstellungen", vec![("account", "Einstellungen")])
         });
         return v;
     }
