@@ -227,6 +227,7 @@ async fn run() -> Result<(), String> {
         sets: Mutex::new(Default::default()),
         jwks: Mutex::new((0, String::new())),
         watch: Default::default(),
+        oidc: Default::default(),
     });
     app.reload_lists().await;
     if geo.enabled() {

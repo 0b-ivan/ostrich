@@ -283,11 +283,13 @@ mod tests {
                 id: "anna".into(),
                 hash: String::new(),
                 share_log: false,
+                oidc: String::new(),
             },
             User {
                 id: "tom".into(),
                 hash: String::new(),
                 share_log: true,
+                oidc: String::new(),
             },
         ];
         s

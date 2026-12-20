@@ -36,7 +36,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 |---|---|
 | **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
 | **Profile** | Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne je Profil. Jedes Gerät gehört zu genau einem Profil, der Wechsel gilt sofort |
-| **Nutzer** | eigenes Login (Passwort), eigene Profile und Geräte, Log-Freigabe je Nutzer, Kinderprofile nur vom Admin änderbar. Authentik (OIDC) folgt |
+| **Nutzer** | eigenes Login (Passwort), eigene Profile und Geräte, Log-Freigabe je Nutzer, Kinderprofile nur vom Admin änderbar. zusätzlich Anmeldung per SSO (OIDC, z. B. Authentik) mit Rollen aus Gruppen |
 | **Filter** | Blocklisten (Hosts, AdBlock, Domainlisten) mit Auto-Update, Allow- und Denylist, Block-Antwort einstellbar |
 | **Kategorien** | Schalter für Werbung und Tracker, Erwachsenes, Glücksspiel (HaGeZi-Listen), je Kategorie ein Zeitplan möglich |
 | **Dienste** | 18 Dienste sperren (TikTok, Instagram, YouTube, Netflix, Discord …), mit Zeitplänen („außer 18–20 Uhr“) |

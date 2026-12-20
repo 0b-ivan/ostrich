@@ -65,3 +65,22 @@ Unter „Nutzer“ (nur Admin) legst du Nutzer mit Name und Passwort (mindestens
 - Löscht der Admin einen Nutzer, gehen dessen Profile und Geräte an den Admin über.
 - Die REST-API (`api_token`) gehört dem Admin und sieht alle Profile.
 - Die Statistik (Top-Domains) fasst alle Nutzer zusammen. Wer Domains einzelner Nutzer vor dem Admin verbergen will, muss `log_mode` auf „nur geblockt“ oder „aus“ stellen.
+
+## Anmeldung per SSO (OIDC, z. B. Authentik)
+
+Zusätzlich zum Passwort. Auf der Anmeldeseite erscheint dann „Mit SSO anmelden“. Das Passwort bleibt gültig, auch wenn der Anmeldeserver ausfällt.
+
+```toml
+oidc_issuer       = "https://auth.example.com/application/o/ostrich/"   # Adresse aus der Authentik-Anwendung (Discovery)
+oidc_client_id    = "…"
+oidc_admin_group  = "ostrich-admin"   # Mitglieder werden Admin
+oidc_user_group   = "ostrich-user"    # Mitglieder werden normale Nutzer (eigenes Profil, wie beim Anlegen durch den Admin)
+```
+
+Das Client-Secret steht **nicht** in der Konfiguration, sondern in der Umgebung, bei Compose in `deploy/.env`: `OSTRICH_OIDC_SECRET=…`. Ohne Secret bleibt SSO aus.
+
+- In Authentik: Anbieter vom Typ OAuth2/OpenID, Client-Typ „vertraulich“, Umleitungs-URI `https://<dein-host>/login/oidc/callback` (genau diese Adresse; weicht sie ab, `oidc_redirect_url` setzen), Bereiche `openid`, `profile`, `email`. Das Gruppen-Feld `groups` gehört bei Authentik zum Bereich `profile`. Als Signaturschlüssel RS256 wählen (HS256 geht auch).
+- Wer in keiner der beiden Gruppen steht, kommt nicht herein. Steht jemand in beiden, wird er Admin. Den Namen des Gruppen-Felds ändert `oidc_groups_claim` (Vorgabe `groups`).
+- Normale Nutzer werden beim ersten Login angelegt. Die Kennung kommt aus `preferred_username` (nur a-z, 0-9 und „-“). Eine Kennung, die ein Passwort-Nutzer schon hat, wird nicht übernommen, damit niemand ein bestehendes Konto übernehmen kann. Die Anmeldung wird danach an die ID des Anmeldeservers (`sub`) gebunden.
+- Ostrich prüft Signatur, Aussteller, Zielgruppe, Ablauf und Nonce und nutzt PKCE. Eine Anmeldung gilt nur im Browser, der sie begonnen hat. Fehlversuche zählen für die Login-Sperre.
+- Die Adresse des Anmeldeservers muss `https://` sein.

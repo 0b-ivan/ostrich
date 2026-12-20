@@ -5,11 +5,12 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Anmeldung per SSO (OpenID Connect, z. B. Authentik) zusätzlich zum Passwort: Authorization-Code-Fluss mit PKCE, Secret nur aus `OSTRICH_OIDC_SECRET`, Rolle aus Gruppen (`oidc_admin_group`, `oidc_user_group`). Neue Nutzer werden beim ersten Login mit eigenem Profil angelegt. Konfiguration: Abschnitt „Anmeldung per SSO“ in `docs/konfiguration.md`.
+
 ### Geändert
 - Navigation: fünf Reiter statt zehn (Log, Übersicht, Filter, Geräte, Einstellungen) mit einer zweiten Leiste für die Unterseiten (Übersicht: Statistik, Karte · Filter: Regeln, Listen, Sicherheit, Profile · Einstellungen: Allgemein, Nutzer). Alle Adressen bleiben gleich. Passt am Handy in eine Zeile.
 - Fehler behoben: Die Meldungsseite überschrieb das Aussehen anderer Hinweisboxen.
-
-### Geändert
 - Meldungen: Glocke im Kopf neben „Abmelden“, immer sichtbar, mit Zähler bei offenen Meldungen (statt eines Menüpunkts, der nur bei offenen Meldungen erschien). Unbound ohne das Modul subnetcache.
 
 ## [0.4.0] - 2026-12-20

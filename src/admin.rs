@@ -314,12 +314,14 @@ pub(crate) fn page_head(
 }
 
 fn cookie_token(req: &Request<Incoming>) -> Option<String> {
+    cookie_named(req, "ostrich_session")
+}
+
+fn cookie_named(req: &Request<Incoming>, name: &str) -> Option<String> {
     let c = req.headers().get("cookie")?.to_str().ok()?;
-    c.split(';').find_map(|p| {
-        p.trim()
-            .strip_prefix("ostrich_session=")
-            .map(str::to_string)
-    })
+    let prefix = format!("{name}=");
+    c.split(';')
+        .find_map(|p| p.trim().strip_prefix(prefix.as_str()).map(str::to_string))
 }
 
 /// Same-Origin-Prüfung für POST (CSRF): Origin muss zum Host passen.
@@ -582,6 +584,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
     }
     let query = parse_form(req.uri().query().unwrap_or(""));
     let token = cookie_token(&req);
+    let oidc_bind = cookie_named(&req, "ostrich_oidc");
     let login_ctx = LoginCtx::from_request(&req, peer, &app);
 
     let form = if method == Method::POST {
@@ -595,6 +598,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
 
     if mode == Mode::Local && path == "/login" {
         return login(&app, &method, &form, &login_ctx).await;
+    }
+    if mode == Mode::Local
+        && method == Method::GET
+        && (path == "/login/oidc" || path == "/login/oidc/callback")
+        && crate::oidc::enabled(&app.cfg)
+    {
+        return oidc_route(&app, &path, &query, oidc_bind, &login_ctx).await;
     }
     if mode == Mode::Local
         && method == Method::GET
@@ -1428,7 +1438,12 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             if app
                 .store
                 .update(|s| {
-                    s.users.push(crate::state::User { id: uid, hash, share_log: false });
+                    s.users.push(crate::state::User {
+                        id: uid,
+                        hash,
+                        share_log: false,
+                        oidc: String::new(),
+                    });
                     s.profiles.push(prof);
                 })
                 .is_err()
@@ -1694,8 +1709,13 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
         msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
     }
+    let sso = if crate::oidc::enabled(&app.cfg) {
+        "<p class=\"mute\">oder</p><p><a class=\"btn\" href=\"/login/oidc\">[ Mit SSO anmelden ]</a></p>"
+    } else {
+        ""
+    };
     let body = format!(
-        "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form></div>"
+        "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form>{sso}</div>"
     );
     page("", "Anmelden", &body, false, Mode::Local)
 }
@@ -2401,4 +2421,131 @@ mod tests {
         assert_eq!(safe_back("//evil.com"), "/log");
         assert_eq!(safe_back("/rules"), "/rules");
     }
+}
+
+/// Anmeldung per OIDC: `/login/oidc` schickt zum Anmeldeserver, `/login/oidc/callback` nimmt den Code an.
+async fn oidc_route(
+    app: &App,
+    path: &str,
+    query: &HashMap<String, String>,
+    bind: Option<String>,
+    ctx: &LoginCtx,
+) -> Resp {
+    let secure = if ctx.secure { "; Secure" } else { "" };
+    let fail = |why: &str| {
+        // Grund nur ins Log der Maschine, die Seite nennt ihn knapp (nie Token oder Secret).
+        eprintln!("oidc: Anmeldung abgelehnt: {why}");
+        let body = format!(
+            "<div class=\"login\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\">{}</p><p><a class=\"btn\" href=\"/login\">[ Zurück ]</a></p></div>",
+            esc(why)
+        );
+        let mut r = page("", "Anmelden", &body, false, Mode::Local);
+        *r.status_mut() = StatusCode::FORBIDDEN;
+        r.headers_mut().append(
+            "set-cookie",
+            format!("ostrich_oidc=; Path=/login/oidc; Max-Age=0; HttpOnly; SameSite=Lax{secure}")
+                .parse()
+                .unwrap(),
+        );
+        r
+    };
+    if locked(&ctx.client, now_secs()) {
+        return resp(
+            StatusCode::TOO_MANY_REQUESTS,
+            "text/plain",
+            "zu viele Fehlversuche, später erneut versuchen\n",
+        );
+    }
+    if path == "/login/oidc" {
+        return match crate::oidc::start(app, &ctx.base_url).await {
+            Ok((url, state)) => redirect(
+                &url,
+                Some(format!(
+                    "ostrich_oidc={state}; Path=/login/oidc; Max-Age=600; HttpOnly; SameSite=Lax{secure}"
+                )),
+            ),
+            Err(e) => fail(&e),
+        };
+    }
+    let get = |k: &str| query.get(k).map(String::as_str).unwrap_or("");
+    let (state, code) = (get("state"), get("code"));
+    // Das Cookie bindet die Anmeldung an diesen Browser (sonst könnte jemand fremde Anmeldungen unterschieben).
+    if state.is_empty() || bind.as_deref() != Some(state) {
+        note_fail(&ctx.client, now_secs());
+        return fail("Anmeldung gehört nicht zu diesem Browser oder ist abgelaufen");
+    }
+    if !get("error").is_empty() || code.is_empty() {
+        return fail("Der Anmeldeserver hat die Anmeldung abgelehnt");
+    }
+    let id = match crate::oidc::finish(app, state, code).await {
+        Ok(i) => i,
+        Err(e) => {
+            note_fail(&ctx.client, now_secs());
+            return fail(&e);
+        }
+    };
+    let who = match id.role {
+        crate::oidc::Role::Admin => None,
+        crate::oidc::Role::Member(name) => {
+            let st = app.store.snapshot();
+            if let Some(u) = st
+                .users
+                .iter()
+                .find(|u| !u.oidc.is_empty() && u.oidc == id.sub)
+            {
+                Some(u.id.clone())
+            } else if st.users.iter().any(|u| u.id == name) {
+                return fail("Diese Kennung gehört schon einem anderen Nutzer");
+            } else if st.users.len() >= crate::users::MAX_USERS {
+                return fail("Zu viele Nutzer");
+            } else {
+                // Neuer Nutzer ohne Passwort, mit eigenem Profil (wie beim Anlegen durch den Admin).
+                let mut prof = st.std().clone();
+                prof.rules.clear();
+                prof.services.clear();
+                prof.timings.clear();
+                prof.id = crate::profui::new_id(&st, &name);
+                prof.name = name.clone();
+                prof.owner = Some(name.clone());
+                prof.kid = false;
+                let (uid, sub) = (name.clone(), id.sub.clone());
+                if app
+                    .store
+                    .update(|s| {
+                        s.users.push(crate::state::User {
+                            id: uid,
+                            hash: String::new(),
+                            share_log: false,
+                            oidc: sub,
+                        });
+                        s.profiles.push(prof);
+                    })
+                    .is_err()
+                {
+                    return fail("Speichern fehlgeschlagen");
+                }
+                app.reload_lists().await;
+                Some(name)
+            }
+        }
+    };
+    let t = app.sessions.create(now_secs(), who);
+    // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
+    // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
+    let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/log\">[ Weiter ]</a></p></div>";
+    let mut r = page_head(
+        "",
+        "Angemeldet",
+        body,
+        false,
+        Mode::Local,
+        "<meta http-equiv=\"refresh\" content=\"0;url=/log\">",
+    );
+    for c in [
+        format!("ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{secure}"),
+        format!("ostrich_oidc=; Path=/login/oidc; Max-Age=0; HttpOnly; SameSite=Lax{secure}"),
+    ] {
+        r.headers_mut().append("set-cookie", c.parse().unwrap());
+    }
+    r
 }

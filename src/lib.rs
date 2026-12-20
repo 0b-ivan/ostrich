@@ -30,6 +30,7 @@ pub mod live;
 pub mod mapdata;
 pub mod mapdata_fine;
 pub mod net;
+pub mod oidc;
 pub mod profiles;
 pub mod profui;
 pub mod querylog;

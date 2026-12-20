@@ -94,6 +94,8 @@ pub struct User {
     pub hash: String,
     /// Darf der Admin das Log dieses Nutzers sehen? (Kinderprofile sieht er immer.)
     pub share_log: bool,
+    /// Bei Anmeldung per OIDC: die `sub` des Anmeldeservers. Leer = Passwort-Nutzer.
+    pub oidc: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

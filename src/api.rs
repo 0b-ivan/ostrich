@@ -468,6 +468,7 @@ pub async fn handle(
                         id: uid,
                         hash,
                         share_log: false,
+                        oidc: String::new(),
                     });
                     s.profiles.push(prof);
                 })

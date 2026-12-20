@@ -42,6 +42,7 @@ pub struct App {
     pub jwks: Mutex<(u64, String)>,
     /// Beobachter: neue Version, Vergleich mit dem lokalen Resolver.
     pub watch: crate::watch::Watch,
+    pub oidc: crate::oidc::Oidc,
 }
 
 pub type SetCache = HashMap<String, Arc<DomainSet>>;
