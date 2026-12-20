@@ -240,7 +240,49 @@ pub fn body(app: &App, os: Os, ip: Option<IpAddr>, reveal: Option<&Reveal>) -> S
         return o;
     };
     let (slug, name) = (rv.key.as_str(), rv.name.as_str());
-    let tok = rv.tok.as_str();
+    o.push_str(&format!("<p class=\"notice\">Neuer Schlüssel für <b>{}</b>. Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.</p>", esc(&crate::admin::view_state(app).device_label(name))));
+    if let Some(link) =
+        crate::setuplink::make(&app.cfg.data_dir, name, slug, crate::querylog::now_secs())
+    {
+        let base = doh_address(app, "x", "y");
+        let origin = base.split("/dns-query").next().unwrap_or("");
+        o.push_str("<p class=\"mute\">Link zum Weitergeben an das Gerät. Er braucht keinen Login und gilt 7 Tage. Er enthält den Schlüssel, behandle ihn wie ein Passwort. Neu anmelden oder Löschen des Geräts entwertet ihn.</p>");
+        o.push_str(&val("Einrichtungslink", &format!("{origin}/e/{link}")));
+    }
+    o.push_str(&guide(
+        app,
+        os,
+        ip,
+        slug,
+        name,
+        &Links {
+            nav: format!("/setup?rev={}", rv.tok),
+            profile: format!("/setup/iphone?rev={}", rv.tok),
+            qr_tok: Some(rv.tok.clone()),
+        },
+    ));
+    o
+}
+
+/// Adressen der Seite, in der die Anleitung steht: mit Login (Geräteseite) oder öffentlich (`/e/…`).
+pub struct Links {
+    /// Grundadresse für die Plattform-Reiter (`?os=` wird angehängt, mit `&` oder `?`).
+    pub nav: String,
+    pub profile: String,
+    /// Abruf-Token für den QR-Code. Öffentlich gibt es keinen QR-Code: Man ist schon auf dem Gerät.
+    pub qr_tok: Option<String>,
+}
+
+/// Anleitung für eine Plattform mit den echten Werten.
+pub fn guide(
+    app: &App,
+    os: Os,
+    ip: Option<IpAddr>,
+    slug: &str,
+    name: &str,
+    links: &Links,
+) -> String {
+    let mut o = String::new();
     let doh = doh_address(app, slug, name);
     let dot = dot_hostname(app, slug, name);
     let tls = app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty();
@@ -252,13 +294,17 @@ pub fn body(app: &App, os: Os, ip: Option<IpAddr>, reveal: Option<&Reveal>) -> S
         ""
     };
 
-    o.push_str(&format!("<p class=\"notice\">Neuer Schlüssel für <b>{}</b>. Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.</p>", esc(&crate::admin::view_state(app).device_label(name))));
     // Plattformen
     o.push_str("<nav class=\"tabs\" aria-label=\"Plattform\">");
     for (p, k, label) in ALL {
         o.push_str(&format!(
-            "<a href=\"/setup?os={k}&amp;rev={}\"{}>{label}</a>",
-            esc(tok),
+            "<a href=\"{}{}os={k}\"{}>{label}</a>",
+            esc(&links.nav),
+            if links.nav.contains('?') {
+                "&amp;"
+            } else {
+                "?"
+            },
             if p == os {
                 " aria-current=\"page\""
             } else {
@@ -272,12 +318,18 @@ pub fn body(app: &App, os: Os, ip: Option<IpAddr>, reveal: Option<&Reveal>) -> S
         Os::Apple => {
             o.push_str("<h2>iPhone, iPad, Mac</h2>");
             if tls {
+                let qr = links.qr_tok.as_ref().map_or(String::new(), |t| {
+                    format!(
+                        "<form method=\"post\" action=\"/setup/iphone/qr\"><input type=\"hidden\" name=\"rev\" value=\"{}\"><button class=\"btn\">[ QR-Code zeigen ]</button></form>",
+                        esc(t)
+                    )
+                });
                 o.push_str(&format!(
-                    "<div class=\"actions\"><a class=\"btn\" href=\"/setup/iphone?rev={n}\">[ Profil laden ]</a><form method=\"post\" action=\"/setup/iphone/qr\"><input type=\"hidden\" name=\"rev\" value=\"{n}\"><button class=\"btn\">[ QR-Code zeigen ]</button></form></div>",
-                    n = esc(tok)
+                    "<div class=\"actions\"><a class=\"btn\" href=\"{}\">[ Profil laden ]</a>{qr}</div>",
+                    esc(&links.profile)
                 ));
                 o.push_str(&steps(&[
-                    "<b>iPhone/iPad:</b> QR-Code mit der Kamera scannen (oder die Seite in Safari öffnen und „Profil laden“ tippen), Profil zulassen, dann <i>Einstellungen → Profil geladen → Installieren</i>.",
+                    "<b>iPhone/iPad:</b> In Safari „Profil laden“ tippen (oder den QR-Code mit der Kamera eines anderen Geräts scannen), Profil zulassen, dann <i>Einstellungen → Profil geladen → Installieren</i>.",
                     "<b>Mac:</b> Profil laden, öffnen, dann <i>Systemeinstellungen → Datenschutz &amp; Sicherheit → Profile</i> und installieren.",
                 ]));
                 o.push_str("<p class=\"mute\">Das Profil nutzt DoH. Der Gerätename steckt im Profil und erscheint im Log. Es gibt keinen Rückfall auf einen anderen DNS-Server: Fällt Ostrich aus, ist das Internet des Geräts weg.</p>");
@@ -311,6 +363,12 @@ pub fn body(app: &App, os: Os, ip: Option<IpAddr>, reveal: Option<&Reveal>) -> S
             o.push_str(&snippet(
                 "Eingabeaufforderung als Administrator",
                 &format!("netsh dns add encryption server={ip_or} dohtemplate={doh} autoupgrade=yes udpfallback=no"),
+            ));
+            o.push_str(&snippet(
+                "PowerShell als Administrator (setzt auch den DNS-Server der aktiven Adapter)",
+                &format!(
+                    "Add-DnsClientDohServerAddress -ServerAddress {ip_or} -DohTemplate '{doh}' -AutoUpgrade $true -AllowFallbackToUdp $false\nGet-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object {{ Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses {ip_or} }}\nClear-DnsClientCache"
+                ),
             ));
             o.push_str(&steps(&[
                 "Den Befehl als Administrator ausführen. Er trägt die DoH-Vorlage für die Server-Adresse ein.",

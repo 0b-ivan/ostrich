@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Einrichtungslink pro Gerät: Beim Anlegen oder Neu-Anmelden eines Geräts zeigt die Geräteseite einen Link `/e/…`, den du dem Gerät schicken kannst. Er braucht keinen Login, gilt 7 Tage und erkennt das System: iPhone/Mac bekommen „Profil laden“, Android Hostname und Schritte, Windows ein PowerShell-Skript für DoH, Linux die Anleitung. Der Token ist verschlüsselt und beglaubigt (Serverschlüssel `data/setuplink.key`), Ostrich speichert den Geräteschlüssel dafür nicht. Neu Anmelden oder Löschen des Geräts entwertet den Link.
+
 ### Geändert
 - Leere Zustände zeigen den nächsten Schritt: Das Log ohne Gerät bietet „Erstes Gerät anlegen“, mit Geräten aber ohne Anfragen die Geräteliste mit Link zur Einrichtung, und bei aktivem Filter „Filter lockern“. Der Platzhalter mit `<schlüssel>` entfällt. Auch Regeln, Listen und Geräte erklären, was zu tun ist.
 
