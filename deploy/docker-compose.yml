@@ -1,6 +1,6 @@
 services:
   ostrich:
-    image: ghcr.io/0b-ivan/ostrich:0.6.0   # fester Stand. Update: Tag ändern, dann docker compose pull && docker compose up -d
+    image: ghcr.io/0b-ivan/ostrich:${OSTRICH_VERSION:-0.6.0}   # fester Stand. Der Update-Knopf setzt OSTRICH_VERSION in .env; von Hand: dort ändern, dann docker compose pull && docker compose up -d
     build: ..                              # Fallback: docker compose up -d --build
     restart: unless-stopped
     network_mode: host        # DoH direkt auf dem Host-Port, keine NAT-Schicht
@@ -32,5 +32,25 @@ services:
       timeout: 10s
       start_period: 20s
       retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+  # Update-Knopf. Einziger Container mit Docker-Socket (= Root auf dem Host), deshalb klein, ohne Port und ohne
+  # Webserver. Ostrich legt nur eine Auftragsdatei in data/update/ ab, der Updater prüft die Version gegen die
+  # GitHub-Releases, sichert data/, tauscht das Image und rollt bei Fehlschlag zurück. Er tauscht nur das Image,
+  # nicht die Dateien in deploy/ (dafür bei Hinweis in den Release-Notizen vorher `git pull`).
+  # Nicht gewollt: diesen Block löschen. Ostrich zeigt dann den Knopf nicht, Updates gehen von Hand.
+  # OSTRICH_DEPLOY_DIR muss der absolute Pfad dieses Ordners sein (Standard: der Ordner, aus dem du compose startest).
+  updater:
+    build: ./updater
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${OSTRICH_DEPLOY_DIR:-${PWD}}:${OSTRICH_DEPLOY_DIR:-${PWD}}
+    environment:
+      OSTRICH_DEPLOY_DIR: ${OSTRICH_DEPLOY_DIR:-${PWD}}
+    read_only: true
+    tmpfs:
+      - /tmp
     security_opt:
       - no-new-privileges:true

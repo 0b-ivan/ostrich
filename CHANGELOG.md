@@ -5,9 +5,23 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Update-Knopf: Unter „Meldungen“ erscheint bei einer neuen Version „Auf X.Y.Z aktualisieren“ (nur Admin, Same-Origin-geschützt). Ostrich bekommt dafür **keinen** Docker-Zugriff. Es legt nur `data/update/request.json` ab. Ein eigener Container `updater` (`deploy/updater/`, kein Port, einziger mit Docker-Socket) prüft die Version gegen die GitHub-Releases (nur veröffentlichte Releases, neuer als die laufende), lädt das Image, hält Ostrich an, sichert `data/` nach `data/backup/update-<alt>-<Zeit>.tar.gz` (die letzten drei bleiben), setzt `OSTRICH_VERSION` in `deploy/.env`, startet neu und prüft `/healthz`. Wird die neue Version nicht gesund, geht er selbst auf die alte Version und die gesicherten Daten zurück. Das Ergebnis steht in der Oberfläche. Aktualisiert wird nur auf Klick, nie von selbst. Geändert wird nur das Image, nicht die Dateien in `deploy/`.
+- `tests/updater.sh` prüft den Updater mit einem Docker-Stellvertreter (Erfolg, Rollback, Pull-Fehler, Vorabversion, unbekannte oder manipulierte Version, alte Anfrage), in der CI.
+- Signierte Apple-Profile: Ostrich signiert das `.mobileconfig` (CMS/PKCS#7) mit dem TLS-Zertifikat des Servers samt Kette. iOS und macOS zeigen es als „Verifiziert“ mit deiner Domain statt „Nicht signiert“. Die Signatur entsteht bei jedem Abruf neu, der Zertifikatswechsel braucht nichts. Ohne Zertifikat oder bei einem Fehler (Log-Zeile `profil: Signatur fehlgeschlagen`) kommt das Profil unsigniert. Unterstützt: ECDSA P-256/P-384 und RSA. Das ist Kosmetik: Es zeigt dem Nutzer, woher das Profil kommt, ändert aber nichts an der Sicherheit des DNS.
+
+### Wichtig beim Update
+- Einmalig von Hand: `git pull`, dann `docker compose up -d` im Ordner `deploy/` (baut und startet den Updater). In `deploy/.env` zusätzlich `OSTRICH_DEPLOY_DIR=<absoluter Pfad von deploy/>` setzen. Danach geht es per Knopf. Der Updater-Container ist Root auf dem Host (Docker-Socket). Wer das nicht will, löscht den Block `updater` aus `docker-compose.yml`, der Knopf erscheint dann nicht.
+
 ### Geändert
 - Nutzer ohne Admin-Rechte haben jetzt „Einstellungen“ im Menü oben rechts (vorher „Konto“): Log-Freigabe und, nur bei Passwort-Konten, Passwort ändern. SSO-Konten sehen statt des Passwortfelds einen Hinweis. Die Checkbox steht neben ihrem Text, der Text nicht mehr in Versalien.
 - Bei jeder SSO-Anmeldung schreibt Ostrich ins Log, welche Gruppen das Token trug und welche Admin- und Nutzer-Gruppe eingestellt sind (`docker compose logs ostrich | grep oidc`). Das hilft, wenn jemand unerwartet als Nutzer statt als Admin landet.
+- `deploy/docker-compose.yml`: Image-Tag kommt aus `OSTRICH_VERSION` (Standard `0.6.0`). Von Hand aktualisierst du, indem du `OSTRICH_VERSION` in `.env` änderst, statt die Compose-Datei zu bearbeiten. So kollidiert `git pull` nicht mit deiner Version.
+- Der Hinweis in der Meldung „Neue Version“ nannte nur `compose pull`. Mit dem festen Tag reicht das nicht: Zuerst `git pull`, dann `OSTRICH_VERSION` setzen, dann `pull` und `up -d`.
+
+### Behoben
+- Geräteseite ruhiger: weniger Spalten, Protokoll, Antwortzeit und 7-Tage-Wert stehen klein unter dem Gerätenamen, die Spanne der Ersparnis steht nur noch als Hinweis, nichts bricht mehr um. „Neu anmelden“ und „Löschen“ haben den [ ]-Stil. Der graue Kasten um die Profilauswahl (Namenskollision der CSS-Klasse `pr`) ist weg.
+- Startseite: Die Kachel „Gespart“ lief über den Rand. Sie zeigt jetzt wie die Statistik den Wert mit Einheit und die Spanne in der Unterzeile.
 
 ## [0.6.0] - 2026-12-20
 
