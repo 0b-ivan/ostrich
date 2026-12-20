@@ -97,6 +97,8 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     if crate::admin::who().is_some() {
         return stats_member(app, &d, days, now);
     }
+    let mut tech =
+        String::from("<h2>Technik <span class=\"mute\">· Antwortzeit und Upstream</span></h2>");
     let pts = app.stats.series(now, days);
     let (hc, hu) = app.stats.latency_hists(now, days);
     let sel = |n: u64| {
@@ -139,24 +141,6 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     ));
     body.push_str(&kpi(&num(d.blocked), "", "Geblockt", &rate));
     body.push_str("</div>");
-    // Nebenwerte in einer schmalen Zeile.
-    let minor = [
-        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
-        (num(d.upstream_errors), "Upstream-Fehler"),
-        (num(d.refresh_errors), "Hintergrund-Fehler"),
-        (num(d.stale_served), "veraltet geliefert"),
-        (num(d.prefetches), "vorab erneuert"),
-    ];
-    body.push_str("<p class=\"minor\">");
-    for (v, l) in &minor {
-        body.push_str(&format!(
-            "<span class=\"nw\"><b>{}</b> {}</span>",
-            esc(v),
-            l
-        ));
-    }
-    body.push_str("</p>");
-
     body.push_str(&saved_section(app, &d, days, now));
 
     let span = match days {
@@ -170,39 +154,6 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     body.push_str(&dual(|w| {
         crate::charts::requests(&pts, "Anfragen und Geblocktes im Zeitverlauf", w)
     }));
-    body.push_str("<h2>Antwortzeit <span class=\"mute\">· Median und p95</span></h2>");
-    body.push_str(&dual(|w| {
-        crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf", w)
-    }));
-    body.push_str("<h2>Verteilung der Antwortzeit <span class=\"mute\">· weiß Cache, grau Upstream</span></h2>");
-    body.push_str(&dual(|w| {
-        crate::charts::histogram(&hc, &hu, "Verteilung der Antwortzeiten", w)
-    }));
-
-    // Upstream-Zustand
-    let st = app.upstream.status_full();
-    body.push_str("<h2>Upstream</h2><table>");
-    for (i, t) in st.iter().enumerate() {
-        let mut state = vec![
-            match (t.ok, t.active) {
-                (true, true) => "aktiv",
-                (true, false) => "bereit",
-                _ => "ausgefallen",
-            }
-            .to_string(),
-        ];
-        if let Some(m) = t.ms {
-            state.push(format!("{m} ms"));
-        }
-        body.push_str(&format!(
-            "<tr><td>{}. <code>{}</code></td><td class=\"nw\">{}</td></tr>",
-            i + 1,
-            esc(t.url.split('/').nth(2).unwrap_or(&t.url)),
-            state.join(" · ")
-        ));
-    }
-    body.push_str("</table>");
-
     body.push_str(&rank(
         "Meist geblockte Domains",
         &top(&d.top_blocked, 10),
@@ -219,6 +170,59 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
         .map(|(n, c)| (dev_labels.device_label(&n), c))
         .collect();
     body.push_str(&rank("Geräte nach Anfragen", &dev_top, d.total));
+    // Nebenwerte in einer schmalen Zeile.
+    let minor = [
+        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
+        (num(d.upstream_errors), "Upstream-Fehler"),
+        (num(d.refresh_errors), "Hintergrund-Fehler"),
+        (num(d.stale_served), "veraltet geliefert"),
+        (num(d.prefetches), "vorab erneuert"),
+    ];
+    tech.push_str("<p class=\"minor\">");
+    for (v, l) in &minor {
+        tech.push_str(&format!(
+            "<span class=\"nw\"><b>{}</b> {}</span>",
+            esc(v),
+            l
+        ));
+    }
+    tech.push_str("</p>");
+
+    tech.push_str("<h2>Antwortzeit <span class=\"mute\">· Median und p95</span></h2>");
+    tech.push_str(&dual(|w| {
+        crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf", w)
+    }));
+    tech.push_str("<h2>Verteilung der Antwortzeit <span class=\"mute\">· weiß Cache, grau Upstream</span></h2>");
+    tech.push_str(&dual(|w| {
+        crate::charts::histogram(&hc, &hu, "Verteilung der Antwortzeiten", w)
+    }));
+
+    // Upstream-Zustand
+    let st = app.upstream.status_full();
+    tech.push_str("<h2>Upstream</h2><table>");
+    for (i, t) in st.iter().enumerate() {
+        let mut state = vec![
+            match (t.ok, t.active) {
+                (true, true) => "aktiv",
+                (true, false) => "bereit",
+                _ => "ausgefallen",
+            }
+            .to_string(),
+        ];
+        if let Some(m) = t.ms {
+            state.push(format!("{m} ms"));
+        }
+        tech.push_str(&format!(
+            "<tr><td>{}. <code>{}</code></td><td class=\"nw\">{}</td></tr>",
+            i + 1,
+            esc(t.url.split('/').nth(2).unwrap_or(&t.url)),
+            state.join(" · ")
+        ));
+    }
+    tech.push_str("</table>");
+
+    body.push_str(&crate::admin::fold("technik", false, &tech));
+    body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str(&format!(
         "<details class=\"meta hint\"><summary>Hinweise</summary><p>Zahlen nach Kalendertagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.</p></details>",
         tz = crate::admin::esc(&crate::tz::name())
@@ -318,12 +322,16 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
         &v,
         &unit,
         "Daten gespart (geschätzt)",
-        &format!(
-            "{} Anfragen · Spanne {}–{}",
-            num(total),
-            bytes_round(lo),
-            bytes_round(hi)
-        ),
+        &if total == 0 {
+            "noch keine Werbe-Blocks".to_string()
+        } else {
+            format!(
+                "{} Anfragen · Spanne {}–{}",
+                num(total),
+                bytes_round(lo),
+                bytes_round(hi)
+            )
+        },
     ));
     o.push_str("</div>");
     if total > 0 {

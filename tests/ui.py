@@ -479,8 +479,11 @@ def check(page, folder, admin, doh, password):
     expect(top.last).to_have_text("1")
     # Eingespart: nur Schätzung, hier ohne Werbe-Block also „–“
     expect(page.locator("h2", has_text="Eingespart")).to_contain_text("Schätzung")
-    expect(page.locator("svg.chart:visible")).to_have_count(3)
+    # Ruhig: Oben stehen Zahlen und das Anfragen-Diagramm, Antwortzeit und Upstream sind eingeklappt.
+    expect(page.locator("svg.chart:visible")).to_have_count(1)
     screenshot(page, "statistik")
+    page.locator("summary", has_text="Technik").click()
+    expect(page.locator("svg.chart:visible")).to_have_count(3)
     page.locator("details.user summary").click()
     screenshot(page, "nutzermenue")
     page.get_by_role("link", name="Einstellungen").click()
