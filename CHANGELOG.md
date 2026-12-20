@@ -18,6 +18,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Konto löschen: Nutzer löschen unter Einstellungen → „Konto löschen“ ihr Konto selbst. Vorher zeigt die Seite eine Anleitung, wie man die Geräte abmeldet (iPhone/iPad/Mac: Profil entfernen, Android: Privates DNS aus, Windows, Browser, Linux, Router), weil Geräte sonst ins Leere fragen und kein Internet haben. Zur Bestätigung tippt man den Kontonamen ein. Gelöscht werden Profile mit Listen und Regeln, Geräte samt Schlüsseln und Einrichtungslinks, das Log, die Zähler je Gerät und Profil, das Foto und alle Sitzungen, dann der Nutzer selbst. Die Gesamtzähler der Statistik haben keine Zuordnung und bleiben. Bei SSO bleibt das Konto beim Anmeldeserver, ein neuer Login legt ein neues, leeres Konto an (die Seite sagt es).
 - Kinderprofile und ihre Konten löscht nur der Admin, ebenso Admin-Konten. Das letzte Admin-Konto lässt sich nicht löschen, wenn der Passwort-Login abgeschaltet ist.
 - Der Admin hat beim Löschen eines Nutzers jetzt zwei Wege: „Alles löschen“ (wie oben) oder „Nur das Konto löschen“ (Profile und Geräte gehen an den Admin, wie bisher).
+### Geändert
+- Auswahlfelder im NODE-Stil: Statt des Browser-Pfeils zeichnen alle `select` einen flachen Pfeil in der Nebentextfarbe. Auf der Regeln-Seite ist „Art“ jetzt der Segment-Schalter [ Erlauben | Blocken ].
 
 ## [0.7.1] - 2026-12-20
 

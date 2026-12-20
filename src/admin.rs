@@ -2718,7 +2718,10 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
             "<p class=\"notice\">Das ist keine gültige Domain (Beispiel: ads.example.com).</p>",
         );
     }
-    body.push_str("<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><label>Art<select name=\"kind\"><option value=\"allow\">Erlauben</option><option value=\"deny\">Blocken</option></select></label><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    body.push_str(&format!(
+        "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><fieldset class=\"art\"><legend>Art</legend>{}</fieldset><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>",
+        crate::views::radios("kind", "allow", &[("allow", "Erlauben"), ("deny", "Blocken")])
+    ));
     if p.rules.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Regeln. Trage oben eine Domain ein, um sie zu erlauben oder zu blocken.</p>");
     } else {

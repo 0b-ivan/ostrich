@@ -1059,7 +1059,7 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
     MapOut::Body(body, head.to_string())
 }
 
-fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
+pub(crate) fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
     let items: String = opts
         .iter()
         .map(|(v, l)| format!("<label class=\"radio\"><input type=\"radio\" name=\"{name}\" value=\"{v}\"{}><span>{l}</span></label>", if *v == current { " checked" } else { "" }))
