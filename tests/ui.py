@@ -335,6 +335,19 @@ def meldungen_nutzer(page, admin):
     expect(m.locator("body")).not_to_contain_text("Ausblenden")
     expect(m.locator("body")).not_to_contain_text("Lokaler Resolver")
     assert m.request.post(admin + "/notices/dismiss", headers={"Origin": admin}, form={"id": "x"}, max_redirects=0).status in (303, 403)
+    # Fremde Profile: weder in der Profilleiste noch per Adresse erreichbar (Standard und Profile anderer).
+    res = page.request.post(admin + "/profiles/new", headers={"Origin": admin}, form={"name": "Fremdprofil"}, max_redirects=0)
+    assert res.status == 303, res.status
+    for seite in ("/lists", "/rules", "/security"):
+        m.goto(admin + seite)
+        expect(m.locator(".pbar")).to_be_visible()
+        leiste = m.locator(".pbar .tabs").inner_text().lower()
+        assert "standard" not in leiste and "fremdprofil" not in leiste, (seite, leiste)
+        for fremd in ("standard", "fremdprofil"):
+            r = m.request.get(admin + seite + "?p=" + fremd, max_redirects=0)
+            assert r.status == 403, (seite, fremd, r.status)
+            r = m.request.post(admin + seite + "/add", headers={"Origin": admin}, form={"p": fremd, "name": "x", "url": "https://example.org/x.txt", "domain": "example.org"}, max_redirects=0)
+            assert r.status in (403, 404), (seite, fremd, r.status)
     ctx.close()
 
 

@@ -7,6 +7,15 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ### Hinzugefügt
 - Empfehlung „auf Unbound umschalten“ auch je Profil: Ostrich legt Unbound die eigenen meistgefragten Domains eines Profils vor (aus dessen Log der letzten 7 Tage, höchstens 150, mindestens 30) und vergleicht stichprobenweise mit dem Upstream des Profils. Ist Unbound nach mindestens 30 Minuten und 30 Proben zu 98 % antwortbereit und höchstens 1,25 × so langsam + 10 ms, erscheint die Meldung in der Glocke des Nutzers mit dem Knopf „Profil auf Unbound umschalten“ (setzt den Upstream des Profils). Ohne Log gibt es keine Empfehlung. Die Domains stehen nirgends in der Oberfläche. Kinderprofile sind ausgenommen.
+## [0.7.2] - 2026-12-20
+
+### Geändert
+- Update von Hand mit `deploy/update.sh X.Y.Z`: holt das Image zuerst (fehlt es, bleibt alles unverändert), sichert die Datenbank online, tauscht den Container (Lücke nur der Neustart) und rollt bei Fehlschlag mit den gesicherten Daten zurück.
+
+### Behoben
+- Nutzer sahen auf Regeln, Listen und Sicherheit in der Profilleiste die Profile aller anderen samt „Standard“ (nur die Namen, ändern oder öffnen ging schon vorher nicht). Die Leiste zeigt jetzt nur die eigenen Profile. Der UI-Test prüft das für die Nutzerrolle, auch die Adressen mit fremdem Profil (`?p=`, Formularfeld `p`).
+- `deploy/docker-compose.yml` hat keinen Build-Fallback mehr. Vorher stoppte `docker compose up -d` bei einem noch nicht veröffentlichten Image Ostrich und baute lokal, der DNS war minutenlang weg. Jetzt bricht Compose ohne Image ab.
+
 ## [0.7.1] - 2026-12-20
 
 ### Geändert

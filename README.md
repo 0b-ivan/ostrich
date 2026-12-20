@@ -122,7 +122,7 @@ Unter „Filter“ › „Profile“ legst du weitere Profile an (zum Beispiel �
 **Aktualisieren**
 
 ```sh
-git pull && docker compose pull && docker compose up -d     # im Ordner deploy/; Tag steuert OSTRICH_VERSION in .env
+./update.sh X.Y.Z     # im Ordner deploy/: Image holen, Datenbank online sichern, tauschen (Lücke nur der Neustart), bei Fehler zurück
 ```
 
 Oder per Knopf: Glocke › Meldungen › „Auf X.Y.Z aktualisieren“. Ein kleiner Updater-Container (einziger mit Docker-Socket) sichert `data/`, tauscht das Image und rollt zurück, wenn die neue Version nicht gesund wird. Mehr in [Betrieb](docs/betrieb.md#update-knopf).

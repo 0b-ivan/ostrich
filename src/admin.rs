@@ -2686,7 +2686,7 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
         }
         body.push_str("</table>");
     }
-    let body = crate::profui::wrap(&st, pid, "/rules", &body);
+    let body = crate::profui::wrap(&view_state(app), pid, "/rules", &body);
     page("rules", "Regeln", &body, true)
 }
 
@@ -2916,7 +2916,7 @@ fn security_page(app: &App, pid: &str) -> Resp {
         ));
     }
     body.push_str("</ul>");
-    let body = crate::profui::wrap(&st, pid, "/security", &body);
+    let body = crate::profui::wrap(&view_state(app), pid, "/security", &body);
     page("security", "Sicherheit", &body, true)
 }
 
@@ -3074,7 +3074,7 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
     body.push_str(&fold("eigene", true, &own));
     body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
-    let body = crate::profui::wrap(&st, pid, "/lists", &body);
+    let body = crate::profui::wrap(&view_state(app), pid, "/lists", &body);
     page("lists", "Listen", &body, true)
 }
 
