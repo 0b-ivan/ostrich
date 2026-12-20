@@ -15,8 +15,8 @@ use tokio::net::TcpListener;
 pub(crate) type Resp = Response<Full<Bytes>>;
 
 const CSS: &[u8] = include_bytes!("../assets/ostrich.css");
-const F400: &[u8] = include_bytes!("../assets/plex-mono-400.woff2");
-const F600: &[u8] = include_bytes!("../assets/plex-mono-600.woff2");
+const F400: &[u8] = include_bytes!("../assets/jetbrains-mono-400.woff2");
+const F600: &[u8] = include_bytes!("../assets/jetbrains-mono-600.woff2");
 const MAPJS: &[u8] = include_bytes!("../assets/map.js");
 const LOGJS: &[u8] = include_bytes!("../assets/log.js");
 const COPYJS: &[u8] = include_bytes!("../assets/copy.js");
@@ -650,8 +650,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     if let Some(f) = path.strip_prefix("/static/") {
         let (ct, b): (&str, &[u8]) = match f {
             "ostrich.css" => ("text/css", CSS),
-            "plex-mono-400.woff2" => ("font/woff2", F400),
-            "plex-mono-600.woff2" => ("font/woff2", F600),
+            "jetbrains-mono-400.woff2" => ("font/woff2", F400),
+            "jetbrains-mono-600.woff2" => ("font/woff2", F600),
             "map.js" => ("application/javascript", MAPJS),
             "log.js" => ("application/javascript", LOGJS),
             "copy.js" => ("application/javascript", COPYJS),
