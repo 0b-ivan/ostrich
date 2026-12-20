@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Karte: Geräte tragen ihren Namen („iphone-15-pro“) statt der internen Kennung, auf der Karte, im Hover-Text und in der Geräteauswahl.
+
 ## [0.7.0] - 2026-12-20
 
 ### Wichtig beim Update

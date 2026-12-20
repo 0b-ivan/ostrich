@@ -699,10 +699,12 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
                 .find(|c| c.city == loc.city && c.lat == loc.lat && c.lon == loc.lon)
             {
                 Some(c) => {
+                    c.labels.push(snap.device_label(&dev));
                     c.names.push(dev);
                     c.age = c.age.min(age);
                 }
                 None => clients.push(Client {
+                    labels: vec![snap.device_label(&dev)],
                     names: vec![dev],
                     city: loc.city.clone(),
                     lat: loc.lat,
@@ -845,12 +847,12 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             && c.names.len() > 1
         {
             body.push_str("<p class=\"zoombar\">");
-            for n in &c.names {
+            for (n, l) in c.names.iter().zip(&c.labels) {
                 body.push_str(&format!(
                     "<a class=\"btn sm\" href=\"{}&amp;dev={}\">[ {} ]</a>",
                     mk(view, false),
                     crate::worldmap::urlenc(n),
-                    esc(n)
+                    esc(l)
                 ));
             }
             body.push_str("</p>");
