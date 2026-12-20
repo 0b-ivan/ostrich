@@ -154,6 +154,12 @@ fn safe_back(s: &str) -> &str {
 tokio::task_local! {
     /// Angemeldeter Nutzer der laufenden Anfrage (`None` = Admin).
     static WHO: Option<String>;
+    /// Eigenes Konto der Anfrage: Mitglied oder SSO-Admin (`None` = Passwort-Admin).
+    static ME: Option<String>;
+}
+
+pub(crate) fn me() -> Option<String> {
+    ME.try_with(std::clone::Clone::clone).unwrap_or(None)
 }
 
 /// Mitglied, das gerade anfragt (`None` = Admin).
@@ -640,7 +646,10 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     }
     let go = |to: &str| redirect(&with_profile_url(to, &pid), None);
 
-    WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
+    let me_now = token
+        .as_deref()
+        .and_then(|t| app.sessions.me(t, now_secs()));
+    ME.scope(me_now, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
         (Method::GET, "/") => redirect("/log", None),
         (Method::POST, "/logout") => {
             if let Some(t) = token {
@@ -768,7 +777,14 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 let profile_choice = if st.profiles.iter().any(|p| p.id == f("profile")) {
                     f("profile").to_string()
                 } else {
-                    crate::state::STANDARD.into()
+                    // Ohne Angabe: das eigene Profil (SSO-Admin), sonst Standard.
+                    me().and_then(|m| {
+                        st.profiles
+                            .iter()
+                            .find(|p| p.owner.as_deref() == Some(m.as_str()))
+                            .map(|p| p.id.clone())
+                    })
+                    .unwrap_or_else(|| crate::state::STANDARD.into())
                 };
                 let owner = st
                     .find_profile(&profile_choice)
@@ -1424,7 +1440,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             };
             new.id = id.clone();
             new.name = name;
-            new.owner = who.clone();
+            let me = token
+                .as_deref()
+                .and_then(|t| app.sessions.me(t, now_secs()))
+                .or_else(|| who.clone());
+            new.owner = me.clone();
             let saved = app.store.update(|s| {
                 if let Some(t) = &tmpl
                     && let Some(mut b) = crate::templates::build(s, t)
@@ -1432,7 +1452,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                     b.id = new.id.clone();
                     b.name = new.name.clone();
                     new = b;
-                    new.owner = who.clone();
+                    new.owner = me.clone();
                     // Kinderprofil nur, wenn es der Admin für sich anlegt.
                     new.kid = new.kid && who.is_none();
                 } else {
@@ -1701,7 +1721,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             go("/lists")
         }
         _ => resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
-    } }).await
+    } })).await
 }
 
 /// Ausgewählte Teile aus Formular- oder Query-Feldern `p_<teil>`.
@@ -2892,14 +2912,16 @@ async fn oidc_route(
             return fail(&e);
         }
     };
-    let who = match &id.role {
-        crate::oidc::Role::Admin => None,
-        crate::oidc::Role::Member(name) => match crate::oidc::provision(app, &id, name).await {
-            Ok(u) => Some(u),
-            Err(e) => return fail(&e),
-        },
+    let account = match crate::oidc::provision(app, &id, &id.account).await {
+        Ok(u) => u,
+        Err(e) => return fail(&e),
     };
-    let t = app.sessions.create_for(now_secs(), who, &id.sub);
+    // Admin: sieht weiter alles (`who` = None), hat aber ein eigenes Konto für eigene Profile und Geräte.
+    let (who, me) = match &id.role {
+        crate::oidc::Role::Admin => (None, Some(account)),
+        crate::oidc::Role::Member(_) => (Some(account), None),
+    };
+    let t = app.sessions.create_as(now_secs(), who, &id.sub, me);
     // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
     // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
     let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/log\">[ Weiter ]</a></p></div>";

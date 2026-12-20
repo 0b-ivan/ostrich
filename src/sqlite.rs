@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 /// Version des Tabellenaufbaus.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS schedules (
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, share_log INTEGER NOT NULL,
     oidc TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL,
-    max_profiles INTEGER NOT NULL, max_devices INTEGER NOT NULL);
+    max_profiles INTEGER NOT NULL, max_devices INTEGER NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS users_oidc ON users (oidc) WHERE oidc <> '';
 CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY, pos INTEGER NOT NULL, name TEXT NOT NULL,
@@ -99,6 +99,18 @@ impl SqliteBackend {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = connect(path)?;
         conn.execute_batch(SCHEMA).map_err(err)?;
+        // Schema 1 → 2: Spalte `is_admin` (Admin-Konten bei SSO).
+        let has_admin: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='is_admin'")
+            .and_then(|mut q| q.exists([]))
+            .map_err(err)?;
+        if !has_admin {
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(err)?;
+        }
         let v: Option<i64> = conn
             .query_row(
                 "SELECT value FROM meta WHERE key='schema_version'",
@@ -119,6 +131,13 @@ impl SqliteBackend {
                 return Err(format!(
                     "{path:?}: Datenbank-Schema {v} ist neuer als dieses Ostrich ({SCHEMA_VERSION})"
                 ));
+            }
+            Some(v) if v < SCHEMA_VERSION => {
+                conn.execute(
+                    "UPDATE meta SET value=?1 WHERE key='schema_version'",
+                    [SCHEMA_VERSION.to_string()],
+                )
+                .map_err(err)?;
             }
             Some(_) => {}
         }
@@ -264,7 +283,7 @@ impl Backend for SqliteBackend {
         st.users = self
             .conn
             .prepare(
-                "SELECT id, hash, share_log, oidc, name, email, max_profiles, max_devices FROM users ORDER BY pos",
+                "SELECT id, hash, share_log, oidc, name, email, max_profiles, max_devices, is_admin FROM users ORDER BY pos",
             )
             .map_err(err)?
             .query_map([], |r| {
@@ -277,6 +296,7 @@ impl Backend for SqliteBackend {
                     email: r.get(5)?,
                     max_profiles: r.get(6)?,
                     max_devices: r.get(7)?,
+                    is_admin: r.get(8)?,
                 })
             })
             .map_err(err)?
@@ -428,9 +448,9 @@ impl Backend for SqliteBackend {
         }
         for (i, u) in st.users.iter().enumerate() {
             tx.execute(
-                "INSERT INTO users (id, pos, hash, share_log, oidc, name, email, max_profiles, max_devices)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-                params![u.id, i as i64, u.hash, u.share_log, u.oidc, u.name, u.email, u.max_profiles, u.max_devices],
+                "INSERT INTO users (id, pos, hash, share_log, oidc, name, email, max_profiles, max_devices, is_admin)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                params![u.id, i as i64, u.hash, u.share_log, u.oidc, u.name, u.email, u.max_profiles, u.max_devices, u.is_admin],
             )
             .map_err(err)?;
         }
@@ -645,6 +665,40 @@ label = "handy"
                 .execute("INSERT INTO devices (name,pos,hash,created,profile) VALUES ('e',1,'h',0,'weg')", [])
                 .is_err()
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn schema_1_wird_auf_2_gehoben() {
+        let d = std::env::temp_dir().join(format!("ostrich-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("o.db");
+        {
+            let c = Connection::open(&f).unwrap();
+            c.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta VALUES ('schema_version','1');
+                 CREATE TABLE users (id TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, share_log INTEGER NOT NULL,
+                   oidc TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, max_profiles INTEGER NOT NULL, max_devices INTEGER NOT NULL);
+                 INSERT INTO users VALUES ('a',0,'',0,'s','','',0,0);",
+            )
+            .unwrap();
+        }
+        let b = SqliteBackend::open(&f).unwrap();
+        let (v, a): (String, i64) = (
+            b.conn
+                .query_row(
+                    "SELECT value FROM meta WHERE key='schema_version'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap(),
+            b.conn
+                .query_row("SELECT is_admin FROM users WHERE id='a'", [], |r| r.get(0))
+                .unwrap(),
+        );
+        assert_eq!((v.as_str(), a), ("2", 0));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

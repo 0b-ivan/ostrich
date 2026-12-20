@@ -112,7 +112,7 @@ pub async fn hash_blocking(pw: &str) -> String {
 const SESSION_SECS: u64 = 12 * 3600;
 
 /// Ablauf, Nutzer (`None` = Admin) und `sub` des Anmeldeservers (leer bei Passwort-Anmeldung).
-type Session = (u64, Option<String>, String);
+type Session = (u64, Option<String>, String, Option<String>);
 
 #[derive(Default)]
 pub struct Sessions(Mutex<HashMap<String, Session>>);
@@ -123,11 +123,31 @@ impl Sessions {
     }
     /// Sitzung mit der Kennung (`sub`) des Anmeldeservers, damit dessen Abmeldung sie beenden kann.
     pub fn create_for(&self, now: u64, who: Option<String>, sub: &str) -> String {
+        self.create_as(now, who, sub, None)
+    }
+    /// Wie `create_for`, mit eigenem Konto (`me`) für Admins, die per SSO kommen: `who` bleibt `None` (sieht alles),
+    /// neue Profile und Geräte gehören aber `me`.
+    pub fn create_as(
+        &self,
+        now: u64,
+        who: Option<String>,
+        sub: &str,
+        me: Option<String>,
+    ) -> String {
         let t = random_hex(32);
         let mut g = self.0.lock().unwrap();
-        g.retain(|_, (exp, _, _)| *exp > now);
-        g.insert(t.clone(), (now + SESSION_SECS, who, sub.to_string()));
+        g.retain(|_, (exp, _, _, _)| *exp > now);
+        g.insert(t.clone(), (now + SESSION_SECS, who, sub.to_string(), me));
         t
+    }
+    /// Eigenes Konto der Sitzung: Mitglied oder SSO-Admin. `None` beim Passwort-Admin.
+    pub fn me(&self, token: &str, now: u64) -> Option<String> {
+        let g = self.0.lock().unwrap();
+        let (exp, who, _, me) = g.get(token)?;
+        if *exp <= now {
+            return None;
+        }
+        who.clone().or_else(|| me.clone())
     }
     /// Alle Sitzungen dieser `sub` beenden (Back-Channel-Logout). Gibt die Anzahl zurück.
     pub fn drop_sub(&self, sub: &str) -> usize {
@@ -136,7 +156,7 @@ impl Sessions {
         }
         let mut g = self.0.lock().unwrap();
         let n = g.len();
-        g.retain(|_, (_, _, s)| s != sub);
+        g.retain(|_, (_, _, s, _)| s != sub);
         n - g.len()
     }
     /// Wer ist angemeldet? Äußeres `None` = keine gültige Sitzung, inneres `None` = Admin.
@@ -145,8 +165,8 @@ impl Sessions {
             .lock()
             .unwrap()
             .get(token)
-            .filter(|(exp, _, _)| *exp > now)
-            .map(|(_, w, _)| w.clone())
+            .filter(|(exp, _, _, _)| *exp > now)
+            .map(|(_, w, _, _)| w.clone())
     }
     /// Wurde diese Sitzung per SSO eröffnet? (`sub` des Anmeldeservers, sonst `None`.)
     pub fn sub(&self, token: &str, now: u64) -> Option<String> {
@@ -154,15 +174,15 @@ impl Sessions {
             .lock()
             .unwrap()
             .get(token)
-            .filter(|(exp, _, sub)| *exp > now && !sub.is_empty())
-            .map(|(_, _, sub)| sub.clone())
+            .filter(|(exp, _, sub, _)| *exp > now && !sub.is_empty())
+            .map(|(_, _, sub, _)| sub.clone())
     }
     /// Alle Sitzungen beenden, die per Passwort eröffnet wurden (nach dem Abschalten des Passwort-Logins).
     pub fn drop_password(&self) {
         self.0
             .lock()
             .unwrap()
-            .retain(|_, (_, _, sub)| !sub.is_empty());
+            .retain(|_, (_, _, sub, _)| !sub.is_empty());
     }
     pub fn valid(&self, token: &str, now: u64) -> bool {
         self.who(token, now).is_some()
@@ -172,14 +192,14 @@ impl Sessions {
         self.0
             .lock()
             .unwrap()
-            .retain(|_, (_, w, _)| w.as_deref() != Some(id));
+            .retain(|_, (_, w, _, me)| w.as_deref() != Some(id) && me.as_deref() != Some(id));
     }
     /// Alle Sitzungen außer `keep` beenden.
     pub fn retain_only(&self, keep: Option<&str>) {
         self.0
             .lock()
             .unwrap()
-            .retain(|t, (_, w, _)| Some(t.as_str()) == keep || w.is_some());
+            .retain(|t, (_, w, _, _)| Some(t.as_str()) == keep || w.is_some());
     }
     pub fn destroy(&self, token: &str) {
         self.0.lock().unwrap().remove(token);

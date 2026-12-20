@@ -5,6 +5,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Admin ist eine Rolle, kein gemeinsamer Nutzer: Jeder Admin, der sich per SSO anmeldet, bekommt ein eigenes Konto (Kennung aus dem Benutzernamen, an die `sub` gebunden) mit eigenem Profil. Neue Profile und Geräte gehören ihm, so bleiben Gerätenamen getrennt. Ein Admin sieht weiter alle Geräte, Profile und Logs. Der Passwort-Admin bleibt der Notzugang. Die Nutzerseite zeigt „Admin“. Datenbank-Schema 2 (Spalte `is_admin`, wird beim Start angelegt).
 ### Entfernt
 - Cloudflare Access für die Admin-Oberfläche (`access_listen`, `access_team`, `access_aud`). Die Oberfläche läuft mit Passwort oder SSO. Die JWT-Signaturprüfung für SSO bleibt (`src/jwt.rs`). Die drei Schlüssel in `ostrich.toml` werden ignoriert.
 
