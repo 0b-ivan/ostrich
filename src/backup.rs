@@ -621,6 +621,10 @@ fn sanitize_profile(p: &Profile, st: &State, warn: &mut Vec<String>) -> Profile 
             .upstream
             .clone()
             .filter(|u| crate::views::preset_choice(u).is_some()),
+        upstream_fallback: p
+            .upstream_fallback
+            .clone()
+            .filter(|u| crate::views::preset_choice(u).is_some()),
         ..Default::default()
     };
     q.safesearch.youtube = q.safesearch.youtube.min(2);

@@ -164,43 +164,71 @@ impl Upstream {
             .await
     }
 
-    /// Anfrage über den Upstream, den ein Profil gewählt hat (`primary`). Fällt er aus, übernimmt die normale
-    /// Liste des Servers, und er wird 30 Sekunden übersprungen. `None` = nur die Liste des Servers.
-    pub async fn query_via(&self, primary: Option<&str>, wire: Vec<u8>) -> Result<Vec<u8>, String> {
-        self.query_via_with(&Wire(&self.client), primary, Bytes::from(wire))
+    /// Anfrage über die Kette eines Profils: zuerst die Upstreams in `chain` (gewählter Upstream, dann sein
+    /// eigener Ausweich-Upstream), danach die Liste des Servers. Ein ausgefallener Eintrag wird 30 Sekunden
+    /// übersprungen. Leere Kette = nur die Liste des Servers.
+    pub async fn query_via(
+        &self,
+        chain: &[&str],
+        after: &[&str],
+        wire: Vec<u8>,
+    ) -> Result<Vec<u8>, String> {
+        self.query_via_with(&Wire(&self.client), chain, after, Bytes::from(wire))
             .await
     }
 
     async fn query_via_with(
         &self,
         transport: &impl DohTransport,
-        primary: Option<&str>,
+        chain: &[&str],
+        after: &[&str],
         wire: Bytes,
     ) -> Result<Vec<u8>, String> {
-        if let Some(url) = primary {
+        if let Ok(r) = self.try_chain(transport, chain, &wire).await {
+            return Ok(r);
+        }
+        let server = self.query_with(transport, wire.clone()).await;
+        if server.is_ok() || after.is_empty() {
+            return server;
+        }
+        self.try_chain(transport, after, &wire).await.or(server)
+    }
+
+    /// Die Adressen der Reihe nach fragen; ausgefallene (30 s zurückgestellt) und doppelte werden übersprungen.
+    async fn try_chain(
+        &self,
+        transport: &impl DohTransport,
+        chain: &[&str],
+        wire: &Bytes,
+    ) -> Result<Vec<u8>, String> {
+        for (i, url) in chain.iter().enumerate() {
+            if chain[..i].contains(url) {
+                continue;
+            }
             let now = self.now();
             let down = self
                 .own
                 .lock()
                 .unwrap()
-                .get(url)
+                .get(*url)
                 .is_some_and(|until| *until > now);
-            if !down {
-                match transport.post(url, wire.clone(), 3).await {
-                    Ok(r) => {
-                        self.own.lock().unwrap().remove(url);
-                        return Ok(r);
-                    }
-                    Err(_) => {
-                        self.own
-                            .lock()
-                            .unwrap()
-                            .insert(url.to_string(), self.now() + COOLDOWN.as_secs());
-                    }
+            if down {
+                continue;
+            }
+            match transport.post(url, wire.clone(), 3).await {
+                Ok(r) => {
+                    self.own.lock().unwrap().remove(*url);
+                    return Ok(r);
+                }
+                Err(_) => {
+                    self.own
+                        .lock()
+                        .unwrap()
+                        .insert((*url).to_string(), self.now() + COOLDOWN.as_secs());
                 }
             }
         }
-        self.query_with(transport, wire).await
+        Err("kein Upstream der Kette antwortet".into())
     }
 
     async fn query_with(
@@ -714,7 +742,7 @@ mod tests {
         };
         // Der gewählte Upstream antwortet: der Server-Upstream wird nicht gefragt.
         assert!(
-            u.query_via_with(&fake, Some("w"), Bytes::from_static(b"x"))
+            u.query_via_with(&fake, &["w"], &[], Bytes::from_static(b"x"))
                 .await
                 .is_ok()
         );
@@ -725,7 +753,7 @@ mod tests {
             versuche: Default::default(),
         };
         assert!(
-            u.query_via_with(&fake, Some("w"), Bytes::from_static(b"x"))
+            u.query_via_with(&fake, &["w"], &[], Bytes::from_static(b"x"))
                 .await
                 .is_ok()
         );
@@ -738,7 +766,7 @@ mod tests {
         assert_eq!(v, ["w", "a"]);
         fake.versuche.borrow_mut().clear();
         assert!(
-            u.query_via_with(&fake, Some("w"), Bytes::from_static(b"x"))
+            u.query_via_with(&fake, &["w"], &[], Bytes::from_static(b"x"))
                 .await
                 .is_ok()
         );
@@ -752,11 +780,86 @@ mod tests {
         // Ohne Wahl: nur die Liste des Servers.
         fake.versuche.borrow_mut().clear();
         assert!(
-            u.query_via_with(&fake, None, Bytes::from_static(b"x"))
+            u.query_via_with(&fake, &[], &[], Bytes::from_static(b"x"))
                 .await
                 .is_ok()
         );
         assert_eq!(fake.versuche.borrow().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn kette_gewaehlt_dann_eigener_fallback_dann_server() {
+        let u = Upstream::with_fallbacks(https_client(), "a".into(), vec![]);
+        // Upstream und Fallback des Profils fallen aus, der Server antwortet.
+        let fake = Fake {
+            erreichbar: Some("a"),
+            versuche: Default::default(),
+        };
+        assert!(
+            u.query_via_with(&fake, &["w", "f"], &[], Bytes::from_static(b"x"))
+                .await
+                .is_ok()
+        );
+        let v: Vec<String> = fake
+            .versuche
+            .borrow()
+            .iter()
+            .map(|(a, _)| a.clone())
+            .collect();
+        assert_eq!(v, ["w", "f", "a"]);
+        // Nur der Fallback antwortet: der Server wird nicht gefragt.
+        let fake = Fake {
+            erreichbar: Some("f2"),
+            versuche: Default::default(),
+        };
+        assert!(
+            u.query_via_with(&fake, &["w2", "f2"], &[], Bytes::from_static(b"x"))
+                .await
+                .is_ok()
+        );
+        let v: Vec<String> = fake
+            .versuche
+            .borrow()
+            .iter()
+            .map(|(a, _)| a.clone())
+            .collect();
+        assert_eq!(v, ["w2", "f2"]);
+        // Gleiche Adresse zweimal in der Kette wird nur einmal gefragt.
+        let fake = Fake {
+            erreichbar: None,
+            versuche: Default::default(),
+        };
+        let _ = u
+            .query_via_with(&fake, &["x", "x"], &[], Bytes::from_static(b"x"))
+            .await;
+        let n = fake
+            .versuche
+            .borrow()
+            .iter()
+            .filter(|(a, _)| a == "x")
+            .count();
+        assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn fallback_ohne_eigenen_upstream_kommt_nach_dem_server() {
+        let u = Upstream::with_fallbacks(https_client(), "a".into(), vec![]);
+        let fake = Fake {
+            erreichbar: Some("f"),
+            versuche: Default::default(),
+        };
+        assert!(
+            u.query_via_with(&fake, &[], &["f"], Bytes::from_static(b"x"))
+                .await
+                .is_ok()
+        );
+        let v: Vec<String> = fake
+            .versuche
+            .borrow()
+            .iter()
+            .map(|(a, _)| a.clone())
+            .collect();
+        assert_eq!(v, ["a", "f"]);
     }
 
     #[tokio::test]

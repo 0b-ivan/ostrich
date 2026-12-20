@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Eigener Fallback je Profil: Neben dem Upstream wählt jedes Profil einen Ausweich-Upstream (gleiche Liste, „Vorgabe des Servers“ möglich). Die Profilseite zeigt die ganze Kette im Klartext, zum Beispiel „Quad9 → Unbound → Server (Cloudflare Security)“. Reihenfolge bei Ausfall: eigener Upstream, eigener Fallback, die Liste des Servers; ohne eigenen Upstream erst der Server, dann der eigene Fallback. Derselbe Upstream als Fallback wird abgelehnt. Datenbank-Schema 4 (Spalte `upstream_fallback`, wird beim Start angelegt).
+
 ## [0.7.1] - 2026-12-20
 
 ### Geändert
