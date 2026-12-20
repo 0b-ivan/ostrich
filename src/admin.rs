@@ -1220,6 +1220,25 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             }
             redirect("/notices", None)
         }
+        (Method::POST, "/notices/unbound-profile") => {
+            // Empfehlung für ein Profil annehmen: nur wenn Unbound jetzt antwortet und das Profil nicht gesperrt ist.
+            let id = f("id").to_string();
+            let url = crate::views::preset_url("unbound").unwrap_or_default().to_string();
+            let st = app.store.snapshot();
+            let allowed = st
+                .find_profile(&id)
+                .is_some_and(|p| !p.kid && (who.is_none() || p.owner == who));
+            if !allowed || app.cfg.shadow_upstream.is_empty() || app.upstream.probe(&url).await.is_err() {
+                return redirect("/notices", None);
+            }
+            let _ = app.store.update(|s| {
+                if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
+                    p.upstream = Some("unbound".into());
+                }
+            });
+            app.apply_rules();
+            redirect("/notices", None)
+        }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query),
         (Method::GET, "/map/events") if app.geo.enabled() => crate::views::map_events(&app, &query),
