@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Auswahlfelder im NODE-Stil: Statt des Browser-Pfeils zeichnen alle `select` einen flachen Pfeil in der Nebentextfarbe. Auf der Regeln-Seite ist „Art“ jetzt der Segment-Schalter [ Erlauben | Blocken ].
+
 ## [0.7.1] - 2026-12-20
 
 ### Geändert
