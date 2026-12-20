@@ -203,8 +203,12 @@ fn table(app: &App) -> String {
     o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\" id=\"neu\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label>");
     let member = crate::admin::who().is_some();
     // Kinderprofile ändert nur der Admin, also bekommt ein Mitglied dort keine neuen Geräte.
-    let opts: Vec<&crate::state::Profile> =
+    let mut opts: Vec<&crate::state::Profile> =
         st.profiles.iter().filter(|p| !(member && p.kid)).collect();
+    // Eigene Profile zuerst: Ein SSO-Admin legt Geräte vorzugsweise unter seinem Konto an.
+    if let Some(me) = crate::admin::me() {
+        opts.sort_by_key(|p| p.owner.as_deref() != Some(me.as_str()));
+    }
     if opts.len() > 1 {
         o.push_str("<label>Profil<select name=\"profile\">");
         for p in &opts {

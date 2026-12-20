@@ -225,6 +225,9 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
                 id = esc(&u.id),
                 who = {
                     let mut t: Vec<String> = vec![];
+                    if u.is_admin {
+                        t.push("Admin".into());
+                    }
                     if !u.oidc.is_empty() {
                         t.push("SSO".into());
                     }
@@ -241,7 +244,7 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
                     }
                 },
                 profs = if profs.is_empty() { "–".into() } else { profs.join(", ") },
-                share = if u.share_log { "sichtbar" } else { "nur Zähler" },
+                share = if u.share_log || u.is_admin { "sichtbar" } else { "nur Zähler" },
             ));
         }
         o.push_str("</table>");

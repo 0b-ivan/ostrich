@@ -47,7 +47,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Schutz** | CNAME-Tarnung, HTTPS/SVCB-Ziele und DNS-Rebinding werden geprüft, Upstream-Antworten werden validiert |
 | **Upstream** | Quad9, Cloudflare, NextDNS, eigener DoH-Server oder lokales Unbound (rekursiv, DNSSEC, liegt der Compose-Datei bei), mit Ausweichziel und Test vor dem Speichern |
 | **Zweiter Node** | Ein Folge-Node holt Profile, Geräte und Regeln vom Haupt-Node und springt bei einem Ausfall ein |
-| **Log** | RAM-Puffer plus Tagesdatei, live, filterbar, Aufbewahrung einstellbar oder aus. Ein Block nennt seine Quelle (Liste, Kategorie, Dienst), und jede Zeile hat „Erlauben“ oder „Blocken“ auch am Handy |
+| **Log** | RAM-Puffer live, dazu SQLite (`data/log.db`): durchsuchbar nach Domain, Gerät und Aktion über die ganze Aufbewahrungszeit mit „Ältere Anfragen“, Aufbewahrung einstellbar oder aus. Ein Block nennt seine Quelle (Liste, Kategorie, Dienst), und jede Zeile hat „Erlauben“ oder „Blocken“ auch am Handy |
 | **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde, geschätzte eingesparte Datenmenge insgesamt, je Profil und je Gerät (Schätzung, keine Messung) |
 | **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
 | **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser |

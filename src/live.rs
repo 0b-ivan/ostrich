@@ -63,6 +63,13 @@ pub enum Access {
     Legacy,
 }
 
+/// Name aus der Adresse beim alten gemeinsamen Schlüssel. Er ist nur ein Etikett und bekommt ein `~` davor
+/// (klein geschrieben). Echte Gerätenamen enthalten kein `~`, deshalb trifft das Etikett nie ein Gerät und
+/// damit nie dessen Profil: Wer den alten Schlüssel kennt, kann sich kein fremdes Profil aussuchen.
+pub fn legacy_label(name: Option<String>) -> Option<String> {
+    name.map(|n| format!("~{}", n.to_ascii_lowercase()))
+}
+
 /// SHA-256 eines Schlüssels als Hex. Nur der Hash wird gespeichert.
 pub fn hash_key(key: &str) -> String {
     let d = ring::digest::digest(&ring::digest::SHA256, key.as_bytes());
@@ -217,6 +224,19 @@ mod tests {
         assert_eq!(
             BlockResponse::parse("nxdomain"),
             Some(BlockResponse::NxDomain)
+        );
+    }
+
+    #[test]
+    fn altschluessel_etikett_trifft_kein_geraet() {
+        assert_eq!(legacy_label(None), None);
+        assert_eq!(
+            legacy_label(Some("Kind-Handy".into())).as_deref(),
+            Some("~kind-handy")
+        );
+        assert!(
+            !crate::ident::valid_label("~kind-handy", 32),
+            "kein gültiger Gerätename"
         );
     }
 
