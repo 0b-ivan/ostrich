@@ -237,10 +237,10 @@ impl Cache {
         let Ok(mut m) = Message::from_bytes(&wire) else {
             return Lookup::Miss;
         };
-        m.set_id(id);
-        set_ttls(m.answers_mut(), age, stale);
-        set_ttls(m.name_servers_mut(), age, stale);
-        set_ttls(m.additionals_mut(), age, stale);
+        m.metadata.id = id;
+        set_ttls(&mut m.answers, age, stale);
+        set_ttls(&mut m.authorities, age, stale);
+        set_ttls(&mut m.additionals, age, stale);
         let Ok(wire) = m.to_bytes() else {
             return Lookup::Miss;
         };
@@ -267,20 +267,20 @@ impl Cache {
             return;
         };
         if !matches!(
-            m.response_code(),
+            m.metadata.response_code,
             ResponseCode::NoError | ResponseCode::NXDomain
-        ) || m.truncated()
+        ) || m.metadata.truncation
         {
             return;
         }
         let min = m
-            .answers()
+            .answers
             .iter()
-            .chain(m.name_servers())
+            .chain(&m.authorities)
             .filter(|r| r.record_type() != RecordType::OPT)
-            .map(|r| r.ttl())
+            .map(|r| r.ttl)
             .min();
-        let negative = m.response_code() == ResponseCode::NXDomain || m.answers().is_empty();
+        let negative = m.metadata.response_code == ResponseCode::NXDomain || m.answers.is_empty();
         let ttl = if negative {
             min.unwrap_or(NEG_TTL).clamp(MIN_TTL, NEG_TTL)
         } else {
@@ -329,9 +329,9 @@ fn set_ttls(rs: &mut [hickory_proto::rr::Record], age: u32, stale: bool) {
         let t = if stale {
             STALE_TTL
         } else {
-            r.ttl().saturating_sub(age).max(1)
+            r.ttl.saturating_sub(age).max(1)
         };
-        r.set_ttl(t);
+        r.ttl = t;
     }
 }
 
@@ -388,8 +388,8 @@ mod tests {
         c.put(key(), &answer(100, ResponseCode::NoError), t0);
         let (r, _) = fresh(c.get(&key(), 0xBEEF, t0 + secs(30)));
         let m = Message::from_bytes(&r).unwrap();
-        assert_eq!(m.id(), 0xBEEF);
-        assert_eq!(m.answers()[0].ttl(), 70);
+        assert_eq!(m.metadata.id, 0xBEEF);
+        assert_eq!(m.answers[0].ttl, 70);
         assert_eq!(c.get(&key(), 1, t0 + secs(100)), Lookup::Miss);
         assert!(c.is_empty());
     }
@@ -420,7 +420,7 @@ mod tests {
                 Name::from_str("x.example.com.").unwrap(),
                 RecordType::A,
             ));
-            m.add_name_server(Record::from_rdata(
+            m.add_authority(Record::from_rdata(
                 Name::from_str("example.com.").unwrap(),
                 3600,
                 RData::SOA(hickory_proto::rr::rdata::SOA::new(
@@ -465,7 +465,7 @@ mod tests {
         };
         assert!(refresh);
         let m = Message::from_bytes(&wire).unwrap();
-        assert_eq!((m.id(), m.answers()[0].ttl()), (5, 30));
+        assert_eq!((m.metadata.id, m.answers[0].ttl), (5, 30));
         // zweite Anfrage direkt danach: kein zweiter Refresh
         let Lookup::Stale { refresh, .. } = c.get(&key(), 5, t0 + secs(501)) else {
             panic!()

@@ -80,7 +80,7 @@ fn cache_format_und_restlaufzeit_nach_neustart() {
     let Lookup::Fresh { wire, .. } = cache.get(&key, 2, now) else {
         panic!("Treffer fehlt")
     };
-    assert_eq!(Message::from_bytes(&wire).unwrap().id(), 2);
+    assert_eq!(Message::from_bytes(&wire).unwrap().metadata.id, 2);
     assert_eq!(
         cache.get(&key, 3, now + std::time::Duration::from_secs(1)),
         Lookup::Miss

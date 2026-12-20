@@ -24,12 +24,12 @@ fn n(s: &str) -> Name {
 }
 
 fn answer_for(q: &Message) -> Message {
-    let qq = q.queries()[0].clone();
-    let mut r = Message::new();
-    r.set_id(q.id());
-    r.set_message_type(MessageType::Response);
-    r.set_op_code(OpCode::Query);
-    r.set_response_code(ResponseCode::NoError);
+    let qq = q.queries[0].clone();
+    let mut r = Message::new(0, MessageType::Query, OpCode::Query);
+    r.metadata.id = q.metadata.id;
+    r.metadata.message_type = MessageType::Response;
+    r.metadata.op_code = OpCode::Query;
+    r.metadata.response_code = ResponseCode::NoError;
     r.add_query(qq.clone());
     let owner = qq.name().clone();
     let https = |prio: u16, target: &str, params| {
@@ -57,7 +57,7 @@ fn answer_for(q: &Message) -> Message {
             r.add_answer(Record::from_rdata(owner, 300, RData::A(A::new(8, 8, 8, 8))))
         }
         _ => {
-            r.set_id(q.id());
+            r.metadata.id = q.metadata.id;
             &mut r
         }
     };
@@ -121,9 +121,9 @@ async fn resolver(mode: BlockResponse, calls: Arc<AtomicUsize>) -> Arc<Resolver>
 }
 
 async fn ask(r: &Arc<Resolver>, name: &str, t: RecordType) -> Message {
-    let mut m = Message::new();
-    m.set_id(77);
-    m.set_recursion_desired(true);
+    let mut m = Message::new(0, MessageType::Query, OpCode::Query);
+    m.metadata.id = 77;
+    m.metadata.recursion_desired = true;
     m.add_query(Query::query(n(name), t));
     Message::from_bytes(&r.handle(&m.to_bytes().unwrap(), None).await.unwrap()).unwrap()
 }
@@ -140,7 +140,7 @@ async fn blocked_https_answers_in_every_mode() {
         for bad in ["alias.org.", "target.org.", "hint.org."] {
             let m = ask(&r, bad, RecordType::HTTPS).await;
             assert_eq!(
-                (m.id(), m.response_code(), m.answers().len()),
+                (m.metadata.id, m.metadata.response_code, m.answers.len()),
                 (77, rcode, answers),
                 "{bad} {mode:?}"
             );
@@ -148,7 +148,7 @@ async fn blocked_https_answers_in_every_mode() {
         // Sauberes geht durch
         let m = ask(&r, "fine.org.", RecordType::HTTPS).await;
         assert_eq!(
-            (m.response_code(), m.answers().len()),
+            (m.metadata.response_code, m.answers.len()),
             (ResponseCode::NoError, 1)
         );
         // Geblocktes wird nie gecacht: jede Anfrage geht erneut zum Upstream, Sauberes nicht
@@ -172,7 +172,7 @@ async fn allow_beats_rebinding_and_plain_a_passes() {
     let calls = Arc::new(AtomicUsize::new(0));
     let r = resolver(BlockResponse::NxDomain, calls).await;
     let m = ask(&r, "plain.org.", RecordType::A).await;
-    assert_eq!(m.answers().len(), 1);
+    assert_eq!(m.answers.len(), 1);
     // hint.org mit Allow: Antwort darf durch
     let mut f = Filter::default();
     let mut l = DomainSet::new();
@@ -181,7 +181,7 @@ async fn allow_beats_rebinding_and_plain_a_passes() {
     f.allow.insert("hint.org");
     r.filter.store(Arc::new(f));
     let m = ask(&r, "hint.org.", RecordType::HTTPS).await;
-    assert_eq!(m.answers().len(), 1);
+    assert_eq!(m.answers.len(), 1);
 }
 
 #[tokio::test]
@@ -190,11 +190,11 @@ async fn rebinding_schalter_gilt_auch_fuer_cache_treffer() {
     let r = resolver(BlockResponse::NxDomain, calls.clone()).await;
     r.live.set_rebinding(false);
     let erlaubte = ask(&r, "hint.org.", RecordType::HTTPS).await;
-    assert_eq!(erlaubte.answers().len(), 1);
+    assert_eq!(erlaubte.answers.len(), 1);
 
     r.live.set_rebinding(true);
     let gesperrte = ask(&r, "hint.org.", RecordType::HTTPS).await;
-    assert_eq!(gesperrte.response_code(), ResponseCode::NXDomain);
+    assert_eq!(gesperrte.metadata.response_code, ResponseCode::NXDomain);
     assert_eq!(r.log.recent(1)[0].reason, "rebinding");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
@@ -224,7 +224,7 @@ async fn cache_treffer_messen() {
     let calls = Arc::new(AtomicUsize::new(0));
     let res = resolver(BlockResponse::NxDomain, calls.clone()).await;
     res.log.set_mode(LogMode::Aus);
-    let mut m = Message::new();
+    let mut m = Message::new(0, MessageType::Query, OpCode::Query);
     m.add_query(Query::query(n("cache.test."), RecordType::A));
     let wire = m.to_bytes().unwrap();
     let mut samples = Vec::with_capacity(10_000);

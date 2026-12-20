@@ -11,15 +11,19 @@ use tokio::net::{TcpListener, UdpSocket};
 fn truncated(resp: &[u8]) -> Vec<u8> {
     match Message::from_bytes(resp) {
         Ok(m) => {
-            let mut t = Message::new();
-            t.set_id(m.id());
-            t.set_message_type(m.message_type());
-            t.set_op_code(m.op_code());
-            t.set_response_code(m.response_code());
-            t.set_recursion_desired(m.recursion_desired());
-            t.set_recursion_available(m.recursion_available());
-            t.set_truncated(true);
-            for q in m.queries() {
+            let mut t = Message::new(
+                0,
+                hickory_proto::op::MessageType::Query,
+                hickory_proto::op::OpCode::Query,
+            );
+            t.metadata.id = m.metadata.id;
+            t.metadata.message_type = m.metadata.message_type;
+            t.metadata.op_code = m.metadata.op_code;
+            t.metadata.response_code = m.metadata.response_code;
+            t.metadata.recursion_desired = m.metadata.recursion_desired;
+            t.metadata.recursion_available = m.metadata.recursion_available;
+            t.metadata.truncation = true;
+            for q in m.queries {
                 t.add_query(q.clone());
             }
             t.to_bytes().unwrap_or_else(|_| servfail(resp))

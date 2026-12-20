@@ -39,9 +39,9 @@ pub fn block_message(msg: &Message, q: &Query, mode: BlockResponse) -> Result<Ve
     } else {
         ResponseCode::NoError
     };
-    let mut resp = Message::error_msg(msg.id(), msg.op_code(), rcode);
-    resp.set_recursion_desired(msg.recursion_desired());
-    resp.set_recursion_available(true);
+    let mut resp = Message::error_msg(msg.metadata.id, msg.metadata.op_code, rcode);
+    resp.metadata.recursion_desired = msg.metadata.recursion_desired;
+    resp.metadata.recursion_available = true;
     resp.add_query(q.clone());
     if mode == BlockResponse::Null {
         // A -> 0.0.0.0, AAAA -> ::, alles andere: leere Antwort (NODATA)
@@ -69,7 +69,7 @@ pub fn block_message(msg: &Message, q: &Query, mode: BlockResponse) -> Result<Ve
 /// Erste A/AAAA-Adresse einer Antwort (für den Standort des Zielservers).
 fn first_ip(wire: &[u8]) -> Option<IpAddr> {
     let m = Message::from_bytes(wire).ok()?;
-    m.answers().iter().find_map(|r| match r.data() {
+    m.answers.iter().find_map(|r| match &r.data {
         RData::A(a) => Some(IpAddr::V4(a.0)),
         RData::AAAA(a) => Some(IpAddr::V6(a.0)),
         _ => None,
@@ -83,14 +83,14 @@ fn describe(wire: &[u8]) -> (&'static str, u32, String) {
     };
     let mut parts: Vec<String> = vec![];
     let mut ttl = u32::MAX;
-    for r in m.answers() {
-        let s = match r.data() {
+    for r in m.answers {
+        let s = match &r.data {
             RData::A(a) => a.0.to_string(),
             RData::AAAA(a) => a.0.to_string(),
             RData::CNAME(c) => format!("CNAME {}", c.0.to_ascii().trim_end_matches('.')),
             _ => continue,
         };
-        ttl = ttl.min(r.ttl());
+        ttl = ttl.min(r.ttl);
         if parts.len() < 6 {
             parts.push(s);
         }
@@ -100,7 +100,7 @@ fn describe(wire: &[u8]) -> (&'static str, u32, String) {
         answer.truncate(200);
     }
     (
-        m.response_code().to_str(),
+        m.metadata.response_code.to_str(),
         if ttl == u32::MAX { 0 } else { ttl },
         answer,
     )
@@ -201,10 +201,11 @@ impl Resolver {
     ) -> Result<Vec<u8>, String> {
         let t0 = std::time::Instant::now();
         let msg = Message::from_bytes(wire).map_err(|e| format!("bad query: {e}"))?;
-        if msg.message_type() != MessageType::Query || msg.op_code() != OpCode::Query {
+        if msg.metadata.message_type != MessageType::Query || msg.metadata.op_code != OpCode::Query
+        {
             return Err("not a query".into());
         }
-        let Some(q) = msg.queries().first() else {
+        let Some(q) = msg.queries.first() else {
             return Err("no question".into());
         };
         let name = q
@@ -256,12 +257,11 @@ impl Resolver {
             name: name.clone(),
             qtype: u16::from(qt),
             qclass: u16::from(q.query_class()),
-            dnssec: msg
-                .extensions()
-                .as_ref()
-                .is_some_and(|e| e.flags().dnssec_ok),
+            dnssec: msg.edns.as_ref().is_some_and(|e| e.flags().dnssec_ok),
         };
-        let looked = self.cache.get(&key, msg.id(), std::time::Instant::now());
+        let looked = self
+            .cache
+            .get(&key, msg.metadata.id, std::time::Instant::now());
         let (hit, bg, stale) = match looked {
             Lookup::Fresh { wire, prefetch } => (Some(wire), prefetch, false),
             Lookup::Stale { wire, refresh } => (Some(wire), refresh, true),
@@ -346,9 +346,10 @@ impl Resolver {
         target: &str,
         qt: RecordType,
     ) -> Result<Vec<u8>, String> {
-        let mut resp = Message::error_msg(msg.id(), msg.op_code(), ResponseCode::NoError);
-        resp.set_recursion_desired(msg.recursion_desired());
-        resp.set_recursion_available(true);
+        let mut resp =
+            Message::error_msg(msg.metadata.id, msg.metadata.op_code, ResponseCode::NoError);
+        resp.metadata.recursion_desired = msg.metadata.recursion_desired;
+        resp.metadata.recursion_available = true;
         resp.add_query(q.clone());
         if qt != RecordType::HTTPS {
             let tname = Name::from_ascii(target).map_err(|e| e.to_string())?;
@@ -358,12 +359,15 @@ impl Resolver {
                 qclass: 1,
                 dnssec: false,
             };
-            let wire = match self.cache.get(&key, msg.id(), std::time::Instant::now()) {
+            let wire = match self
+                .cache
+                .get(&key, msg.metadata.id, std::time::Instant::now())
+            {
                 Lookup::Fresh { wire, .. } | Lookup::Stale { wire, .. } => wire,
                 Lookup::Miss => {
-                    let mut tq = Message::new();
-                    tq.set_id(msg.id());
-                    tq.set_recursion_desired(true);
+                    let mut tq = Message::new(0, MessageType::Query, OpCode::Query);
+                    tq.metadata.id = msg.metadata.id;
+                    tq.metadata.recursion_desired = true;
                     tq.add_query(Query::query(tname.clone(), qt));
                     let bytes = tq.to_bytes().map_err(|e| e.to_string())?;
                     let out = self.upstream.query(bytes).await?;
@@ -372,13 +376,13 @@ impl Resolver {
                 }
             };
             let t = Message::from_bytes(&wire).map_err(|e| e.to_string())?;
-            resp.set_response_code(t.response_code());
+            resp.metadata.response_code = t.metadata.response_code;
             resp.add_answer(Record::from_rdata(
                 q.name().clone(),
                 300,
                 RData::CNAME(hickory_proto::rr::rdata::CNAME(tname)),
             ));
-            for r in t.answers() {
+            for r in t.answers {
                 resp.add_answer(r.clone());
             }
         }
@@ -440,18 +444,16 @@ impl Resolver {
         let Ok(name) = Name::from_ascii(format!("{}.", key.name)) else {
             return;
         };
-        let mut q = Message::new();
-        q.set_id((now_secs() as u16) ^ (std::process::id() as u16));
-        q.set_message_type(MessageType::Query);
-        q.set_op_code(OpCode::Query);
-        q.set_recursion_desired(true);
+        let mut q = Message::new(0, MessageType::Query, OpCode::Query);
+        q.metadata.id = (now_secs() as u16) ^ (std::process::id() as u16);
+        q.metadata.message_type = MessageType::Query;
+        q.metadata.op_code = OpCode::Query;
+        q.metadata.recursion_desired = true;
         let mut query = Query::query(name, RecordType::from(key.qtype));
         query.set_query_class(DNSClass::from(key.qclass));
         q.add_query(query);
         if key.dnssec {
-            let e = q
-                .extensions_mut()
-                .get_or_insert_with(hickory_proto::op::Edns::new);
+            let e = q.edns.get_or_insert_with(hickory_proto::op::Edns::new);
             e.set_dnssec_ok(true);
             e.set_max_payload(1232);
         }
@@ -479,8 +481,8 @@ mod tests {
 
     fn query(t: RecordType) -> (Message, Query) {
         let q = Query::query(Name::from_str("ads.example.com.").unwrap(), t);
-        let mut m = Message::new();
-        m.set_id(9);
+        let mut m = Message::new(0, MessageType::Query, OpCode::Query);
+        m.metadata.id = 9;
         m.add_query(q.clone());
         (m, q)
     }
@@ -491,14 +493,14 @@ mod tests {
         let r =
             Message::from_bytes(&block_message(&m, &q, BlockResponse::NxDomain).unwrap()).unwrap();
         assert_eq!(
-            (r.id(), r.response_code(), r.answers().len()),
+            (r.metadata.id, r.metadata.response_code, r.answers.len()),
             (9, ResponseCode::NXDomain, 0)
         );
         let r =
             Message::from_bytes(&block_message(&m, &q, BlockResponse::Refused).unwrap()).unwrap();
-        assert_eq!(r.response_code(), ResponseCode::Refused);
+        assert_eq!(r.metadata.response_code, ResponseCode::Refused);
         let r = Message::from_bytes(&block_message(&m, &q, BlockResponse::Null).unwrap()).unwrap();
-        assert_eq!(r.response_code(), ResponseCode::NoError);
+        assert_eq!(r.metadata.response_code, ResponseCode::NoError);
         assert_eq!(
             first_ip(&r.to_bytes().unwrap()),
             Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
@@ -513,6 +515,6 @@ mod tests {
         let (mt, qt) = query(RecordType::TXT);
         let r =
             Message::from_bytes(&block_message(&mt, &qt, BlockResponse::Null).unwrap()).unwrap();
-        assert!(r.answers().is_empty());
+        assert!(r.answers.is_empty());
     }
 }

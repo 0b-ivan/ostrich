@@ -267,7 +267,7 @@ async fn doh_und_dot_nutzen_denselben_geraetezugang() {
     assert_eq!(r.headers()["content-type"], "application/dns-message");
     let msg = Message::from_bytes(&r.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(
-        (msg.id(), msg.response_code()),
+        (msg.metadata.id, msg.metadata.response_code),
         (0x1234, ResponseCode::NXDomain)
     );
 
@@ -279,8 +279,8 @@ async fn doh_und_dot_nutzen_denselben_geraetezugang() {
     let r = http.send_request(post).await.unwrap();
     assert_eq!(r.status(), 200);
     let msg = Message::from_bytes(&r.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(msg.response_code(), ResponseCode::NoError);
-    assert_eq!(msg.queries()[0].name().to_ascii(), "frei.block.test.");
+    assert_eq!(msg.metadata.response_code, ResponseCode::NoError);
+    assert_eq!(msg.queries[0].name().to_ascii(), "frei.block.test.");
 
     let sni = format!("tv--{key}.dns.test");
     let tcp = TcpStream::connect(dot_addr).await.unwrap();
@@ -297,12 +297,12 @@ async fn doh_und_dot_nutzen_denselben_geraetezugang() {
         .await
         .expect("DoT-Antwort fehlt");
         let msg = Message::from_bytes(&reply).unwrap();
-        assert_eq!(msg.id(), 0x1234);
+        assert_eq!(msg.metadata.id, 0x1234);
         if name == "block.test" {
-            assert_eq!(msg.response_code(), ResponseCode::NXDomain);
+            assert_eq!(msg.metadata.response_code, ResponseCode::NXDomain);
         } else {
-            assert_eq!(msg.response_code(), ResponseCode::NoError);
-            let RData::CNAME(target) = msg.answers()[0].data() else {
+            assert_eq!(msg.metadata.response_code, ResponseCode::NoError);
+            let RData::CNAME(target) = &msg.answers[0].data else {
                 panic!("CNAME fehlt")
             };
             assert_eq!(target.0.to_ascii(), "forcesafesearch.google.com.");
@@ -350,7 +350,7 @@ async fn ausweichziel_uebernimmt_die_anfrage() {
     let wire = res.handle(&query("frei.test"), None).await.unwrap();
     let msg = Message::from_bytes(&wire).unwrap();
     assert_eq!(
-        (msg.id(), msg.response_code()),
+        (msg.metadata.id, msg.metadata.response_code),
         (0x1234, ResponseCode::NoError)
     );
     let state = res.upstream.status_full();

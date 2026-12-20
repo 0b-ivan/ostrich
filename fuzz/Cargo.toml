@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 base64 = "0.22"
-hickory-proto = { version = "0.25", default-features = false, features = ["std"] }
+hickory-proto = { version = "0.26", default-features = false, features = ["std"] }
 libfuzzer-sys = "0.4"
 ostrich = { path = ".." }
 

@@ -80,11 +80,11 @@ fn v4_private(v: Ipv4Addr) -> bool {
 
 fn svcb(s: &SVCB, owner: &str, f: &Filter, p: &Policy) -> Option<&'static str> {
     // Alias (Priorität 0) oder Dienst-Modus mit eigenem Ziel; "." heißt: der Besitzername selbst.
-    if blocked(f, s.target_name()) {
+    if blocked(f, &s.target_name) {
         return Some("https-ziel");
     }
     if p.rebinding && !is_local(owner, &p.zones) && !f.allow.matches(owner) {
-        for (_, v) in s.svc_params() {
+        for (_, v) in &s.svc_params {
             let bad = match v {
                 SvcParamValue::Ipv4Hint(h) => h.0.iter().any(|a| is_private(IpAddr::V4(a.0))),
                 SvcParamValue::Ipv6Hint(h) => h.0.iter().any(|a| is_private(IpAddr::V6(a.0))),
@@ -103,9 +103,9 @@ pub fn check_answer(m: &Message, qname: &str, f: &Filter, p: &Policy) -> Option<
     if f.check(qname) == Verdict::Allowed {
         return None;
     }
-    for r in m.answers() {
-        let owner = norm(r.name());
-        let ip = match r.data() {
+    for r in &m.answers {
+        let owner = norm(&r.name);
+        let ip = match &r.data {
             RData::CNAME(c) => {
                 if blocked(f, &c.0) {
                     return Some("cname-tarnung");
@@ -113,7 +113,7 @@ pub fn check_answer(m: &Message, qname: &str, f: &Filter, p: &Policy) -> Option<
                 continue;
             }
             RData::HTTPS(h) => {
-                if let Some(why) = svcb(h, &owner, f, p) {
+                if let Some(why) = svcb(&h.0, &owner, f, p) {
                     return Some(why);
                 }
                 continue;
