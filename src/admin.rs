@@ -214,7 +214,22 @@ pub(crate) fn page_head(
     head: &str,
 ) -> Resp {
     let nav = if show_nav {
-        let items: String = nav_items()
+        let mut nav_list: Vec<(&str, String)> = nav_items()
+            .into_iter()
+            .map(|(k, n)| (k, n.into()))
+            .collect();
+        let open = crate::watch::COUNT.load(std::sync::atomic::Ordering::Relaxed);
+        if who().is_none() && (open > 0 || current == "notices") {
+            nav_list.push((
+                "notices",
+                if open > 0 {
+                    format!("Meldungen · {open}")
+                } else {
+                    "Meldungen".into()
+                },
+            ));
+        }
+        let items: String = nav_list
             .iter()
             .map(|(k, n)| {
                 format!(
@@ -816,6 +831,48 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             );
             page("devices", "Profil per QR laden", &body, true, mode)
         }
+        (Method::GET, "/notices") => crate::watch::notices_page(&app, mode),
+        (Method::POST, "/notices/dismiss") => {
+            let id = f("id").to_string();
+            let _ = app.store.update(|s| {
+                if !s.dismissed.contains(&id) {
+                    s.dismissed.push(id.clone());
+                    let n = s.dismissed.len();
+                    if n > 50 {
+                        s.dismissed.drain(..n - 50);
+                    }
+                }
+            });
+            crate::watch::refresh_count(&app);
+            redirect("/notices", None)
+        }
+        (Method::POST, "/notices/updates") => {
+            let on = f("value") == "an";
+            let _ = app.store.update(|s| s.update_check = Some(on));
+            crate::watch::refresh_count(&app);
+            redirect("/notices", None)
+        }
+        (Method::POST, "/notices/unbound") => {
+            // Nur umschalten, wenn der lokale Resolver jetzt wirklich antwortet. Der bisherige Upstream bleibt Ausweichziel.
+            let shadow = app.cfg.shadow_upstream.clone();
+            if shadow.is_empty() || app.upstream.probe(&shadow).await.is_err() {
+                return redirect("/notices", None);
+            }
+            let prev = app.upstream.active_url().filter(|u| *u != shadow);
+            let fbs: Vec<String> = prev.into_iter().collect();
+            let ok = app
+                .store
+                .update(|s| {
+                    s.upstream = Some(shadow.clone());
+                    s.upstream_fallback = Some(fbs.clone());
+                })
+                .is_ok();
+            if ok {
+                app.upstream.set(shadow, fbs);
+            }
+            crate::watch::refresh_count(&app);
+            redirect("/notices", None)
+        }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query, mode),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query, mode),
         (Method::GET, "/map/events") if app.geo.enabled() => crate::views::map_events(&app, &query),
@@ -850,11 +907,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 let Some(up) = pick(f("up"), f("up_url")) else {
                     return redirect("/settings?m=up_url", None);
                 };
-                let Ok(up) = crate::upstream::validate_public(&up, 200).await else {
+                let Ok(up) = crate::upstream::validate_upstream(&up, 200).await else {
                     return redirect("/settings?m=up_url", None);
                 };
                 let fb = match pick(f("fb"), f("fb_url")) {
-                    Some(u) => match crate::upstream::validate_public(&u, 200).await {
+                    Some(u) => match crate::upstream::validate_upstream(&u, 200).await {
                         Err(_) => return redirect("/settings?m=up_url", None),
                         Ok(u) if u != up => Some(u),
                         Ok(_) => None,

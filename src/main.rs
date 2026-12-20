@@ -226,6 +226,7 @@ async fn run() -> Result<(), String> {
         list_status: Mutex::new(vec![]),
         sets: Mutex::new(Default::default()),
         jwks: Mutex::new((0, String::new())),
+        watch: Default::default(),
     });
     app.reload_lists().await;
     if geo.enabled() {
@@ -299,6 +300,8 @@ async fn run() -> Result<(), String> {
             eprintln!("cache: {started} Anfragen für {total} beliebte Domains vorab gestellt");
         });
     }
+
+    ostrich::watch::spawn(app.clone());
 
     // TLS: eigene Dateien oder ACME (Zertifikat unter data/tls/).
     let (cert, key) = if !cfg.acme_domain.is_empty() {

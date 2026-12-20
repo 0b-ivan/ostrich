@@ -88,9 +88,29 @@ impl Upstream {
     pub async fn probe(&self, url: &str) -> Result<u32, String> {
         let q = Bytes::from(probe_query());
         let t0 = Instant::now();
-        let r = self.client.post(url, q.clone(), 4).await?;
+        let r = Wire(&self.client).post(url, q.clone(), 4).await?;
         if r.len() < 12 || r[0..2] != q[0..2] || r[2] & 0x80 == 0 || r[3] & 0x0f != 0 {
             return Err("Antwort ist keine gültige DNS-Antwort".into());
+        }
+        Ok(t0.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32)
+    }
+
+    /// Adresse des Upstreams, der gerade Anfragen bekommt (der erste gesunde).
+    pub fn active_url(&self) -> Option<String> {
+        self.status_full()
+            .into_iter()
+            .find(|t| t.active)
+            .map(|t| t.url)
+    }
+
+    /// Dauer einer A-Anfrage für `name` an genau diese Adresse in ms (für Vergleich und Vorwärmen). Ändert
+    /// den Zustand der Upstream-Liste nicht.
+    pub async fn time_url(&self, url: &str, name: &str) -> Result<u32, String> {
+        let q = name_query(name).ok_or("ungültiger Name")?;
+        let t0 = Instant::now();
+        let r = Wire(&self.client).post(url, Bytes::from(q), 8).await?;
+        if r[3] & 0x0f > 3 {
+            return Err("Fehlerantwort".into());
         }
         Ok(t0.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32)
     }
@@ -135,7 +155,8 @@ impl Upstream {
     }
 
     pub async fn query(&self, wire: Vec<u8>) -> Result<Vec<u8>, String> {
-        self.query_with(&self.client, Bytes::from(wire)).await
+        self.query_with(&Wire(&self.client), Bytes::from(wire))
+            .await
     }
 
     async fn query_with(
@@ -176,6 +197,98 @@ impl Upstream {
         }
         Err(last.unwrap_or_else(|| "kein Upstream".into()))
     }
+}
+
+/// Wählt je Adresse den Weg: `dns://host:port` ist Klartext-DNS (UDP, bei Abschneiden TCP), alles andere DoH.
+struct Wire<'a>(&'a HttpsClient);
+
+impl DohTransport for Wire<'_> {
+    async fn post(&self, url: &str, wire: Bytes, secs: u64) -> Result<Vec<u8>, String> {
+        match url.strip_prefix("dns://") {
+            Some(addr) => plain_dns(addr, &wire, secs).await,
+            None => self.0.post(url, wire, secs).await,
+        }
+    }
+}
+
+/// Klartext-DNS an einen lokalen Resolver (z. B. Unbound). UDP; ist die Antwort abgeschnitten (TC), TCP.
+async fn plain_dns(addr: &str, wire: &[u8], secs: u64) -> Result<Vec<u8>, String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let limit = Duration::from_secs(secs);
+    let work = async {
+        let target = tokio::net::lookup_host(addr)
+            .await
+            .map_err(|e| format!("upstream: {e}"))?
+            .next()
+            .ok_or("upstream: Adresse nicht auflösbar")?;
+        let bind = if target.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        };
+        let sock = tokio::net::UdpSocket::bind(bind)
+            .await
+            .map_err(|e| format!("upstream: {e}"))?;
+        sock.connect(target)
+            .await
+            .map_err(|e| format!("upstream: {e}"))?;
+        sock.send(wire)
+            .await
+            .map_err(|e| format!("upstream: {e}"))?;
+        let mut buf = vec![0u8; 65_535];
+        let n = sock
+            .recv(&mut buf)
+            .await
+            .map_err(|e| format!("upstream: {e}"))?;
+        buf.truncate(n);
+        if buf.len() >= 4 && buf[2] & 0x02 != 0 {
+            let mut tcp = tokio::net::TcpStream::connect(target)
+                .await
+                .map_err(|e| format!("upstream: {e}"))?;
+            let len = u16::try_from(wire.len()).map_err(|_| "upstream: Anfrage zu lang")?;
+            let mut out = len.to_be_bytes().to_vec();
+            out.extend_from_slice(wire);
+            tcp.write_all(&out)
+                .await
+                .map_err(|e| format!("upstream: {e}"))?;
+            let mut l = [0u8; 2];
+            tcp.read_exact(&mut l)
+                .await
+                .map_err(|e| format!("upstream: {e}"))?;
+            let mut body = vec![0u8; u16::from_be_bytes(l) as usize];
+            tcp.read_exact(&mut body)
+                .await
+                .map_err(|e| format!("upstream: {e}"))?;
+            buf = body;
+        }
+        check_response(wire, &buf)?;
+        Ok(buf)
+    };
+    tokio::time::timeout(limit, work)
+        .await
+        .map_err(|_| "upstream timeout".to_string())?
+}
+
+/// Prüft die Adresse eines Upstreams aus der Oberfläche: `dns://host:port` (Klartext, auch lokal, für einen
+/// Resolver auf demselben Rechner) oder eine öffentliche https-Adresse. Nur der Admin kommt hierher.
+pub async fn validate_upstream(s: &str, max_len: usize) -> Result<String, String> {
+    let s = s.trim();
+    if let Some(addr) = s.strip_prefix("dns://") {
+        let ok = addr.len() <= 100
+            && addr.rsplit_once(':').is_some_and(|(h, p)| {
+                !h.is_empty()
+                    && p.parse::<u16>().is_ok_and(|p| p > 0)
+                    && h.chars().all(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']')
+                    })
+            });
+        return if ok {
+            Ok(s.to_string())
+        } else {
+            Err("erwartet dns://host:port".into())
+        };
+    }
+    validate_public(s, max_len).await
 }
 
 trait DohTransport {
@@ -258,6 +371,27 @@ pub(crate) fn check_response(query: &[u8], resp: &[u8]) -> Result<(), String> {
         return bad("Frage passt nicht");
     }
     Ok(())
+}
+
+/// DNS-Anfrage „name A“ mit zufälliger ID. `None`, wenn der Name nicht als DNS-Name taugt.
+pub fn name_query(name: &str) -> Option<Vec<u8>> {
+    static N: AtomicU32 = AtomicU32::new(0x1234);
+    let id = (N.fetch_add(0x9e37, Ordering::Relaxed) >> 3) as u16;
+    let mut q = id.to_be_bytes().to_vec();
+    q.extend_from_slice(&[0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]);
+    let name = name.trim_end_matches('.');
+    if name.is_empty() || name.len() > 253 {
+        return None;
+    }
+    for l in name.split('.') {
+        if l.is_empty() || l.len() > 63 || !l.is_ascii() {
+            return None;
+        }
+        q.push(l.len() as u8);
+        q.extend_from_slice(l.as_bytes());
+    }
+    q.extend_from_slice(&[0, 0, 1, 0, 1]);
+    Some(q)
 }
 
 /// DNS-Anfrage „example.com A“ als Testanfrage.
@@ -543,6 +677,61 @@ mod tests {
         u.set("a".into(), vec![]);
         u.query_with(&fake, q).await.unwrap();
         assert_eq!(fake.versuche.take(), [("a".into(), 5)]);
+    }
+
+    #[tokio::test]
+    async fn klartext_upstream_beantwortet_und_faellt_auf_tcp_zurueck() {
+        // Falscher Server: UDP antwortet abgeschnitten (TC), TCP liefert die volle Antwort.
+        let udp = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = udp.local_addr().unwrap().port();
+        let tcp = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let mut b = [0u8; 512];
+            let (n, from) = udp.recv_from(&mut b).await.unwrap();
+            let mut r = b[..n].to_vec();
+            r[2] |= 0x82; // Antwort + abgeschnitten
+            udp.send_to(&r, from).await.unwrap();
+        });
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut c, _) = tcp.accept().await.unwrap();
+            let mut l = [0u8; 2];
+            c.read_exact(&mut l).await.unwrap();
+            let mut q = vec![0u8; u16::from_be_bytes(l) as usize];
+            c.read_exact(&mut q).await.unwrap();
+            q[2] |= 0x80;
+            q[3] |= 0x80;
+            c.write_all(&(q.len() as u16).to_be_bytes()).await.unwrap();
+            c.write_all(&q).await.unwrap();
+        });
+        let q = probe_query();
+        let r = plain_dns(&format!("127.0.0.1:{port}"), &q, 3)
+            .await
+            .unwrap();
+        assert_eq!(r[2] & 0x82, 0x80, "TCP-Antwort, nicht abgeschnitten");
+        assert!(plain_dns("127.0.0.1:1", &q, 1).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn klartext_adresse_pruefen() {
+        assert!(validate_upstream("dns://127.0.0.1:5335", 200).await.is_ok());
+        assert!(validate_upstream("dns://unbound:53", 200).await.is_ok());
+        assert!(validate_upstream("dns://[::1]:5335", 200).await.is_ok());
+        assert!(validate_upstream("dns://127.0.0.1", 200).await.is_err());
+        assert!(validate_upstream("dns://:53", 200).await.is_err());
+        assert!(validate_upstream("dns://a/b:53", 200).await.is_err());
+        assert!(validate_upstream("http://x.net", 200).await.is_err());
+    }
+
+    #[test]
+    fn name_anfrage() {
+        let q = name_query("Example.com.").unwrap();
+        assert_eq!(&q[12..], b"\x07Example\x03com\x00\x00\x01\x00\x01");
+        assert!(name_query("").is_none());
+        assert!(name_query("a..b").is_none());
+        assert!(name_query(&"a".repeat(64)).is_none());
     }
 
     #[test]

@@ -12,13 +12,15 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `dot_listen`, `dot_domain` | aus | DoT (Port 853), Hostname `<gerät>--<schlüssel>.<dot_domain>`, braucht Wildcard-Zertifikat |
 | `dns_listen`, `dns_allow` | aus | klassisches DNS, nur für die erlaubten Netze (Standard Loopback und private Netze) |
 | `trusted_proxies` | Loopback, private Netze | Reverse-Proxys, deren `X-Forwarded-For` für die Client-Adresse gilt |
-| `upstream` | Quad9 (DoH) | erster Upstream, nur `https://` |
+| `upstream` | Quad9 (DoH) | erster Upstream: `https://…` (DoH) oder `dns://host:port` (Klartext-DNS an einen lokalen Resolver wie Unbound) |
 | `upstream_fallback` | leer | Ausweich-Upstreams der Reihe nach, wenn der erste ausfällt |
 | `data_dir` | `/data` | Zustand, Listen, Log, Statistik, Cache |
 | `lists`, `list_update_hours` | leer, 24 | Blocklisten (URL oder Pfad), Update-Intervall |
 | `allow`, `deny` | leer | Start-Regeln (nur beim ersten Start) |
 | `cache_size` | 4096 | Einträge im Antwort-Cache (0 = aus) |
 | `serve_stale_hours` | 24 | abgelaufene Antworten so lange noch liefern (0 = aus) |
+| `shadow_upstream` | `dns://127.0.0.1:5335` | lokaler Resolver (Unbound), der vorgewärmt und mit dem aktiven Upstream verglichen wird; leer = aus. Ostrich empfiehlt nur, schaltet nie selbst um |
+| `update_check` | an | alle 6 Std. bei GitHub nach einer neuen Version fragen (auch unter „Meldungen“ abschaltbar) |
 | `preheat_top` | 500 | nach dem Start so viele der meistgefragten Domains vorab auflösen (0 = aus) |
 | `prefetch_max` | 4 | gleichzeitige Erneuerungen im Hintergrund (0 = aus) |
 | `rebinding_protection`, `local_zones` | an, lokale Zonen | private Adressen für öffentliche Namen verwerfen, Ausnahmen |

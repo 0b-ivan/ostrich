@@ -76,6 +76,11 @@ pub struct Config {
     pub rebinding_protection: bool,
     /// Zonen, in denen private Adressen erlaubt sind.
     pub local_zones: Vec<String>,
+    /// Lokaler Resolver (Unbound), der mitläuft, vorgewärmt und mit dem aktiven Upstream verglichen wird.
+    /// Leer = aus. Ostrich empfiehlt den Wechsel, schaltet aber nie selbst um.
+    pub shadow_upstream: String,
+    /// Auf neue Version prüfen (GitHub-Releases, alle 6 Std.). In den Meldungen abschaltbar.
+    pub update_check: bool,
     /// Weltkarte für die Standorte der Zielserver einschalten.
     pub map_enabled: bool,
     /// Eigene Quelle für die Standort-Datenbank (gzip-CSV). Leer = DB-IP Lite City, aktueller Monat.
@@ -129,6 +134,8 @@ impl Default for Config {
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),
+            shadow_upstream: "dns://127.0.0.1:5335".into(),
+            update_check: true,
             map_enabled: false,
             map_db_url: String::new(),
             server_lat: None,

@@ -1009,7 +1009,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("gespeichert") => "Gespeichert.",
         Some("geloescht") => "Gelöscht.",
         Some("up_url") => {
-            "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host)."
+            "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (https:// mit öffentlichem Host oder dns://host:port)."
         }
         Some("up_test") => {
             "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen."
@@ -1093,6 +1093,7 @@ pub const UPSTREAM_PRESETS: &[(&str, &str)] = &[
     ),
     ("cloudflare", "https://cloudflare-dns.com/dns-query"),
     ("nextdns", "https://dns.nextdns.io"),
+    ("unbound", "dns://127.0.0.1:5335"),
 ];
 
 pub fn preset_url(key: &str) -> Option<&'static str> {
@@ -1111,6 +1112,10 @@ fn upstream_fields(app: &App) -> String {
         ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
         ("cloudflare", "Cloudflare (ohne Filter)"),
         ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
+        (
+            "unbound",
+            "Unbound (lokal, fragt selbst nach, kein Anbieter)",
+        ),
     ];
     let row = |title: &str, name: &str, cur: Option<&crate::upstream::TargetStatus>| {
         let preset = cur.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c.url));
@@ -1163,12 +1168,12 @@ fn upstream_fields(app: &App) -> String {
             }
         };
         format!(
-            "<div class=\"uprow\"><label>{title}<select name=\"{name}\">{o}</select></label><div class=\"upstate\">{state}</div><label class=\"upcustom\">Eigene Adresse<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query\" maxlength=\"200\"></label></div>",
+            "<div class=\"uprow\"><label>{title}<select name=\"{name}\">{o}</select></label><div class=\"upstate\">{state}</div><label class=\"upcustom\">Eigene Adresse<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query oder dns://host:port\" maxlength=\"200\"></label></div>",
             esc(val)
         )
     };
     format!(
-        "<h2>Upstream</h2>{}{}<p class=\"mute\">Nur DoH über https. Jede Adresse wird beim Speichern getestet. Der Anbieter sieht jede Domain, die du aufrufst.</p>",
+        "<h2>Upstream</h2>{}{}<p class=\"mute\">DoH über https oder Klartext-DNS an einen lokalen Resolver (dns://host:port, z. B. Unbound). Jede Adresse wird beim Speichern getestet. Ein DoH-Anbieter sieht jede Domain, die du aufrufst.</p>",
         row("Upstream", "up", st.first()),
         row("Ausweichziel", "fb", st.get(1)),
     )

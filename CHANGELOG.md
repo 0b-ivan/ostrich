@@ -5,6 +5,13 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Unbound läuft als Sidecar in der Compose-Datei mit (nur 127.0.0.1:5335, DNSSEC). Ostrich wärmt ihn mit den meistgefragten Domains vor und vergleicht ihn mit dem aktiven Upstream. Ist er warm, erscheint die Empfehlung zum Umschalten. Umgeschaltet wird nur auf Knopfdruck. Dafür versteht Ostrich Klartext-DNS als Upstream (`dns://host:port`).
+- Meldungen: neuer Menüpunkt mit „Neue Version verfügbar“ (GitHub-Releases, abschaltbar) und der Unbound-Empfehlung, Meldungen lassen sich ausblenden. API: `GET /api/v1/notifications`.
+
+### Geändert
+- Rust-Edition 2024.
+
 ## [0.3.0] - 2026-12-20
 
 ### Hinzugefügt

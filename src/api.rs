@@ -58,6 +58,11 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/v1/log?limit=n", "letzte Anfragen"),
     (
         "GET",
+        "/api/v1/notifications",
+        "offene Meldungen (neue Version, Empfehlung für den lokalen Resolver) und dessen Zustand",
+    ),
+    (
+        "GET",
         "/api/v1/sync",
         "geteilter Stand für Folge-Nodes (ohne Admin-Passwort)",
     ),
@@ -337,6 +342,7 @@ pub async fn handle(
                 "commit": crate::COMMIT,
             }))
         }
+        (Method::GET, "/api/v1/notifications") => ok(crate::watch::api_json(app)),
         (Method::GET, "/api/v1/sync") => match crate::sync::export(&app.store.snapshot()) {
             Ok(t) => (StatusCode::OK, t),
             Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "Export fehlgeschlagen"),
