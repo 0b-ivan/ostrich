@@ -39,7 +39,6 @@ pub struct App {
     /// Geladene Domainmengen je Quell-URL. Jede Quelle liegt nur einmal im Speicher, egal wie viele Profile sie nutzen.
     pub sets: Mutex<SetCache>,
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)
-    pub jwks: Mutex<(u64, String)>,
     /// Beobachter: neue Version, Vergleich mit dem lokalen Resolver.
     pub watch: crate::watch::Watch,
     pub oidc: crate::oidc::Oidc,

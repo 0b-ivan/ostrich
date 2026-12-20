@@ -169,7 +169,7 @@ pub fn notices(app: &App) -> Vec<Notice> {
 }
 
 /// Seite „Meldungen“.
-pub fn notices_page(app: &App, mode: crate::admin::Mode) -> crate::admin::Resp {
+pub fn notices_page(app: &App) -> crate::admin::Resp {
     use crate::admin::esc;
     let mut b = String::from("<div class=\"row\"><h1>Meldungen</h1></div>");
     let list = notices(app);
@@ -224,7 +224,7 @@ pub fn notices_page(app: &App, mode: crate::admin::Mode) -> crate::admin::Resp {
         if on { "aus" } else { "an" },
         if on { "Ausschalten" } else { "Einschalten" }
     ));
-    crate::admin::page("notices", "Meldungen", &b, true, mode)
+    crate::admin::page("notices", "Meldungen", &b, true)
 }
 
 /// Für die API: offene Meldungen und Zustand des lokalen Resolvers.
