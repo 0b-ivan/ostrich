@@ -66,6 +66,22 @@ pub fn block_message(msg: &Message, q: &Query, mode: BlockResponse) -> Result<Ve
     resp.to_bytes().map_err(|e| e.to_string())
 }
 
+/// Anfrage an den Upstream: Frage, ID, RD und das DO-Bit des Clients, sonst nichts. Alle EDNS-Optionen des
+/// Clients (Client-Subnetz, Cookie, Padding, Keepalive …) werden nicht weitergegeben: Sie würden Angaben über den
+/// Client an den Upstream tragen und ihre Antwort stünde danach im gemeinsamen Cache.
+fn upstream_query(msg: &Message, q: &Query) -> Result<Vec<u8>, String> {
+    let mut out = Message::new(msg.metadata.id, MessageType::Query, OpCode::Query);
+    out.metadata.recursion_desired = msg.metadata.recursion_desired;
+    out.add_query(q.clone());
+    if let Some(e) = &msg.edns {
+        let mut n = hickory_proto::op::Edns::new();
+        n.set_dnssec_ok(e.flags().dnssec_ok);
+        n.set_max_payload(1232);
+        out.edns = Some(n);
+    }
+    out.to_bytes().map_err(|e| e.to_string())
+}
+
 /// Erste A/AAAA-Adresse einer Antwort (für den Standort des Zielservers).
 fn first_ip(wire: &[u8]) -> Option<IpAddr> {
     let m = Message::from_bytes(wire).ok()?;
@@ -305,7 +321,10 @@ impl Resolver {
             return Ok(hit);
         }
         let started = std::time::Instant::now();
-        let upstream = self.upstream.query(wire.to_vec()).await;
+        let upstream = match upstream_query(&msg, q) {
+            Ok(bytes) => self.upstream.query(bytes).await,
+            Err(e) => Err(e),
+        };
         let ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         match upstream {
             Ok(out) => {
@@ -524,5 +543,37 @@ mod tests {
         let r =
             Message::from_bytes(&block_message(&mt, &qt, BlockResponse::Null).unwrap()).unwrap();
         assert!(r.answers.is_empty());
+    }
+
+    #[test]
+    fn upstream_anfrage_ohne_edns_optionen_des_clients() {
+        use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption};
+        let (mut m, q) = query(RecordType::A);
+        m.metadata.recursion_desired = true;
+        let mut e = hickory_proto::op::Edns::new();
+        e.set_dnssec_ok(true);
+        e.set_max_payload(4096);
+        // Client-Subnetz (Code 8) mit 192.0.2.0/24
+        e.options_mut()
+            .insert(EdnsOption::Unknown(8, vec![0, 1, 24, 0, 192, 0, 2]));
+        m.edns = Some(e);
+        let wire = upstream_query(&m, &q).unwrap();
+        let r = Message::from_bytes(&wire).unwrap();
+        assert_eq!(r.metadata.id, 9);
+        assert!(r.metadata.recursion_desired);
+        assert_eq!(r.queries.len(), 1);
+        let e = r.edns.expect("EDNS bleibt für das DO-Bit");
+        assert!(e.flags().dnssec_ok);
+        assert_eq!(e.max_payload(), 1232);
+        assert!(e.option(EdnsCode::Subnet).is_none());
+        assert!(e.options().as_ref().is_empty(), "keine Optionen");
+        // Ohne EDNS beim Client auch keins zum Upstream.
+        let (m2, q2) = query(RecordType::A);
+        assert!(
+            Message::from_bytes(&upstream_query(&m2, &q2).unwrap())
+                .unwrap()
+                .edns
+                .is_none()
+        );
     }
 }
