@@ -49,6 +49,62 @@ pub fn url_ok(u: &str) -> bool {
         && !name.eq_ignore_ascii_case("localhost")
 }
 
+/// Keine private, Loopback-, Link-local-, CGNAT-, ULA- oder Multicast-Adresse.
+pub fn public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || v.is_documentation()
+                || (o[0] == 100 && (o[1] & 0xC0) == 64)
+                || o[0] == 0
+                || o[0] >= 240)
+        }
+        IpAddr::V6(v) => {
+            if let Some(m) = v.to_ipv4_mapped() {
+                return public_ip(IpAddr::V4(m));
+            }
+            let s = v.segments();
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xFE00) == 0xFC00
+                || (s[0] & 0xFFC0) == 0xFE80)
+        }
+    }
+}
+
+/// Löst den Host auf und verlangt, dass alle Adressen öffentlich sind.
+async fn host_public(url: &str) -> bool {
+    let host = url
+        .strip_prefix("https://")
+        .and_then(|r| r.split(['/', '?', '#']).next())
+        .unwrap_or("");
+    let target = if host.contains(':') {
+        host.to_string()
+    } else {
+        format!("{host}:443")
+    };
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tokio::net::lookup_host(target),
+    )
+    .await
+    {
+        Ok(Ok(addrs)) => {
+            let v: Vec<_> = addrs.collect();
+            !v.is_empty() && v.iter().all(|a| public_ip(a.ip()))
+        }
+        _ => false,
+    }
+}
+
 pub fn read(app: &App, uid: &str) -> Option<(&'static str, Vec<u8>)> {
     let b = std::fs::read(file(app, uid)?).ok()?;
     Some((kind(&b)?, b))
@@ -66,10 +122,16 @@ pub async fn refresh(app: Arc<App>, uid: String, url: String) {
     if path.is_file() && std::fs::read_to_string(&url_file).is_ok_and(|u| u == url) {
         return;
     }
-    if !url_ok(&url) {
+    if !url_ok(&url) || !host_public(&url).await {
         return;
     }
-    let Ok(bytes) = crate::upstream::fetch_bytes(&app.client, &url, MAX_BYTES).await else {
+    // Weiterleitungen folgt der Client nicht (Status 3xx zählt als Fehler). Kurzes Zeitlimit.
+    let Ok(Ok(bytes)) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        crate::upstream::fetch_bytes(&app.client, &url, MAX_BYTES),
+    )
+    .await
+    else {
         return;
     };
     if kind(&bytes).is_none() {
@@ -106,6 +168,28 @@ mod tests {
         assert!(!url_ok("https://intern/a.png"));
         assert!(!url_ok("https://x.example@evil.de/a.png"));
         assert!(!url_ok("https://[::1]/a.png"));
+    }
+
+    #[test]
+    fn nur_oeffentliche_adressen() {
+        for ip in [
+            "127.0.0.1",
+            "10.0.0.5",
+            "192.168.1.1",
+            "172.16.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:10.0.0.1",
+        ] {
+            assert!(!public_ip(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["1.1.1.1", "93.184.216.34", "2606:4700::1111"] {
+            assert!(public_ip(ip.parse().unwrap()), "{ip}");
+        }
     }
 
     #[test]
