@@ -39,7 +39,13 @@ pub fn devices_of<'a>(st: &'a State, id: &str) -> Vec<&'a str> {
         .filter(|d| {
             d.profile == id || (id == STANDARD && !st.profiles.iter().any(|p| p.id == d.profile))
         })
-        .map(|d| d.name.as_str())
+        .map(|d| {
+            if d.label.is_empty() {
+                d.name.as_str()
+            } else {
+                d.label.as_str()
+            }
+        })
         .collect()
 }
 

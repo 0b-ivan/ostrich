@@ -795,16 +795,17 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 query.get("name").map(String::as_str).unwrap_or(""),
             );
             let n = esc(name);
+            let shown = esc(&app.store.snapshot().device_label(name));
             let (title, text, url, btn) = match action {
                 "delete" => (
                     "Zugang löschen",
-                    format!("Den Zugang von <b>{n}</b> löschen? Das Gerät hat sofort kein DNS mehr, bis es einen neuen Schlüssel bekommt. Das lässt sich nicht rückgängig machen."),
+                    format!("Den Zugang von <b>{shown}</b> löschen? Das Gerät hat sofort kein DNS mehr, bis es einen neuen Schlüssel bekommt. Das lässt sich nicht rückgängig machen."),
                     "/setup/delete",
                     "[ Löschen ]",
                 ),
                 "rotate" => (
                     "Neu anmelden",
-                    format!("<b>{n}</b> bekommt einen neuen Schlüssel. Der alte gilt sofort nicht mehr, das Gerät hat kein DNS, bis du es mit der neuen Anleitung eingerichtet hast."),
+                    format!("<b>{shown}</b> bekommt einen neuen Schlüssel. Der alte gilt sofort nicht mehr, das Gerät hat kein DNS, bis du es mit der neuen Anleitung eingerichtet hast."),
                     "/setup/rotate",
                     "[ Neuen Schlüssel erzeugen ]",
                 ),
@@ -822,26 +823,54 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             page("devices", title, &body, true, mode)
         }
         (Method::POST, "/setup/new") | (Method::POST, "/setup/rotate") => {
-            let name = f("name").to_string();
+            let typed = f("name").to_string();
             let rotate = path == "/setup/rotate";
             let st = app.store.snapshot();
-            let exists = st.devices.iter().any(|d| d.name == name);
-            if !crate::ident::valid_label(&name, 32)
-                || exists == !rotate
-                || (!rotate && st.devices.len() >= 50)
-            {
+            if !crate::ident::valid_label(&typed, 32) || (!rotate && st.devices.len() >= 50) {
                 return redirect("/setup?m=name", None);
             }
-            let profile_choice = if rotate {
-                st.devices
-                    .iter()
-                    .find(|d| d.name == name)
-                    .map(|d| d.profile.clone())
-                    .unwrap_or_else(|| crate::state::STANDARD.into())
-            } else if st.profiles.iter().any(|p| p.id == f("profile")) {
-                f("profile").to_string()
+            // `name` ist die interne Kennung (Log, Statistik, Adresse), `label` der angezeigte Name.
+            // Geräte von Mitgliedern bekommen eine Zufalls-Kennung. Das Label ist nur bei diesem Nutzer eindeutig,
+            // so können zwei Nutzer beide „handy“ nennen, ohne voneinander zu wissen.
+            let (name, label, profile_choice) = if rotate {
+                let Some(d) = st.devices.iter().find(|d| d.name == typed) else {
+                    return redirect("/setup?m=name", None);
+                };
+                (typed.clone(), d.label.clone(), d.profile.clone())
             } else {
-                crate::state::STANDARD.into()
+                let profile_choice = if st.profiles.iter().any(|p| p.id == f("profile")) {
+                    f("profile").to_string()
+                } else {
+                    crate::state::STANDARD.into()
+                };
+                let owner = st
+                    .find_profile(&profile_choice)
+                    .and_then(|p| p.owner.clone());
+                match owner {
+                    Some(u) => {
+                        let taken = st
+                            .devices
+                            .iter()
+                            .filter(|d| st.device_owner(&d.name) == Some(u.as_str()))
+                            .any(|d| st.device_label(&d.name).eq_ignore_ascii_case(&typed));
+                        if taken {
+                            return redirect("/setup?m=name", None);
+                        }
+                        let id = (0..20)
+                            .map(|_| crate::live::new_device_id())
+                            .find(|c| !st.devices.iter().any(|d| d.name == *c));
+                        let Some(id) = id else {
+                            return redirect("/setup?m=fehler", None);
+                        };
+                        (id, typed.clone(), profile_choice)
+                    }
+                    None => {
+                        if st.devices.iter().any(|d| d.name == typed) {
+                            return redirect("/setup?m=name", None);
+                        }
+                        (typed.clone(), String::new(), profile_choice)
+                    }
+                }
             };
             let key = crate::live::new_device_key();
             let (hash, n2, now) = (crate::live::hash_key(&key), name.clone(), now_secs());
@@ -850,6 +879,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 .update(|s| {
                     s.devices.retain(|d| d.name != n2);
                     s.devices.push(crate::state::DeviceKey {
+                        label,
                         name: n2,
                         hash,
                         created: now,
@@ -2108,7 +2138,15 @@ fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let mut t = String::new();
     t.push_str(&row("Domain", format!("<code>{}</code>", esc(&e.qname))));
     t.push_str(&row("Typ", esc(&e.qtype)));
-    t.push_str(&row("Gerät", dash(e.device.as_deref().unwrap_or(""))));
+    t.push_str(&row(
+        "Gerät",
+        dash(
+            &e.device
+                .as_deref()
+                .map(|n| app.store.snapshot().device_label(n))
+                .unwrap_or_default(),
+        ),
+    ));
     t.push_str(&row(
         "Zeit",
         format!(
@@ -2191,7 +2229,9 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         .filter(|e| {
             suche.is_empty()
                 || e.qname.contains(&suche)
-                || e.device.as_deref().is_some_and(|d| d.contains(&suche))
+                || e.device.as_deref().is_some_and(|d| {
+                    d.contains(&suche) || profs.device_label(d).to_lowercase().contains(&suche)
+                })
         })
         .take(200)
         .collect();
@@ -2211,9 +2251,10 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         .iter()
         .map(|d| {
             format!(
-                "<option value=\"{0}\"{1}>{0}</option>",
+                "<option value=\"{0}\"{1}>{2}</option>",
                 esc(d),
-                sel(d, geraet)
+                sel(d, geraet),
+                esc(&profs.device_label(d))
             )
         })
         .collect();
@@ -2269,7 +2310,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
                 if e.blocked { " blocked" } else { "" },
                 time_string(e.ts),
                 esc(&e.qtype),
-                esc(e.device.as_deref().unwrap_or("–")),
+                esc(&e.device.as_deref().map_or_else(|| "–".to_string(), |d| profs.device_label(d))),
                 pf = esc(&device_profile(&profs, e.device.as_deref())),
             ));
         }

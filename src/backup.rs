@@ -475,6 +475,12 @@ pub async fn plan(
                 continue;
             }
             let mut d = d.clone();
+            d.label = d
+                .label
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(32)
+                .collect();
             if !next.profiles.iter().any(|p| p.id == d.profile) {
                 warn.push(format!(
                     "Gerät „{}“: Profil „{}“ fehlt, jetzt „Standard“",
@@ -776,6 +782,7 @@ mod tests {
         kid.name = "Fokus".into();
         st.profiles.push(kid);
         st.devices.push(DeviceKey {
+            label: String::new(),
             name: "pixel".into(),
             hash: "a".repeat(64),
             created: 1,
@@ -885,6 +892,7 @@ mod tests {
             ..Default::default()
         });
         ex.devices.push(DeviceKey {
+            label: String::new(),
             name: "a b".into(),
             hash: "zz".into(),
             created: 0,

@@ -139,7 +139,14 @@ fn table(app: &App) -> String {
             } else {
                 ago(now.saturating_sub(a.last))
             };
-            let n = esc(&name);
+            let owner_tag = if crate::admin::who().is_none() {
+                st.device_owner(&name)
+                    .map(|u| format!(" <span class=\"mute\">· {}</span>", esc(u)))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let n = esc(&st.device_label(&name));
             let enc_n: String = name.clone();
             let actions = if legacy {
                 "<span class=\"mute\">über Altzugang</span>".to_string()
@@ -158,7 +165,8 @@ fn table(app: &App) -> String {
                     .find(|d| d.name == name)
                     .map_or(crate::state::STANDARD, |d| d.profile.as_str());
                 let mut sel = format!(
-                    "<form method=\"post\" action=\"/setup/profile\" class=\"pf\"><input type=\"hidden\" name=\"name\" value=\"{n}\"><select name=\"profile\" data-auto aria-label=\"Profil von {n}\">"
+                    "<form method=\"post\" action=\"/setup/profile\" class=\"pf\"><input type=\"hidden\" name=\"name\" value=\"{id}\"><select name=\"profile\" data-auto aria-label=\"Profil von {n}\">",
+                    id = esc(&name),
                 );
                 for p in &st.profiles {
                     sel.push_str(&format!(
@@ -174,7 +182,7 @@ fn table(app: &App) -> String {
                 sel
             };
             o.push_str(&format!(
-                "<tr><td class=\"nm\"><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td class=\"pr\">{profile_cell}</td><td class=\"la\">{last}</td><td class=\"to\">{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{saved}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
+                "<tr><td class=\"nm\"><a href=\"/log?geraet={e}\">{n}</a>{owner_tag}{tag}</td><td class=\"pr\">{profile_cell}</td><td class=\"la\">{last}</td><td class=\"to\">{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{saved}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
                 a.today,
                 a.q,
                 if a.q == 0 { "–".to_string() } else { pct(a.blocked, a.q) },
@@ -240,7 +248,7 @@ pub fn body(app: &App, os: Os, ip: Option<IpAddr>, reveal: Option<&Reveal>) -> S
         ""
     };
 
-    o.push_str(&format!("<p class=\"notice\">Neuer Schlüssel für <b>{}</b>. Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.</p>", esc(name)));
+    o.push_str(&format!("<p class=\"notice\">Neuer Schlüssel für <b>{}</b>. Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.</p>", esc(&crate::admin::view_state(app).device_label(name))));
     // Plattformen
     o.push_str("<nav class=\"tabs\" aria-label=\"Plattform\">");
     for (p, k, label) in ALL {
