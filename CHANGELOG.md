@@ -5,6 +5,17 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.9.0] - 2026-12-21
+
+### Wichtig beim Update
+- **Datenbank-Schema 5** (Spalten `profiles.cname_guard`, `profiles.idn_guard`): Ostrich legt sie beim Start selbst an. Ein Rückweg auf 0.8.x startet mit dem neueren Schema nicht mehr. Vorher `data/` sichern: `deploy/update.sh 0.9.0` (oder der Update-Knopf) tut das selbst und rollt bei Fehlschlag zurück.
+- Neu und standardmäßig **an**: Anfragegrenze (100 pro Sekunde je Client-Adresse und je Gerät) und IDN-Schutz. Ein Gerät, das normal arbeitet, merkt nichts davon; ein Gerät, das dauerhaft mehr als 100 Anfragen pro Sekunde schickt, bekommt REFUSED.
+
+### Hinzugefügt
+- Anfragegrenze je Client-Adresse und je Gerät (`rate_limit_ip`, `rate_limit_device`, Vorgabe 100 pro Sekunde, kurzzeitig bis das Doppelte, 0 = aus). Schützt vor einem geleakten Gerätenamen oder einem kaputten Client, der den Server flutet. Über der Grenze antwortet Ostrich mit REFUSED; ins Log kommt nur jede tausendste verworfene Anfrage (Grund „rate-limit“), damit das Log nicht überläuft. Der Gerätekennung lässt sich wie bisher drehen (Gerät → „Neuer Schlüssel“).
+- IDN-Homographen-Schutz: Namen mit `xn--`-Teilen, die Schriften mischen (kyrillisches „а“ in apple.com), nur aus Verwechslungs-Zeichen bestehen oder unsichtbare Zeichen enthalten, werden geblockt (Grund „idn-homograph“). Normale Umlautnamen (bücher.de) und Namen rein in einer Schrift (пример.рф) bleiben frei. Allow-Regeln gewinnen. Schalter je Profil unter „Sicherheit“, API `POST /api/v1/idn`.
+- Die bisher fest eingebaute Erkennung von Tracker-Tarnung (CNAME-Kette zeigt auf einen Eintrag der Listen) hat jetzt einen Schalter je Profil unter „Sicherheit“ (Vorgabe an) und eine verständliche Erklärung, API `POST /api/v1/cname`. Wirkt auch bei HTTPS/SVCB-Zielen.
+
 ## [0.8.0] - 2026-12-20
 
 ### Wichtig beim Update

@@ -69,6 +69,7 @@ async fn resolver(filter: Filter) -> Arc<Resolver> {
         log,
         cache: Arc::new(ostrich::cache::Cache::new(100)),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
+        rate: Default::default(),
         trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: ostrich::live::Live::new(
             ostrich::live::BlockResponse::NxDomain,

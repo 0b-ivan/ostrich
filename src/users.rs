@@ -56,6 +56,8 @@ const ALLOWED: &[&str] = &[
     "/lists/timing",
     "/security",
     "/security/rebinding",
+    "/security/cname",
+    "/security/idn",
     "/safesearch",
     "/profiles",
     "/profiles/new",

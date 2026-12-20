@@ -82,6 +82,12 @@ pub struct Profile {
     pub safesearch: crate::safesearch::SafeSearch,
     /// Schutz vor DNS-Rebinding. Leer = Wert aus der Config.
     pub rebinding: Option<bool>,
+    /// Tracker hinter First-Party-CNAME erkennen. Leer = an.
+    #[serde(default)]
+    pub cname_guard: Option<bool>,
+    /// Gefälschte Umlaut-/Fremdschrift-Domains (IDN-Homographen) blocken. Leer = an.
+    #[serde(default)]
+    pub idn_guard: Option<bool>,
     pub timings: Vec<Timing>,
     /// Nutzer, dem das Profil gehört (Kennung aus `State.users`). Leer = Admin.
     pub owner: Option<String>,
