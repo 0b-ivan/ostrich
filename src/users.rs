@@ -3,7 +3,7 @@
 //! Der Admin (Config `admin_user`) darf alles. Ein Mitglied sieht und ändert nur Profile, die ihm gehören,
 //! und die Geräte dieser Profile. Kinderprofile ändert nur der Admin.
 
-use crate::admin::{Mode, Resp, esc, page};
+use crate::admin::{Resp, esc, page};
 use crate::state::{STANDARD, State};
 use std::collections::HashMap;
 
@@ -199,7 +199,7 @@ pub fn valid_id(s: &str, admin_user: &str) -> bool {
 }
 
 /// Seite „Nutzer“ (nur Admin).
-pub fn users_page(st: &State, msg: Option<&str>, mode: Mode) -> Resp {
+pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
     let mut o = String::from("<div class=\"row\"><h1>Nutzer</h1></div>");
     match msg {
         Some("name") => o.push_str("<p class=\"notice\">Name ungültig oder schon vergeben (a–z, 0–9, „-“, 2–20 Zeichen).</p>"),
@@ -247,19 +247,19 @@ pub fn users_page(st: &State, msg: Option<&str>, mode: Mode) -> Resp {
         o.push_str("</table>");
     }
     o.push_str("<h2>Neuer Nutzer</h2><form method=\"post\" action=\"/users/new\" class=\"fields\"><label>Name<input name=\"id\" autocomplete=\"off\" required></label><label>Passwort (mindestens 10 Zeichen)<input name=\"password\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><label><input type=\"checkbox\" name=\"kid\" value=\"1\"> Kinderprofil (nur ich ändere es, ich sehe das Log)</label><button class=\"btn\">[ Nutzer anlegen ]</button></form>");
-    page("users", "Nutzer", &o, true, mode)
+    page("users", "Nutzer", &o, true)
 }
 
-pub fn delete_confirm(id: &str, mode: Mode) -> Resp {
+pub fn delete_confirm(id: &str) -> Resp {
     let n = esc(id);
     let body = format!(
         "<div class=\"row\"><h1>Nutzer löschen</h1></div><p class=\"notice\"><strong>Achtung:</strong> <b>{n}</b> wird gelöscht. Seine Profile und Geräte gehen an dich (Admin) über. Das lässt sich nicht rückgängig machen.</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><button class=\"btn\">[ Löschen ]</button><a href=\"/users\">Abbrechen</a></form>"
     );
-    page("users", "Nutzer löschen", &body, true, mode)
+    page("users", "Nutzer löschen", &body, true)
 }
 
 /// Seite „Konto“ (Mitglied): Passwort und Log-Sichtbarkeit.
-pub fn account_page(st: &State, user: &str, msg: Option<&str>, mode: Mode) -> Resp {
+pub fn account_page(st: &State, user: &str, msg: Option<&str>) -> Resp {
     let u = st.users.iter().find(|u| u.id == user);
     let mut o = format!("<div class=\"row\"><h1>Konto: {}</h1></div>", esc(user));
     match msg {
@@ -277,7 +277,7 @@ pub fn account_page(st: &State, user: &str, msg: Option<&str>, mode: Mode) -> Re
         if share { " checked" } else { "" }
     ));
     o.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/account/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort (mindestens 10 Zeichen)<input name=\"new\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
-    page("account", "Konto", &o, true, mode)
+    page("account", "Konto", &o, true)
 }
 
 #[cfg(test)]

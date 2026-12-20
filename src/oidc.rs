@@ -345,7 +345,7 @@ pub async fn finish(app: &crate::app::App, state: &str, code: &str) -> Result<Id
         })
         .ok_or("Token: kein id_token")?;
     // Schlüssel erst holen, wenn der Token ihn braucht (RS256).
-    let jwks = if crate::access::token_alg(&id_token).as_deref() == Some("RS256") {
+    let jwks = if crate::jwt::token_alg(&id_token).as_deref() == Some("RS256") {
         let (c, t) = crate::upstream::request(
             &app.client,
             "GET",
@@ -376,9 +376,9 @@ pub async fn finish(app: &crate::app::App, state: &str, code: &str) -> Result<Id
 
 /// Signatur prüfen (RS256 über das JWKS, HS256 mit dem Client-Secret) und die Claims liefern.
 fn verify_jwt(token: &str, jwks: &str, secret: &str) -> Result<Value, String> {
-    let alg = crate::access::token_alg(token).ok_or("Token: Format")?;
+    let alg = crate::jwt::token_alg(token).ok_or("Token: Format")?;
     match alg.as_str() {
-        "RS256" => crate::access::verify_signature(token, jwks),
+        "RS256" => crate::jwt::verify_signature(token, jwks),
         "HS256" => {
             let parts: Vec<&str> = token.split('.').collect();
             if parts.len() != 3 {
@@ -408,7 +408,7 @@ pub async fn backchannel_logout(app: &crate::app::App, token: &str) -> Result<us
     }
     let secret = secret().ok_or("kein Client-Secret")?;
     let e = discover(app, &set).await?;
-    let jwks = if crate::access::token_alg(token).as_deref() == Some("RS256") {
+    let jwks = if crate::jwt::token_alg(token).as_deref() == Some("RS256") {
         let (c, t) = crate::upstream::request(
             &app.client,
             "GET",
