@@ -15,6 +15,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ### Geändert
 - Passwörter werden mit 600 000 PBKDF2-Runden gehasht (vorher 100 000). Bestehende Hashes bleiben gültig und werden beim nächsten erfolgreichen Login automatisch neu gespeichert.
+- Sicherheit: Mit dem alten gemeinsamen Schlüssel konnte man über den Namen in der Adresse (`/dns-query/<schlüssel>/<name>` bzw. `<name>--<schlüssel>.dns…`) das Profil eines echten Geräts wählen, etwa ein Kinderprofil umgehen. Der Name ist bei diesem Schlüssel jetzt nur noch ein Etikett mit `~` davor (klein geschrieben, z. B. `~handy`) und trifft nie ein Gerät. Log und Statistik zeigen solche Anfragen unter `~name`. Die Abschaltung des Altschlüssels (Einstellungen) bleibt der eigentliche Fix.
 
 ## [0.5.5] - 2026-12-20
 
