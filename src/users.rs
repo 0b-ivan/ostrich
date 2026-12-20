@@ -266,7 +266,7 @@ pub fn account_page(st: &State, user: &str, msg: Option<&str>, mode: Mode) -> Re
         Some("ok") => o.push_str("<p class=\"notice\">Gespeichert.</p>"),
         Some("falsch") => o.push_str("<p class=\"notice\">Altes Passwort falsch.</p>"),
         Some("pw") => {
-            o.push_str("<p class=\"notice\">Neues Passwort zu kurz (mindestens 10 Zeichen).</p>")
+            o.push_str("<p class=\"notice\">Neues Passwort zu kurz (mindestens 10 Zeichen).</p>");
         }
         Some("fehler") => o.push_str("<p class=\"notice\">Speichern fehlgeschlagen.</p>"),
         _ => {}

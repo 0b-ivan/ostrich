@@ -340,7 +340,7 @@ pub mod db {
                         let (s, e) = ((u128::from(s) >> 64) as u64, (u128::from(e) >> 64) as u64);
                         match db.v6.last_mut() {
                             Some(l) if l.2 == id && l.1.checked_add(1).is_some_and(|x| x >= s) => {
-                                l.1 = l.1.max(e)
+                                l.1 = l.1.max(e);
                             }
                             _ => db.v6.push((s, e, id)),
                         }
@@ -542,7 +542,7 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
                 name: named(l.label()),
                 lat: l.lat,
                 lon: l.lon,
-            }))
+            }));
         }
         _ => eprintln!("karte: kein Standort für {host} gefunden"),
     }

@@ -43,3 +43,20 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Clippy: Standard plus ausgewählte Pedantic-Lints (CI läuft mit -D warnings).
+[lints.clippy]
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+explicit_iter_loop = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+unnecessary_wraps = "warn"
+inefficient_to_string = "warn"
+implicit_clone = "warn"
+cloned_instead_of_copied = "warn"
+flat_map_option = "warn"
+unused_self = "warn"
+needless_continue = "warn"

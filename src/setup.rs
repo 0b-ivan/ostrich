@@ -16,7 +16,9 @@ pub const REVEAL_SECS: u64 = 900;
 /// Legt einen Einmal-Link für `device` an (gültig `TTL_SECS`).
 pub fn create(device: &str, key: &str, now: u64) -> String {
     let token = crate::auth::random_hex(16);
-    let mut g = LINKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = LINKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.get_or_insert_with(HashMap::new);
     m.retain(|_, (_, _, until)| *until > now);
     if m.len() >= MAX_OPEN {
@@ -32,7 +34,9 @@ pub fn create(device: &str, key: &str, now: u64) -> String {
 /// Merkt Name und Schlüssel für die Anleitung; gibt den Abruf-Token zurück.
 pub fn reveal_put(device: &str, key: &str, now: u64) -> String {
     let token = crate::auth::random_hex(16);
-    let mut g = REVEAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = REVEAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.get_or_insert_with(HashMap::new);
     m.retain(|_, (_, _, until)| *until > now);
     if m.len() >= MAX_OPEN {
@@ -47,14 +51,18 @@ pub fn reveal_put(device: &str, key: &str, now: u64) -> String {
 
 /// Name und Schlüssel zum Token (mehrfach abrufbar, bis er abläuft).
 pub fn reveal_get(token: &str, now: u64) -> Option<(String, String)> {
-    let g = REVEAL.lock().unwrap_or_else(|e| e.into_inner());
+    let g = REVEAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (d, k, until) = g.as_ref()?.get(token)?;
     (*until > now).then(|| (d.clone(), k.clone()))
 }
 
 /// Löst den Link ein: gibt das Gerät zurück und entwertet den Link.
 pub fn take(token: &str, now: u64) -> Option<(String, String)> {
-    let mut g = LINKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = LINKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (device, key, until) = g.as_mut()?.remove(token)?;
     (until > now).then_some((device, key))
 }

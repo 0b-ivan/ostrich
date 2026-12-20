@@ -307,9 +307,9 @@ pub(crate) fn bytes_round(b: u64) -> String {
         i += 1;
     }
     let r = if v >= 10.0 {
-        format!("{:.0}", v)
+        format!("{v:.0}")
     } else {
-        format!("{:.1}", v).replace('.', ",")
+        format!("{v:.1}").replace('.', ",")
     };
     format!("{r} {}", U[i])
 }

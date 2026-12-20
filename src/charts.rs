@@ -145,8 +145,8 @@ pub fn latency(pts: &[Point], title: &str, w: f64) -> String {
                 .filter_map(move |(c, q)| quant(p, c, q))
         })
         .collect();
-    let mn = all.iter().cloned().fold(f64::INFINITY, f64::min);
-    let mx = all.iter().cloned().fold(0.0f64, f64::max);
+    let mn = all.iter().copied().fold(f64::INFINITY, f64::min);
+    let mx = all.iter().copied().fold(0.0f64, f64::max);
     let (mut lo, mut hi) = if all.is_empty() {
         (-1.0, 2.0)
     } else {
@@ -262,7 +262,7 @@ pub fn histogram(cache: &[u32], up: &[u32], title: &str, w: f64) -> String {
     let max = sc
         .iter()
         .chain(&su)
-        .cloned()
+        .copied()
         .fold(0.0f64, f64::max)
         .max(0.1);
     let top = (max * 10.0).ceil() / 10.0;

@@ -40,7 +40,9 @@ impl<'a> Cloudflare<'a> {
         if v.get("success").and_then(Value::as_bool) != Some(true) {
             return Err(format!(
                 "Cloudflare (HTTP {status}): {}",
-                v.get("errors").map(|e| e.to_string()).unwrap_or_default()
+                v.get("errors")
+                    .map(std::string::ToString::to_string)
+                    .unwrap_or_default()
             ));
         }
         Ok(v)

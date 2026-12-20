@@ -52,8 +52,25 @@ done
 rustup component add llvm-tools-preview
 cargo llvm-cov --locked --summary-only
 cargo audit
-cargo deny --locked check advisories bans sources
+cargo deny --locked check licenses advisories bans sources
 ```
+
+`deny.toml` erlaubt nur freizügige Lizenzen (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode), weil Ostrich zusätzlich kommerziell lizenziert wird. Die Abdeckung hat nur eine Untergrenze gegen Rückschritt (45 % der Zeilen), kein Ziel.
+
+**Clippy** läuft mit `-D warnings`. Dazu kommen ausgewählte Pedantic-Lints, sie stehen unter `[lints.clippy]` in `Cargo.toml`.
+
+**Prüfungen in GitHub** (Namen für Pflicht-Checks im Ruleset):
+
+| Name | Workflow |
+|---|---|
+| `Format, Clippy, Tests` | CI |
+| `Abdeckung` | CI |
+| `Oberfläche in Chromium` | CI |
+| `DNS und DoH` | CI (10 s je Ziel) |
+| `DoH und DoT im Container` | CI |
+| `RustSec und Paketquellen` | Sicherheitsprüfung (Lizenzen, Lücken, Verbote, Quellen) |
+| `CodeQL (rust)`, `CodeQL (actions)` | CodeQL |
+| `Fuzzing dns`, `Fuzzing doh` | Fuzzing nachts (täglich, je 10 Minuten, nicht für PRs) |
 
 **Cache-Treffer** im Release-Build messen. Der Test füllt den Cache über einen lokalen Upstream, wärmt mit insgesamt 100 Anfragen vor und misst 10.000 einzelne Aufrufe des Resolvers für denselben A-Eintrag. Karte und Query-Log sind aus. Statistik und Antwortprüfung laufen mit. Der Test prüft, dass nur eine Anfrage zum Upstream geht. Die Zeiten enthalten weder TLS noch HTTP.
 

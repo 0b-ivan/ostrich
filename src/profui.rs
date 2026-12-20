@@ -127,7 +127,7 @@ pub fn profiles_page(st: &State, error: Option<&str>, mode: Mode) -> Resp {
     );
     match error {
         Some("name") => {
-            body.push_str("<p class=\"notice\">Gib dem Profil einen Namen (bis 30 Zeichen).</p>")
+            body.push_str("<p class=\"notice\">Gib dem Profil einen Namen (bis 30 Zeichen).</p>");
         }
         Some("viele") => body.push_str(&format!(
             "<p class=\"notice\">Mehr als {MAX_PROFILES} Profile sind nicht möglich.</p>"

@@ -166,7 +166,7 @@ tokio::task_local! {
 
 /// Mitglied, das gerade anfragt (`None` = Admin).
 pub(crate) fn who() -> Option<String> {
-    WHO.try_with(|w| w.clone()).unwrap_or(None)
+    WHO.try_with(std::clone::Clone::clone).unwrap_or(None)
 }
 
 /// Der Teil des Stands, den der Anfragende sehen darf.
@@ -1090,9 +1090,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                     },
                     None => None,
                 };
-                let ms_up = match app.upstream.probe(&up).await {
-                    Ok(ms) => ms,
-                    Err(_) => return redirect("/settings?m=up_test", None),
+                let Ok(ms_up) = app.upstream.probe(&up).await else {
+                    return redirect("/settings?m=up_test", None);
                 };
                 let mut ms_fb = None;
                 if let Some(u) = &fb {
@@ -1848,7 +1847,9 @@ static FAILS: std::sync::Mutex<Option<HashMap<String, (u32, u64)>>> = std::sync:
 /// Fehlversuche je Gegenstelle (und insgesamt unter "*"): nach MAX_FAILS gesperrt, bis LOCK_SECS
 /// nach dem letzten Fehlversuch vergangen sind. Wert: (Anzahl, Zeit des letzten Versuchs).
 fn locked(client: &str, now: u64) -> bool {
-    let mut g = FAILS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.get_or_insert_with(HashMap::new);
     m.retain(|_, (_, last)| *last + LOCK_SECS > now);
     let over = |k: &str, max: u32| m.get(k).is_some_and(|(n, _)| *n >= max);
@@ -1856,7 +1857,9 @@ fn locked(client: &str, now: u64) -> bool {
 }
 
 fn note_fail(client: &str, now: u64) {
-    let mut g = FAILS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.get_or_insert_with(HashMap::new);
     for k in [client, "*"] {
         let e = m.entry(k.to_string()).or_insert((0, now));
@@ -2562,7 +2565,7 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: 
     match fehler {
         Some("eingabe") => body.push_str("<p class=\"notice\">Name oder Adresse ungültig.</p>"),
         Some("adresse") => {
-            body.push_str("<p class=\"notice\">Nur öffentliche https-Adressen sind erlaubt.</p>")
+            body.push_str("<p class=\"notice\">Nur öffentliche https-Adressen sind erlaubt.</p>");
         }
         _ => {}
     }

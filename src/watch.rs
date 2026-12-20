@@ -114,7 +114,7 @@ pub struct Notice {
 pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
     let s = s.trim().trim_start_matches('v');
     let s = s.split(['-', '+']).next()?;
-    let mut it = s.split('.').map(|p| p.parse::<u32>());
+    let mut it = s.split('.').map(str::parse::<u32>);
     Some((it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?))
 }
 

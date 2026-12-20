@@ -81,7 +81,7 @@ pub fn default_nets() -> Vec<String> {
         "fe80::/10",
     ]
     .iter()
-    .map(|s| s.to_string())
+    .map(std::string::ToString::to_string)
     .collect()
 }
 

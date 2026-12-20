@@ -167,7 +167,7 @@ impl Resolver {
     }
 
     /// Antwort prüfen (CNAME-Kette, HTTPS/SVCB-Ziele, Rebinding). `Some(Grund)` = verwerfen.
-    fn inspect(&self, wire: &[u8], name: &str, prof: &Compiled) -> Option<&'static str> {
+    fn inspect(wire: &[u8], name: &str, prof: &Compiled) -> Option<&'static str> {
         let m = Message::from_bytes(wire).ok()?;
         check_answer(&m, name, &prof.filter, &prof.policy)
     }
@@ -275,7 +275,7 @@ impl Resolver {
             Lookup::Miss => (None, false, false),
         };
         if let Some(hit) = hit {
-            if let Some(why) = self.inspect(&hit, &name, &prof) {
+            if let Some(why) = Self::inspect(&hit, &name, &prof) {
                 let detail = Detail {
                     proto,
                     src: "antwortprüfung",
@@ -309,7 +309,7 @@ impl Resolver {
         let ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         match upstream {
             Ok(out) => {
-                if let Some(why) = self.inspect(&out, &name, &prof) {
+                if let Some(why) = Self::inspect(&out, &name, &prof) {
                     let detail = Detail {
                         proto,
                         src: "antwortprüfung",
@@ -469,7 +469,7 @@ impl Resolver {
         match self.upstream.query(wire).await {
             Ok(out) => {
                 let prof = self.profiles.load().default_profile().clone();
-                if self.inspect(&out, &key.name, &prof).is_none() {
+                if Self::inspect(&out, &key.name, &prof).is_none() {
                     self.cache.put(key, &out, std::time::Instant::now());
                     if count_prefetch {
                         self.stats.record_prefetch(now);
