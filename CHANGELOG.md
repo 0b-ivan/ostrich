@@ -5,6 +5,13 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Das Nutzer-Menü oben rechts nennt oben das Konto (Anmeldename) und die Rolle („Admin“ oder „Nutzer“). So sieht man, als wer man angemeldet ist, auch wenn zwei Konten denselben Anzeigenamen haben.
+- Das SSO-Log nennt je Anmeldung das Konto, den Anfang der `sub` und die Rolle (`oidc: Konto "…" (sub …) als Admin`). Zusammen mit der Zeile davor mit den Gruppen zeigt das, wer sich angemeldet hat.
+
+### Behoben
+- Meldet sich dieselbe SSO-Person neu an und hat jetzt eine andere Rolle (zurückgestuft oder befördert), enden ihre älteren Sitzungen mit der alten Rolle sofort. Vorher blieben sie bis zu 12 Stunden gültig.
+
 ## [0.7.0] - 2026-12-20
 
 ### Wichtig beim Update

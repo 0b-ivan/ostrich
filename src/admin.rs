@@ -155,6 +155,10 @@ fn safe_back(s: &str) -> &str {
 #[derive(Clone, Default)]
 pub(crate) struct Face {
     pub label: String,
+    /// Kennung des Kontos (Anmeldename) und ob die Sitzung Admin-Rechte hat. Steht im Menü, damit man sieht, als wer man
+    /// angemeldet ist, auch wenn zwei Konten denselben Anzeigenamen haben.
+    pub account: String,
+    pub admin: bool,
     pub photo: bool,
     /// Offene Meldungen für die Glocke.
     pub bell: usize,
@@ -349,8 +353,10 @@ pub(crate) fn page_head(
             )
         };
         let logout = format!(
-            "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\">{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
-            esc(&me.label)
+            "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\"><div class=\"whoami\"><b>{}</b><span>{}</span></div>{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
+            esc(&me.label),
+            esc(&me.account),
+            if me.admin { "Admin" } else { "Nutzer" }
         );
         // Glocke für die Meldungen, immer sichtbar, Zähler bei offenen Meldungen.
         let bell = {
@@ -805,6 +811,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         {
             None => Face {
                 label: app.cfg.admin_user.clone(),
+                account: app.cfg.admin_user.clone(),
+                admin: who.is_none(),
                 photo: false,
                 bell: bell_n,
             },
@@ -814,6 +822,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 } else {
                     user.name.clone()
                 },
+                account: user.id.clone(),
+                admin: who.is_none(),
                 photo: crate::avatar::exists(&app, &user.id),
                 bell: bell_n,
             },
@@ -3169,6 +3179,7 @@ async fn oidc_route(
         crate::oidc::Role::Admin => (None, Some(account)),
         crate::oidc::Role::Member(_) => (Some(account), None),
     };
+    app.sessions.drop_sub_other_role(&id.sub, &who);
     let t = app.sessions.create_as(now_secs(), who, &id.sub, me);
     // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
     // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.

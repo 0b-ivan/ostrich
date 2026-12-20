@@ -38,7 +38,7 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 ## Admin-Oberfläche
 
 - Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre je Adresse nach 5 Fehlversuchen (15 Minuten), Secure-Cookie hinter HTTPS-Proxy.
-- Reiter mit zweiter Leiste: Start (Zustand, Zahlen von heute, Geräte, Hinweise, Schnellaktionen; hier landest du nach dem Login), Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte. Einstellungen (Allgemein, Nutzer, SSO, Sicherung) liegen im Nutzer-Menü oben rechts (Name und Foto, dazu „Abmelden“). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
+- Reiter mit zweiter Leiste: Start (Zustand, Zahlen von heute, Geräte, Hinweise, Schnellaktionen; hier landest du nach dem Login), Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte. Einstellungen (Allgemein, Nutzer, SSO, Sicherung) liegen im Nutzer-Menü oben rechts (Name und Foto; im Menü stehen Anmeldename, Rolle und „Abmelden“). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
 
 
 ## Zweiter Node
