@@ -94,6 +94,9 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     };
     let now = now_secs();
     let d = app.stats.summary(now, days);
+    if crate::admin::who().is_some() {
+        return stats_member(app, &d, days, now);
+    }
     let pts = app.stats.series(now, days);
     let (hc, hu) = app.stats.latency_hists(now, days);
     let sel = |n: u64| {
@@ -220,6 +223,57 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
         "<details class=\"meta hint\"><summary>Hinweise</summary><p>Zahlen nach Kalendertagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.</p></details>",
         tz = crate::admin::esc(&crate::tz::name())
     ));
+    page("stats", "Statistik", &body, true)
+}
+
+/// Statistik für Nutzer: nur Zähler der eigenen Geräte. Server-Technik, Diagramme und Top-Listen
+/// (nicht pro Nutzer getrennt gezählt) gibt es nur für den Admin.
+fn stats_member(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Resp {
+    let st = crate::admin::view_state(app);
+    let agg = app.stats.devices(now, days);
+    let sel = |n: u64| {
+        if n == days {
+            " aria-current=\"page\""
+        } else {
+            ""
+        }
+    };
+    let mut body = format!(
+        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div>",
+        sel(1),
+        sel(7),
+        sel(30)
+    );
+    let mut rows: Vec<(String, crate::stats::DevAgg)> = st
+        .devices
+        .iter()
+        .map(|dv| {
+            (
+                dv.name.clone(),
+                agg.get(&dv.name).cloned().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let total: u64 = rows.iter().map(|(_, a)| a.q).sum();
+    let blocked: u64 = rows.iter().map(|(_, a)| a.blocked).sum();
+    body.push_str("<div class=\"kpis\">");
+    body.push_str(&kpi(&num(total), "", "Anfragen", ""));
+    body.push_str(&kpi(&num(blocked), "", "Geblockt", &pct(blocked, total)));
+    body.push_str("</div>");
+    body.push_str(&saved_section(app, d, days, now));
+    if rows.is_empty() {
+        body.push_str("<p class=\"notice\">Noch kein Gerät. Ohne Gerät gibt es keine Zahlen.</p>");
+    } else {
+        rows.sort_by(|a, b| b.1.q.cmp(&a.1.q).then(a.0.cmp(&b.0)));
+        let dev: Vec<(String, u64)> = rows
+            .iter()
+            .filter(|(_, a)| a.q > 0)
+            .take(10)
+            .map(|(n, a)| (st.device_label(n), a.q))
+            .collect();
+        body.push_str(&rank("Meine Geräte nach Anfragen", &dev, total));
+    }
+    body.push_str("<p class=\"mute\">Gezählt werden nur deine Geräte. Einzelne Domains findest du im Log.</p>");
     page("stats", "Statistik", &body, true)
 }
 
@@ -512,7 +566,19 @@ fn named<T: ToString>(v: Vec<(T, u64)>) -> Vec<(String, u64)> {
 
 /// Echte Anfragen für die Live-Karte: alles nach Nummer `after`. Ohne `after` nur die aktuelle Nummer (kein Rückspiel).
 /// Keine Domains, nur Gerät und Zielort.
+/// Welche Geräte die Karte zeigen darf: der Admin alle, ein Nutzer nur seine eigenen.
+fn map_devices(app: &App) -> Option<std::collections::HashSet<String>> {
+    crate::admin::who().map(|_| {
+        crate::admin::view_state(app)
+            .devices
+            .iter()
+            .map(|d| d.name.clone())
+            .collect()
+    })
+}
+
 pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
+    let mine = map_devices(app);
     let after = q.get("after").and_then(|v| v.parse::<u64>().ok());
     let (seq, ev) = match after {
         Some(a) => app.geo.since_seq(a, 400),
@@ -520,6 +586,10 @@ pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
     };
     let list: Vec<serde_json::Value> = ev
         .iter()
+        .filter(|e| {
+            mine.as_ref()
+                .is_none_or(|m| e.device.as_deref().is_some_and(|d| m.contains(d)))
+        })
         .map(|e| {
             serde_json::json!({"s": e.seq, "m": e.ms, "d": e.device.as_deref(), "k": e.target.key(), "c": e.cached})
         })
@@ -532,6 +602,22 @@ pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
 }
 
 pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
+    match map_content(app, q, "/map", false) {
+        MapOut::Resp(r) => r,
+        MapOut::Body(body, head) => page_head("map", "Karte", &body, true, &head),
+    }
+}
+
+pub enum MapOut {
+    /// Fertige Antwort (nur das SVG-Fragment für das kleine JavaScript).
+    Resp(Resp),
+    /// Rumpf und `<head>`-Zusatz, in eine Seite einzubetten.
+    Body(String, String),
+}
+
+/// Karte mit allen Funktionen. `path` ist die Seite, auf der sie steht (`/map` oder `/start`): Alle Links der Karte
+/// (Zeitraum, Zoom, Auswahl) führen dorthin zurück.
+pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded: bool) -> MapOut {
     use crate::worldmap::{Client, Scene, Target, View, render};
     let hours: u64 = if q.get("h").map(String::as_str) == Some("1") {
         1
@@ -550,18 +636,40 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
         (Some(w), Some(lon), Some(lat)) => View::centered(lon, lat, w),
         _ => View::world(),
     };
-    let sel_dev = q.get("dev").filter(|d| !d.is_empty()).map(String::as_str);
+    let mine = map_devices(app);
+    let allowed = |d: &str| mine.as_ref().is_none_or(|m| m.contains(d));
+    // Geräte von Nutzern, die ihr Log nicht freigegeben haben: Der Admin sieht davon keine Domains.
+    let snap = app.store.snapshot();
+    let open = |e: &crate::geo::Ev| {
+        e.device
+            .as_deref()
+            .is_none_or(|d| mine.is_some() || snap.admin_sees_device(d))
+    };
+    let sel_dev = q
+        .get("dev")
+        .filter(|d| !d.is_empty() && allowed(d))
+        .map(String::as_str);
     let sel_tgt = q.get("ort").filter(|d| !d.is_empty()).map(String::as_str);
     let sel_server = q.get("server").map(String::as_str) == Some("1");
 
-    let mut body = String::from("<div class=\"row\"><h1>Karte</h1></div>");
+    let mut body = String::from(if embedded {
+        "<h2>Karte</h2>"
+    } else {
+        "<div class=\"row\"><h1>Karte</h1></div>"
+    });
     body.push_str("<p class=\"mute\">Von deinen Geräten über den Ostrich-Server zu den Servern, die sie erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.</p>");
     if !app.geo.loaded() {
         body.push_str("<p class=\"notice\">Die Standort-Datenbank wird geladen. Das dauert beim ersten Mal etwas. Lade die Seite gleich neu.</p>");
     }
 
     // Daten
-    let ev = app.geo.events_since(now, hours * 3600);
+    let ev: Vec<_> = app
+        .geo
+        .events_since(now, hours * 3600)
+        .into_iter()
+        .filter(|e| mine.is_none() || e.device.as_deref().is_some_and(&allowed))
+        .filter(|e| open(e))
+        .collect();
     let mut tmap: HashMap<String, Target> = HashMap::new();
     for e in &ev {
         let t = tmap.entry(e.target.key()).or_insert_with(|| Target {
@@ -582,7 +690,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
         let mut raw = app.geo.clients();
         raw.sort_by(|a, b| a.0.cmp(&b.0));
         for (dev, loc, t) in raw {
-            if t + hours * 3600 < now {
+            if t + hours * 3600 < now || !allowed(&dev) {
                 continue;
             }
             let age = now.saturating_sub(t);
@@ -623,7 +731,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
             format!("&amp;w={:.0}&amp;cx={lon:.2}&amp;cy={lat:.2}", v.w)
         };
         format!(
-            "/map?h={hours}{lv}{view_q}&amp;bw={bw:.0}{}",
+            "{path}?h={hours}{lv}{view_q}&amp;bw={bw:.0}{}",
             if with_sel { sel.as_str() } else { "" }
         )
     };
@@ -640,12 +748,12 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
         sel_target: sel_tgt,
         link: &base,
     };
-    if q.get("frag").map(String::as_str) == Some("1") {
-        return crate::admin::resp(
+    if !embedded && q.get("frag").map(String::as_str) == Some("1") {
+        return MapOut::Resp(crate::admin::resp(
             hyper::StatusCode::OK,
             "text/html; charset=utf-8",
             render(&scene),
-        );
+        ));
     }
 
     let tlink = |h: u64, l: bool, text: &str| {
@@ -661,7 +769,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
             format!("&amp;w={:.0}&amp;cx={lon:.2}&amp;cy={lat:.2}", view.w)
         };
         format!(
-            "<a href=\"/map?h={h}{}{view_q}&amp;bw={bw:.0}{sel}\"{cur}>{text}</a>",
+            "<a href=\"{path}?h={h}{}{view_q}&amp;bw={bw:.0}{sel}\"{cur}>{text}</a>",
             if l { "&amp;live=1" } else { "" }
         )
     };
@@ -799,7 +907,18 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
             crate::worldmap::urlenc(dev)
         ));
     } else if sel_server {
-        body.push_str(&server_panel(app, now, &mk(view, false)));
+        if mine.is_some() {
+            body.push_str(&format!(
+                "<div class=\"panel\"><div class=\"row\"><h2>Ostrich-Server</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div><p>{}</p></div>",
+                mk(view, false),
+                server.as_ref().map_or_else(
+                    || "Standort unbekannt.".to_string(),
+                    |s| format!("Standort: {}.", esc(&s.name))
+                )
+            ));
+        } else {
+            body.push_str(&server_panel(app, now, &mk(view, false)));
+        }
     } else if let Some(key) = sel_tgt {
         let mine: Vec<_> = ev.iter().filter(|e| e.target.key() == key).collect();
         let label = mine
@@ -845,7 +964,16 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
 
     // Länder
     let located = ev.len() as u64;
-    let blocked_today = app.stats.summary(now, 1).blocked;
+    let blocked_today = match &mine {
+        None => app.stats.summary(now, 1).blocked,
+        Some(m) => app
+            .stats
+            .devices(now, 1)
+            .iter()
+            .filter(|(n, _)| m.contains(n.as_str()))
+            .map(|(_, a)| a.blocked)
+            .sum(),
+    };
     body.push_str(&format!(
         "<p class=\"mute\">{} Anfragen · {} geblockt heute</p><h2>Länder</h2>",
         num(located),
@@ -872,7 +1000,14 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
     }
     if live {
         body.push_str("<h2>Zuletzt</h2><table><tr><th>Zeit</th><th>Domain</th><th>Ort</th></tr>");
-        for e in app.geo.recent(8) {
+        for e in app
+            .geo
+            .recent(64)
+            .into_iter()
+            .filter(|e| mine.is_none() || e.device.as_deref().is_some_and(&allowed))
+            .filter(|e| open(e))
+            .take(8)
+        {
             body.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
                 time_string(e.t),
@@ -889,7 +1024,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
     } else {
         ""
     };
-    page_head("map", "Karte", &body, true, head)
+    MapOut::Body(body, head.to_string())
 }
 
 fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
@@ -1109,6 +1244,27 @@ pub const UPSTREAM_PRESETS: &[(&str, &str)] = &[
     ("unbound", "dns://127.0.0.1:5335"),
 ];
 
+/// Beschriftung der Voreinstellungen in der Oberfläche.
+pub const UPSTREAM_LABELS: [(&str, &str); 5] = [
+    ("quad9", "Quad9 (filtert Schadseiten)"),
+    ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
+    ("cloudflare", "Cloudflare (ohne Filter)"),
+    ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
+    (
+        "unbound",
+        "Unbound (lokal, fragt selbst nach, kein Anbieter)",
+    ),
+];
+
+/// Auswahl eines Profils: Nummer (ab 1, für den Cache-Schlüssel) und Adresse. Nur feste Voreinstellungen,
+/// nie eine frei eingegebene Adresse (sonst könnte jeder Nutzer den Server beliebige Ziele abfragen lassen).
+pub fn preset_choice(key: &str) -> Option<(u8, String)> {
+    UPSTREAM_PRESETS
+        .iter()
+        .position(|(k, _)| *k == key)
+        .map(|i| (i as u8 + 1, UPSTREAM_PRESETS[i].1.to_string()))
+}
+
 pub fn preset_url(key: &str) -> Option<&'static str> {
     UPSTREAM_PRESETS
         .iter()
@@ -1120,16 +1276,7 @@ pub fn preset_url(key: &str) -> Option<&'static str> {
 /// unter der Auswahl und erscheint, wenn „Eigene Adresse“ gewählt ist (CSS, ohne Skript).
 fn upstream_fields(app: &App) -> String {
     let st = app.upstream.status_full();
-    let names = [
-        ("quad9", "Quad9 (filtert Schadseiten)"),
-        ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
-        ("cloudflare", "Cloudflare (ohne Filter)"),
-        ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
-        (
-            "unbound",
-            "Unbound (lokal, fragt selbst nach, kein Anbieter)",
-        ),
-    ];
+    let names = UPSTREAM_LABELS;
     let row = |title: &str, name: &str, cur: Option<&crate::upstream::TargetStatus>| {
         let preset = cur.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c.url));
         let mut o = String::new();

@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 /// Version des Tabellenaufbaus.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY, pos INTEGER NOT NULL, name TEXT NOT NULL,
     owner TEXT REFERENCES users (id) ON DELETE SET NULL, kid INTEGER NOT NULL,
     rebinding INTEGER, ss_google INTEGER NOT NULL, ss_bing INTEGER NOT NULL,
-    ss_duckduckgo INTEGER NOT NULL, ss_youtube INTEGER NOT NULL);
+    ss_duckduckgo INTEGER NOT NULL, ss_youtube INTEGER NOT NULL, upstream TEXT);
 CREATE INDEX IF NOT EXISTS profiles_owner ON profiles (owner);
 CREATE TABLE IF NOT EXISTS devices (
     name TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL,
@@ -110,6 +110,15 @@ impl SqliteBackend {
                 [],
             )
             .map_err(err)?;
+        }
+        // Schema 2 → 3: Spalte `upstream` im Profil (eigener Upstream).
+        let has_up: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('profiles') WHERE name='upstream'")
+            .and_then(|mut q| q.exists([]))
+            .map_err(err)?;
+        if !has_up {
+            conn.execute("ALTER TABLE profiles ADD COLUMN upstream TEXT", [])
+                .map_err(err)?;
         }
         let v: Option<i64> = conn
             .query_row(
@@ -323,7 +332,7 @@ impl Backend for SqliteBackend {
             let mut q = self
                 .conn
                 .prepare(
-                    "SELECT id, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube
+                    "SELECT id, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream
                      FROM profiles ORDER BY pos",
                 )
                 .map_err(err)?;
@@ -341,6 +350,7 @@ impl Backend for SqliteBackend {
                             duckduckgo: r.get(7)?,
                             youtube: r.get(8)?,
                         },
+                        upstream: r.get(9)?,
                         ..Default::default()
                     })
                 })
@@ -456,11 +466,11 @@ impl Backend for SqliteBackend {
         }
         for (i, p) in st.profiles.iter().enumerate() {
             tx.execute(
-                "INSERT INTO profiles (id, pos, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                "INSERT INTO profiles (id, pos, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube, upstream)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![
                     p.id, i as i64, p.name, p.owner, p.kid, p.rebinding, p.safesearch.google, p.safesearch.bing,
-                    p.safesearch.duckduckgo, p.safesearch.youtube
+                    p.safesearch.duckduckgo, p.safesearch.youtube, p.upstream
                 ],
             )
             .map_err(err)?;
@@ -669,7 +679,7 @@ label = "handy"
     }
 
     #[test]
-    fn schema_1_wird_auf_2_gehoben() {
+    fn altes_schema_wird_aktualisiert() {
         let d = std::env::temp_dir().join(format!("ostrich-mig-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -698,7 +708,7 @@ label = "handy"
                 .query_row("SELECT is_admin FROM users WHERE id='a'", [], |r| r.get(0))
                 .unwrap(),
         );
-        assert_eq!((v.as_str(), a), ("2", 0));
+        assert_eq!((v.as_str(), a), ("3", 0));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

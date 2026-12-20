@@ -134,6 +134,7 @@ pub fn compile_profiles(
         };
         let mut c = Compiled::new(build_filter(st, p, sets), p.safesearch, policy);
         c.id = p.id.clone();
+        c.upstream = p.upstream.as_deref().and_then(crate::views::preset_choice);
         by_id.insert(p.id.clone(), Arc::new(c));
     }
     let default = by_id

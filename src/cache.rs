@@ -26,6 +26,9 @@ pub struct Key {
     pub qclass: u16,
     /// DO-Bit der Anfrage: DNSSEC-Antworten sind andere Antworten.
     pub dnssec: bool,
+    /// Gewählter Upstream des Profils (Nummer in `views::UPSTREAM_PRESETS` plus 1, 0 = Vorgabe des Servers).
+    /// Verschiedene Upstreams liefern verschiedene Antworten (Filter, Standort), also getrennte Einträge.
+    pub up: u8,
 }
 
 struct Entry {
@@ -117,6 +120,10 @@ impl Cache {
         let g = self.map.lock().unwrap();
         g.iter()
             .filter_map(|(k, e)| {
+                // Nur die Einträge des Server-Upstreams werden gesichert.
+                if k.up != 0 {
+                    return None;
+                }
                 let age = now.saturating_duration_since(e.stored);
                 if age >= Duration::from_secs(e.ttl as u64) + self.stale {
                     return None;
@@ -158,6 +165,7 @@ impl Cache {
                     qtype: s.qtype,
                     qclass: s.qclass,
                     dnssec: s.dnssec,
+                    up: 0,
                 },
                 Entry {
                     wire,
@@ -358,6 +366,7 @@ mod tests {
             qtype: 1,
             qclass: 1,
             dnssec: false,
+            up: 0,
         }
     }
 
@@ -374,6 +383,7 @@ mod tests {
             qtype: 1,
             qclass: 1,
             dnssec: false,
+            up: 0,
         }
     }
 

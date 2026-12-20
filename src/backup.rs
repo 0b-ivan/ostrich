@@ -617,6 +617,10 @@ fn sanitize_profile(p: &Profile, st: &State, warn: &mut Vec<String>) -> Profile 
         safesearch: p.safesearch,
         owner: p.owner.clone().filter(|o| !o.is_empty()),
         kid: p.kid,
+        upstream: p
+            .upstream
+            .clone()
+            .filter(|u| crate::views::preset_choice(u).is_some()),
         ..Default::default()
     };
     q.safesearch.youtube = q.safesearch.youtube.min(2);

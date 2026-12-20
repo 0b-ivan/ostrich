@@ -156,6 +156,8 @@ fn safe_back(s: &str) -> &str {
 pub(crate) struct Face {
     pub label: String,
     pub photo: bool,
+    /// Offene Meldungen für die Glocke.
+    pub bell: usize,
 }
 
 tokio::task_local! {
@@ -196,7 +198,7 @@ fn nav_groups() -> Vec<Group> {
         pages,
     };
     if who().is_some() {
-        return vec![
+        let mut v = vec![
             g("Start", vec![("start", "Start")]),
             g("Log", vec![("log", "Log")]),
             g(
@@ -209,11 +211,17 @@ fn nav_groups() -> Vec<Group> {
                 ],
             ),
             g("Geräte", vec![("devices", "Geräte")]),
-            Group {
-                menu: true,
-                ..g("Konto", vec![("account", "Konto")])
-            },
         ];
+        let mut overview = vec![("stats", "Statistik")];
+        if crate::geo::map_visible() {
+            overview.push(("map", "Karte"));
+        }
+        v.insert(2, g("Übersicht", overview));
+        v.push(Group {
+            menu: true,
+            ..g("Einstellungen", vec![("account", "Einstellungen")])
+        });
+        return v;
     }
     let mut overview = vec![("stats", "Statistik")];
     if crate::geo::map_visible() {
@@ -344,9 +352,9 @@ pub(crate) fn page_head(
             "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\">{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
             esc(&me.label)
         );
-        // Glocke für die Meldungen (nur Admin), immer sichtbar, Zähler bei offenen Meldungen.
-        let bell = if who().is_none() {
-            let open = crate::watch::COUNT.load(std::sync::atomic::Ordering::Relaxed);
+        // Glocke für die Meldungen, immer sichtbar, Zähler bei offenen Meldungen.
+        let bell = {
+            let open = me.bell;
             let (label, count) = if open > 0 {
                 (
                     format!("Meldungen, {open} offen"),
@@ -363,8 +371,6 @@ pub(crate) fn page_head(
                     ""
                 }
             )
-        } else {
-            String::new()
         };
         let out = format!("<div class=\"tools\">{bell}{logout}</div>");
         format!("<nav aria-label=\"Hauptmenü\">{items}</nav>{out}")
@@ -788,6 +794,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     let me_now = token
         .as_deref()
         .and_then(|t| app.sessions.me(t, now_secs()));
+    let bell_n = crate::watch::notices_for(&app, who.as_deref()).len();
     let face = {
         let st = app.store.snapshot();
         // Konto, dessen Name und Foto oben stehen: Mitglied oder Admin mit eigenem SSO-Konto.
@@ -799,6 +806,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             None => Face {
                 label: app.cfg.admin_user.clone(),
                 photo: false,
+                bell: bell_n,
             },
             Some(user) => Face {
                 label: if user.name.is_empty() {
@@ -807,12 +815,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                     user.name.clone()
                 },
                 photo: crate::avatar::exists(&app, &user.id),
+                bell: bell_n,
             },
         }
     };
     FACE.scope(face, ME.scope(me_now, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
         (Method::GET, "/") => redirect("/start", None),
-        (Method::GET, "/start") => crate::start::start_page(&app),
+        (Method::GET, "/start") => crate::start::start_page(&app, &query),
         (Method::GET, "/avatar") => match who
             .clone()
             .or_else(me)
@@ -1171,7 +1180,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                     }
                 }
             });
-            crate::watch::refresh_count(&app);
             redirect("/notices", None)
         }
         (Method::POST, "/update/start") => {
@@ -1190,7 +1198,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         (Method::POST, "/notices/updates") => {
             let on = f("value") == "an";
             let _ = app.store.update(|s| s.update_check = Some(on));
-            crate::watch::refresh_count(&app);
             redirect("/notices", None)
         }
         (Method::POST, "/notices/unbound") => {
@@ -1211,7 +1218,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             if ok {
                 app.upstream.set(shadow, fbs);
             }
-            crate::watch::refresh_count(&app);
             redirect("/notices", None)
         }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query),
@@ -1653,6 +1659,31 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             {
                 return redirect("/profiles?fehler=fehler", None);
             }
+            redirect("/profiles", None)
+        }
+        (Method::POST, "/profiles/upstream") => {
+            let id = f("id").to_string();
+            // Nur feste Voreinstellungen, nie eine freie Adresse. Leer = Vorgabe des Servers.
+            let choice = f("upstream").to_string();
+            let up = if choice.is_empty() {
+                None
+            } else if crate::views::preset_choice(&choice).is_some() {
+                Some(choice)
+            } else {
+                return redirect("/profiles?fehler=fehler", None);
+            };
+            if app
+                .store
+                .update(|s| {
+                    if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
+                        p.upstream = up;
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/profiles?fehler=fehler", None);
+            }
+            app.apply_rules();
             redirect("/profiles", None)
         }
         (Method::GET, "/profiles/confirm") => crate::profui::delete_confirm(
@@ -2873,6 +2904,8 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
 
 /// Zeitpläne anlegen und löschen.
 fn schedules_html(st: &crate::state::State, bad: bool) -> String {
+    // Zeitpläne gelten für alle Nutzer des Servers: Nur der Admin legt sie an oder löscht sie.
+    let admin = who().is_none();
     let mut o = String::from(
         "<h2>Zeitpläne</h2><p class=\"mute\">Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.</p>",
     );
@@ -2883,11 +2916,22 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
         o.push_str("<table><tr><th>Name</th><th>Tage</th><th>Zeit</th><th></th></tr>");
         for sc in &st.schedules {
             o.push_str(&format!(
-                "<tr><td>{}</td><td>{}</td><td>{}–{}</td><td><form method=\"post\" action=\"/schedules/del\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
-                esc(&sc.name), days_text(sc.days), hm(sc.from), hm(sc.to), sc.id
+                "<tr><td>{}</td><td>{}</td><td>{}–{}</td><td>{}</td></tr>",
+                esc(&sc.name),
+                days_text(sc.days),
+                hm(sc.from),
+                hm(sc.to),
+                if admin {
+                    format!("<form method=\"post\" action=\"/schedules/del\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">Löschen</button></form>", sc.id)
+                } else {
+                    String::new()
+                }
             ));
         }
         o.push_str("</table>");
+    }
+    if !admin {
+        return o;
     }
     o.push_str("<form method=\"post\" action=\"/schedules/add\" class=\"fields sched\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"Abends\"></label><label>Von<input type=\"time\" name=\"from\" required value=\"18:00\"></label><label>Bis<input type=\"time\" name=\"to\" required value=\"20:00\"></label><fieldset class=\"days\"><legend>Tage</legend>");
     for (i, n) in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
@@ -2971,7 +3015,10 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
                 if l.enabled { "Aus" } else { "An" }
             ));
         }
-        own.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+        own.push_str("</table>");
+        if who().is_none() {
+            own.push_str("<form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+        }
     }
     body.push_str(&fold("eigene", true, &own));
     body.push_str("<script src=\"/static/fold.js\" defer></script>");

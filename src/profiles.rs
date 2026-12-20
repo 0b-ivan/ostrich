@@ -14,6 +14,8 @@ pub struct Compiled {
     pub filter: Filter,
     pub safe: SafeSearch,
     pub policy: Policy,
+    /// Eigener Upstream des Profils: (Nummer für den Cache-Schlüssel, Adresse). `None` = Vorgabe des Servers.
+    pub upstream: Option<(u8, String)>,
 }
 
 impl Compiled {
@@ -23,6 +25,7 @@ impl Compiled {
             filter,
             safe,
             policy,
+            upstream: None,
         }
     }
 }

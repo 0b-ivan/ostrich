@@ -87,6 +87,8 @@ pub struct Profile {
     pub owner: Option<String>,
     /// Kinderprofil: nur der Admin ändert es, und der Admin sieht sein Log immer.
     pub kid: bool,
+    /// Eigener Upstream (Kennung aus `views::UPSTREAM_PRESETS`). Leer = Vorgabe des Servers.
+    pub upstream: Option<String>,
 }
 
 /// Ein Nutzer mit eigenem Login. Der Admin steht nicht hier, sondern in der Config (`admin_user`).

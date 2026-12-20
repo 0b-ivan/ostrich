@@ -53,6 +53,8 @@ pub struct Upstream {
     client: HttpsClient,
     /// Geteilt zwischen allen Klonen: `set` wirkt sofort überall, ohne Neustart.
     targets: Arc<ArcSwap<Vec<Arc<Target>>>>,
+    /// Ausfälle der Upstreams, die Profile selbst gewählt haben: Adresse -> Sekunden bis zur Wiederholung.
+    own: Arc<std::sync::Mutex<std::collections::HashMap<String, u64>>>,
     born: Instant,
 }
 
@@ -65,6 +67,7 @@ impl Upstream {
         let u = Self {
             client,
             targets: Arc::new(ArcSwap::from_pointee(vec![])),
+            own: Arc::default(),
             born: Instant::now(),
         };
         u.set(url, fallbacks);
@@ -159,6 +162,45 @@ impl Upstream {
     pub async fn query(&self, wire: Vec<u8>) -> Result<Vec<u8>, String> {
         self.query_with(&Wire(&self.client), Bytes::from(wire))
             .await
+    }
+
+    /// Anfrage über den Upstream, den ein Profil gewählt hat (`primary`). Fällt er aus, übernimmt die normale
+    /// Liste des Servers, und er wird 30 Sekunden übersprungen. `None` = nur die Liste des Servers.
+    pub async fn query_via(&self, primary: Option<&str>, wire: Vec<u8>) -> Result<Vec<u8>, String> {
+        self.query_via_with(&Wire(&self.client), primary, Bytes::from(wire))
+            .await
+    }
+
+    async fn query_via_with(
+        &self,
+        transport: &impl DohTransport,
+        primary: Option<&str>,
+        wire: Bytes,
+    ) -> Result<Vec<u8>, String> {
+        if let Some(url) = primary {
+            let now = self.now();
+            let down = self
+                .own
+                .lock()
+                .unwrap()
+                .get(url)
+                .is_some_and(|until| *until > now);
+            if !down {
+                match transport.post(url, wire.clone(), 3).await {
+                    Ok(r) => {
+                        self.own.lock().unwrap().remove(url);
+                        return Ok(r);
+                    }
+                    Err(_) => {
+                        self.own
+                            .lock()
+                            .unwrap()
+                            .insert(url.to_string(), self.now() + COOLDOWN.as_secs());
+                    }
+                }
+            }
+        }
+        self.query_with(transport, wire).await
     }
 
     async fn query_with(
@@ -661,6 +703,60 @@ mod tests {
                 Err(url.into())
             }
         }
+    }
+
+    #[tokio::test]
+    async fn gewaehlter_upstream_zuerst_dann_liste_des_servers() {
+        let u = Upstream::with_fallbacks(https_client(), "a".into(), vec![]);
+        let fake = Fake {
+            erreichbar: Some("w"),
+            versuche: Default::default(),
+        };
+        // Der gewählte Upstream antwortet: der Server-Upstream wird nicht gefragt.
+        assert!(
+            u.query_via_with(&fake, Some("w"), Bytes::from_static(b"x"))
+                .await
+                .is_ok()
+        );
+        assert_eq!(fake.versuche.borrow().len(), 1);
+        // Er fällt aus: Anfrage geht an die Liste des Servers, danach wird er übersprungen.
+        let fake = Fake {
+            erreichbar: Some("a"),
+            versuche: Default::default(),
+        };
+        assert!(
+            u.query_via_with(&fake, Some("w"), Bytes::from_static(b"x"))
+                .await
+                .is_ok()
+        );
+        let v: Vec<String> = fake
+            .versuche
+            .borrow()
+            .iter()
+            .map(|(a, _)| a.clone())
+            .collect();
+        assert_eq!(v, ["w", "a"]);
+        fake.versuche.borrow_mut().clear();
+        assert!(
+            u.query_via_with(&fake, Some("w"), Bytes::from_static(b"x"))
+                .await
+                .is_ok()
+        );
+        let v: Vec<String> = fake
+            .versuche
+            .borrow()
+            .iter()
+            .map(|(a, _)| a.clone())
+            .collect();
+        assert_eq!(v, ["a"], "ausgefallener Upstream wird übersprungen");
+        // Ohne Wahl: nur die Liste des Servers.
+        fake.versuche.borrow_mut().clear();
+        assert!(
+            u.query_via_with(&fake, None, Bytes::from_static(b"x"))
+                .await
+                .is_ok()
+        );
+        assert_eq!(fake.versuche.borrow().len(), 1);
     }
 
     #[tokio::test]

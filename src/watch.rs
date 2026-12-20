@@ -6,11 +6,7 @@ use crate::querylog::now_secs;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-
-/// Anzahl offener Meldungen, für den Menüpunkt (wird vom Beobachter und beim Wegklicken nachgezogen).
-pub static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 const UPDATE_EVERY: u64 = 6 * 3600;
 const PREHEAT_EVERY: u64 = 30 * 60;
@@ -108,6 +104,8 @@ pub struct Notice {
     pub text: String,
     /// Knopf (Beschriftung, Pfad), der einen POST auslöst.
     pub action: Option<(&'static str, &'static str)>,
+    /// Darf weggeklickt werden. Zustandsmeldungen (Ausfall, stilles Gerät) verschwinden von selbst.
+    pub dismissable: bool,
     /// Zusätzliches HTML (bereits maskiert), z. B. der Update-Knopf.
     pub extra: String,
 }
@@ -127,8 +125,115 @@ pub fn update_enabled(app: &App) -> bool {
         .unwrap_or(app.cfg.update_check)
 }
 
-/// Offene (nicht weggeklickte) Meldungen.
+/// Meldungen zum Zustand des Servers. Der Admin sieht, welcher Upstream ausfällt, Nutzer nur die Folge.
+fn server_notices(app: &App, admin: bool) -> Vec<Notice> {
+    let up = app.upstream.status();
+    let bad: Vec<&str> = up
+        .iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(u, _)| u.split('/').nth(2).unwrap_or(u))
+        .collect();
+    let mk = |id: &str, title: &str, text: String| Notice {
+        id: id.into(),
+        title: title.into(),
+        text,
+        action: None,
+        dismissable: false,
+        extra: String::new(),
+    };
+    if up.is_empty() || bad.is_empty() {
+        vec![]
+    } else if bad.len() == up.len() {
+        vec![mk(
+            "upstream-down",
+            "Kein Upstream erreichbar",
+            if admin {
+                format!(
+                    "Alle Upstreams antworten nicht ({}). Anfragen ohne Cache-Treffer scheitern.",
+                    bad.join(", ")
+                )
+            } else {
+                "Ostrich erreicht seinen Upstream nicht. Anfragen ohne Cache-Treffer scheitern. Der Admin kümmert sich darum.".into()
+            },
+        )]
+    } else {
+        vec![mk(
+            "upstream-partial",
+            "Ein Upstream antwortet nicht",
+            if admin {
+                format!(
+                    "Nicht erreichbar: {}. Ostrich nutzt den Ausweichserver.",
+                    bad.join(", ")
+                )
+            } else {
+                "Ostrich nutzt einen Ausweichserver. Es sollte weiter funktionieren.".into()
+            },
+        )]
+    }
+}
+
+/// Meldungen zu den Geräten eines Nutzers: noch nie benutzt oder länger als 7 Tage still.
+fn device_notices(app: &App, user: &str) -> Vec<Notice> {
+    let st = app.store.snapshot();
+    let now = now_secs();
+    let agg = app.stats.devices(now, 30);
+    let mut v = vec![];
+    for d in &st.devices {
+        let mine = st
+            .find_profile(&d.profile)
+            .is_some_and(|p| p.owner.as_deref() == Some(user));
+        if !mine {
+            continue;
+        }
+        let last = agg.get(&d.name).map_or(0, |a| a.last);
+        let label = st.device_label(&d.name);
+        let (id, title, text) = if last == 0 {
+            (
+                format!("dev-new-{}", d.name),
+                format!("„{label}“ ist noch nicht eingerichtet"),
+                "Von diesem Gerät kam noch keine Anfrage. Richte es unter Geräte ein.".to_string(),
+            )
+        } else if now.saturating_sub(last) > 7 * 86_400 {
+            (
+                format!("dev-quiet-{}", d.name),
+                format!("„{label}“ ist seit über 7 Tagen still"),
+                "Das Gerät sendet keine Anfragen mehr. Prüfe, ob die Einrichtung noch aktiv ist."
+                    .to_string(),
+            )
+        } else {
+            continue;
+        };
+        v.push(Notice {
+            id,
+            title,
+            text,
+            action: None,
+            dismissable: false,
+            extra: String::new(),
+        });
+    }
+    v
+}
+
+/// Meldungen für den Admin (alles).
 pub fn notices(app: &App) -> Vec<Notice> {
+    notices_for(app, None)
+}
+
+/// Offene Meldungen. `member`: Nutzer ohne Admin-Rechte sehen Servermeldungen ohne Technik und Meldungen zu
+/// ihren Geräten, aber keine Updates und keine Umschaltvorschläge.
+pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
+    if let Some(u) = member {
+        let mut v = server_notices(app, false);
+        v.extend(device_notices(app, u));
+        return v;
+    }
+    let mut v = server_notices(app, true);
+    v.extend(admin_notices(app));
+    v
+}
+
+fn admin_notices(app: &App) -> Vec<Notice> {
     let st = app.store.snapshot();
     let mut v = vec![];
     if update_enabled(app)
@@ -145,6 +250,7 @@ pub fn notices(app: &App) -> Vec<Notice> {
                 crate::VERSION
             ),
             action: None,
+            dismissable: true,
             extra: crate::update::panel(&app.cfg.data_dir, Some(&latest), now_secs()),
         });
     }
@@ -165,6 +271,7 @@ pub fn notices(app: &App) -> Vec<Notice> {
                 vd.med_active.unwrap_or(0)
             ),
             action: Some(("Auf Unbound umschalten", "/notices/unbound")),
+            dismissable: true,
             extra: String::new(),
         });
     }
@@ -175,12 +282,21 @@ pub fn notices(app: &App) -> Vec<Notice> {
 /// Seite „Meldungen“.
 pub fn notices_page(app: &App) -> crate::admin::Resp {
     use crate::admin::esc;
+    let member = crate::admin::who();
     let mut b = String::from("<div class=\"row\"><h1>Meldungen</h1></div>");
-    let list = notices(app);
+    let list = notices_for(app, member.as_deref());
     if list.is_empty() {
         b.push_str("<p class=\"mute\">Keine offenen Meldungen.</p>");
     }
     for n in &list {
+        let dismiss = if n.dismissable {
+            format!(
+                "<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">[ Ausblenden ]</button></form>",
+                esc(&n.id)
+            )
+        } else {
+            String::new()
+        };
         let act = n.action.map_or(String::new(), |(l, p)| {
             format!(
                 "<form method=\"post\" action=\"{p}\"><button class=\"btn\">[ {} ]</button></form>",
@@ -188,12 +304,14 @@ pub fn notices_page(app: &App) -> crate::admin::Resp {
             )
         });
         b.push_str(&format!(
-            "<section class=\"meldung\"><h2>{}</h2><p>{}</p>{}<div class=\"noticeact\">{act}<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">[ Ausblenden ]</button></form></div></section>",
+            "<section class=\"meldung\"><h2>{}</h2><p>{}</p>{}<div class=\"noticeact\">{act}{dismiss}</div></section>",
             esc(&n.title),
             esc(&n.text),
             n.extra,
-            esc(&n.id)
         ));
+    }
+    if member.is_some() {
+        return crate::admin::page("notices", "Meldungen", &b, true);
     }
     // Zustand des lokalen Resolvers, damit nachvollziehbar ist, warum (noch) nichts empfohlen wird.
     let shadow = &app.cfg.shadow_upstream;
@@ -247,10 +365,6 @@ pub fn api_json(app: &App) -> serde_json::Value {
     })
 }
 
-pub fn refresh_count(app: &App) {
-    COUNT.store(notices(app).len(), Ordering::Relaxed);
-}
-
 /// Hintergrundaufgaben starten.
 pub fn spawn(app: Arc<App>) {
     let a = app.clone();
@@ -260,7 +374,6 @@ pub fn spawn(app: Arc<App>) {
             if update_enabled(&a) {
                 check_update(&a).await;
             }
-            refresh_count(&a);
             tokio::time::sleep(Duration::from_secs(UPDATE_EVERY)).await;
         }
     });
@@ -308,7 +421,6 @@ async fn shadow_loop(app: Arc<App>) {
             }
         }
         if !alive {
-            refresh_count(&app);
             tokio::time::sleep(Duration::from_secs(600)).await;
             continue;
         }
@@ -339,7 +451,6 @@ async fn shadow_loop(app: Arc<App>) {
                 }
             }
         }
-        refresh_count(&app);
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
 }
