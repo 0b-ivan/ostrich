@@ -7,8 +7,14 @@
 | `GET /api/v1/status` | Zähler von heute, Version |
 | `GET /api/v1/stats?days=1..30` | Zähler und Top-Domains |
 | `GET /api/v1/log?limit=n` | letzte Anfragen |
-| `GET /api/v1/profiles` | Profile mit Geräten und Kurzfassung |
-| `GET /api/v1/rules` | Regeln (des Profils „Standard“) |
+| `GET /api/v1/profiles` | alle Profile mit Geräten und Einstellungen |
+| `POST /api/v1/profiles` | `{"name":"Kinder","from":"standard"}` (`from` optional, kopiert ein Profil) |
+| `POST /api/v1/profiles/rename` | `{"id":"kinder","name":"Kids"}` |
+| `DELETE /api/v1/profiles?id=kinder` | Profil löschen, seine Geräte wechseln zu „standard“ |
+| `GET /api/v1/profile?profile=kinder` | ein Profil im Detail |
+| `GET /api/v1/devices` | Geräte mit Profil |
+| `POST /api/v1/devices/profile` | `{"name":"handy","profile":"kinder"}` |
+| `GET /api/v1/rules` | Regeln |
 | `POST /api/v1/rules` | `{"kind":"allow\|deny","pattern":"x.com"}` |
 | `DELETE /api/v1/rules?pattern=x.com` | Regel löschen |
 | `GET /api/v1/lists` | Listen mit Status |
@@ -16,6 +22,12 @@
 | `DELETE /api/v1/lists?url=…` | Liste entfernen |
 | `POST /api/v1/lists/toggle` | `{"url":"…"}` |
 | `POST /api/v1/lists/reload` | Listen neu laden |
+| `POST /api/v1/categories` | `{"id":"werbung","enabled":true}` |
+| `POST /api/v1/services` | `{"id":"tiktok","enabled":true}` |
+| `POST /api/v1/safesearch` | `{"google":true,"bing":true,"duckduckgo":true,"youtube":0\|1\|2}`, alle Felder optional |
+| `POST /api/v1/rebinding` | `{"enabled":true\|false\|null}` (`null` = Wert aus der Konfiguration) |
+
+Regeln, Listen, Kategorien, Dienste, Sichere Suche und Rebinding gelten je Profil. Alle diese Aufrufe nehmen `?profile=<id>` an. Ohne Angabe gilt das Profil „standard“, bei unbekannter Kennung kommt 404.
 
 Kommandozeile (im selben Binary):
 

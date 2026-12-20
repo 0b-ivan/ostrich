@@ -46,10 +46,100 @@ struct Url {
     url: String,
 }
 
-fn rules_json(app: &App) -> Value {
+/// Profil aus `?profile=` (Vorgabe: Standard). `None` = unbekannt.
+fn profile_id(app: &App, query: &HashMap<String, String>) -> Option<String> {
+    let want = query
+        .get("profile")
+        .map(String::as_str)
+        .unwrap_or(crate::state::STANDARD);
+    app.store
+        .snapshot()
+        .profiles
+        .iter()
+        .any(|p| p.id == want)
+        .then(|| want.to_string())
+}
+
+fn profile_json(st: &crate::state::State, p: &crate::state::Profile) -> Value {
+    json!({
+        "id": p.id,
+        "name": p.name,
+        "devices": crate::profui::devices_of(st, &p.id),
+        "rules": p.rules.len(),
+        "lists": p.lists.len(),
+        "categories": p.categories,
+        "services": p.services,
+        "safesearch": {
+            "google": p.safesearch.google,
+            "bing": p.safesearch.bing,
+            "duckduckgo": p.safesearch.duckduckgo,
+            "youtube": p.safesearch.youtube,
+        },
+        "rebinding": p.rebinding,
+        "timings": p.timings.iter().map(|t| json!({"id": t.id, "schedule": t.schedule, "invert": t.invert})).collect::<Vec<_>>(),
+    })
+}
+
+fn profiles_json(app: &App) -> Value {
+    let st = app.store.snapshot();
+    let list: Vec<Value> = st.profiles.iter().map(|p| profile_json(&st, p)).collect();
+    json!({ "profiles": list })
+}
+
+fn devices_json(app: &App) -> Value {
+    let st = app.store.snapshot();
+    let list: Vec<Value> = st
+        .devices
+        .iter()
+        .map(|d| json!({ "name": d.name, "profile": d.profile, "created": d.created }))
+        .collect();
+    json!({ "devices": list })
+}
+
+#[derive(Deserialize)]
+struct NewProfile {
+    name: String,
+    /// Kennung eines Profils, dessen Einstellungen kopiert werden. Leer = leeres Profil.
+    from: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RenameProfile {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct DeviceProfile {
+    name: String,
+    profile: String,
+}
+
+#[derive(Deserialize)]
+struct Toggle {
+    id: String,
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct SafeSearchSet {
+    google: Option<bool>,
+    bing: Option<bool>,
+    duckduckgo: Option<bool>,
+    /// 0 = aus, 1 = moderat, 2 = streng.
+    youtube: Option<u8>,
+}
+
+#[derive(Deserialize)]
+struct RebindingSet {
+    /// `null` = Wert aus der Konfiguration.
+    enabled: Option<bool>,
+}
+
+fn rules_json(app: &App, pid: &str) -> Value {
     let st = app.store.snapshot();
     let r: Vec<Value> = st
-        .std()
+        .profile(pid)
         .rules
         .iter()
         .map(|r| json!({ "kind": r.kind, "pattern": r.pattern }))
@@ -57,11 +147,11 @@ fn rules_json(app: &App) -> Value {
     json!({ "rules": r })
 }
 
-fn lists_json(app: &App) -> Value {
+fn lists_json(app: &App, pid: &str) -> Value {
     let st = app.store.snapshot();
     let status = app.list_status.lock().unwrap().clone();
     let l: Vec<Value> = st
-        .std()
+        .profile(pid)
         .lists
         .iter()
         .map(|l| {
@@ -85,6 +175,25 @@ pub async fn handle(
     body: &[u8],
 ) -> (StatusCode, String) {
     let bad = |m: &str| err(StatusCode::BAD_REQUEST, m);
+    let scoped = matches!(
+        path,
+        "/api/v1/rules"
+            | "/api/v1/lists"
+            | "/api/v1/lists/toggle"
+            | "/api/v1/categories"
+            | "/api/v1/services"
+            | "/api/v1/safesearch"
+            | "/api/v1/rebinding"
+            | "/api/v1/profile"
+    );
+    let pid = if scoped {
+        match profile_id(app, query) {
+            Some(p) => p,
+            None => return err(StatusCode::NOT_FOUND, "unbekanntes Profil"),
+        }
+    } else {
+        crate::state::STANDARD.to_string()
+    };
     match (method.clone(), path) {
         (Method::GET, "/api/v1/status") => {
             let d = app.stats.summary(now_secs(), 1);
@@ -98,25 +207,217 @@ pub async fn handle(
                 "commit": crate::COMMIT,
             }))
         }
-        (Method::GET, "/api/v1/profiles") => {
+        (Method::GET, "/api/v1/profiles") => ok(profiles_json(app)),
+        (Method::GET, "/api/v1/profile") => {
             let st = app.store.snapshot();
-            let list: Vec<Value> = st
-                .profiles
-                .iter()
-                .map(|p| {
-                    json!({
-                        "id": p.id,
-                        "name": p.name,
-                        "devices": crate::profui::devices_of(&st, &p.id),
-                        "rules": p.rules.len(),
-                        "categories": p.categories,
-                        "services": p.services,
-                    })
-                })
-                .collect();
-            ok(json!({ "profiles": list }))
+            ok(profile_json(&st, st.profile(&pid)))
         }
-        (Method::GET, "/api/v1/rules") => ok(rules_json(app)),
+        (Method::POST, "/api/v1/profiles") => {
+            let Ok(n) = serde_json::from_slice::<NewProfile>(body) else {
+                return bad("erwartet {\"name\":\"…\",\"from\":\"standard\"} (from ist optional)");
+            };
+            let name: String = n.name.trim().chars().take(30).collect();
+            if name.is_empty() {
+                return bad("Name fehlt");
+            }
+            let st = app.store.snapshot();
+            if st.profiles.len() >= crate::profui::MAX_PROFILES {
+                return bad("zu viele Profile");
+            }
+            let mut new = match n.from.as_deref().filter(|f| !f.is_empty()) {
+                Some(src) => match st.profiles.iter().find(|p| p.id == src) {
+                    Some(p) => p.clone(),
+                    None => return err(StatusCode::NOT_FOUND, "Vorlage unbekannt"),
+                },
+                None => crate::state::Profile::default(),
+            };
+            new.id = crate::profui::new_id(&st, &name);
+            new.name = name;
+            if app.store.update(|s| s.profiles.push(new)).is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.reload_lists().await;
+            ok(profiles_json(app))
+        }
+        (Method::POST, "/api/v1/profiles/rename") => {
+            let Ok(n) = serde_json::from_slice::<RenameProfile>(body) else {
+                return bad("erwartet {\"id\":\"…\",\"name\":\"…\"}");
+            };
+            let name: String = n.name.trim().chars().take(30).collect();
+            if name.is_empty() {
+                return bad("Name fehlt");
+            }
+            let mut found = false;
+            let saved = app.store.update(|s| {
+                if let Some(p) = s.profiles.iter_mut().find(|p| p.id == n.id) {
+                    p.name = name;
+                    found = true;
+                }
+            });
+            if saved.is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            if !found {
+                return err(StatusCode::NOT_FOUND, "unbekanntes Profil");
+            }
+            ok(profiles_json(app))
+        }
+        (Method::DELETE, "/api/v1/profiles") => {
+            let Some(id) = query.get("id") else {
+                return bad("Parameter id fehlt");
+            };
+            if id == crate::state::STANDARD {
+                return bad("Das Profil „standard“ lässt sich nicht löschen");
+            }
+            if !app.store.snapshot().profiles.iter().any(|p| &p.id == id) {
+                return err(StatusCode::NOT_FOUND, "unbekanntes Profil");
+            }
+            let saved = app.store.update(|s| {
+                s.profiles.retain(|p| &p.id != id);
+                for d in s.devices.iter_mut().filter(|d| &d.profile == id) {
+                    d.profile = crate::state::STANDARD.into();
+                }
+            });
+            if saved.is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.apply_rules();
+            ok(profiles_json(app))
+        }
+        (Method::GET, "/api/v1/devices") => ok(devices_json(app)),
+        (Method::POST, "/api/v1/devices/profile") => {
+            let Ok(n) = serde_json::from_slice::<DeviceProfile>(body) else {
+                return bad("erwartet {\"name\":\"gerät\",\"profile\":\"kennung\"}");
+            };
+            let st = app.store.snapshot();
+            if !st.profiles.iter().any(|p| p.id == n.profile) {
+                return err(StatusCode::NOT_FOUND, "unbekanntes Profil");
+            }
+            if !st.devices.iter().any(|d| d.name == n.name) {
+                return err(StatusCode::NOT_FOUND, "unbekanntes Gerät");
+            }
+            let saved = app.store.update(|s| {
+                if let Some(d) = s.devices.iter_mut().find(|d| d.name == n.name) {
+                    d.profile = n.profile.clone();
+                }
+            });
+            if saved.is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.apply_rules();
+            ok(devices_json(app))
+        }
+        (Method::POST, "/api/v1/categories") => {
+            let Ok(n) = serde_json::from_slice::<Toggle>(body) else {
+                return bad("erwartet {\"id\":\"werbung\",\"enabled\":true}");
+            };
+            if crate::catalog::find(&n.id).is_none() {
+                return err(StatusCode::NOT_FOUND, "unbekannte Kategorie");
+            }
+            let saved = app.store.update(|s| {
+                let c = &mut s.profile_mut(&pid).categories;
+                c.retain(|x| *x != n.id);
+                if n.enabled {
+                    c.push(n.id.clone());
+                }
+            });
+            if saved.is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.reload_lists().await;
+            let st = app.store.snapshot();
+            ok(profile_json(&st, st.profile(&pid)))
+        }
+        (Method::POST, "/api/v1/services") => {
+            let Ok(n) = serde_json::from_slice::<Toggle>(body) else {
+                return bad("erwartet {\"id\":\"tiktok\",\"enabled\":true}");
+            };
+            if crate::catalog::service(&n.id).is_none() {
+                return err(StatusCode::NOT_FOUND, "unbekannter Dienst");
+            }
+            let saved = app.store.update(|s| {
+                let c = &mut s.profile_mut(&pid).services;
+                c.retain(|x| *x != n.id);
+                if n.enabled {
+                    c.push(n.id.clone());
+                }
+            });
+            if saved.is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.apply_rules();
+            let st = app.store.snapshot();
+            ok(profile_json(&st, st.profile(&pid)))
+        }
+        (Method::POST, "/api/v1/safesearch") => {
+            let Ok(n) = serde_json::from_slice::<SafeSearchSet>(body) else {
+                return bad("erwartet {\"google\":true,\"bing\":false,\"duckduckgo\":false,\"youtube\":0|1|2} (alle optional)");
+            };
+            if n.youtube.is_some_and(|y| y > 2) {
+                return bad("youtube: 0 (aus), 1 (moderat) oder 2 (streng)");
+            }
+            let saved = app.store.update(|s| {
+                let ss = &mut s.profile_mut(&pid).safesearch;
+                if let Some(v) = n.google {
+                    ss.google = v;
+                }
+                if let Some(v) = n.bing {
+                    ss.bing = v;
+                }
+                if let Some(v) = n.duckduckgo {
+                    ss.duckduckgo = v;
+                }
+                if let Some(v) = n.youtube {
+                    ss.youtube = v;
+                }
+            });
+            if saved.is_err() {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.apply_rules();
+            let st = app.store.snapshot();
+            ok(profile_json(&st, st.profile(&pid)))
+        }
+        (Method::POST, "/api/v1/rebinding") => {
+            let Ok(n) = serde_json::from_slice::<RebindingSet>(body) else {
+                return bad("erwartet {\"enabled\":true|false|null}");
+            };
+            if app
+                .store
+                .update(|s| s.profile_mut(&pid).rebinding = n.enabled)
+                .is_err()
+            {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.apply_rules();
+            let st = app.store.snapshot();
+            ok(profile_json(&st, st.profile(&pid)))
+        }
+        (Method::GET, "/api/v1/rules") => ok(rules_json(app, &pid)),
         (Method::POST, "/api/v1/rules") => {
             let Ok(n) = serde_json::from_slice::<NewRule>(body) else {
                 return bad("erwartet {\"kind\":\"allow|deny\",\"pattern\":\"domain\"}");
@@ -131,10 +432,15 @@ pub async fn handle(
             };
             let saved = app.store.update(|s| {
                 // Eine Regel pro Domain: die neue Art ersetzt die alte.
-                if let Some(r) = s.std_mut().rules.iter_mut().find(|r| r.pattern == p) {
+                if let Some(r) = s
+                    .profile_mut(&pid)
+                    .rules
+                    .iter_mut()
+                    .find(|r| r.pattern == p)
+                {
                     r.kind = kind;
                 } else {
-                    s.std_mut().rules.push(Rule {
+                    s.profile_mut(&pid).rules.push(Rule {
                         kind,
                         pattern: p.clone(),
                     });
@@ -147,7 +453,7 @@ pub async fn handle(
                 );
             }
             app.apply_rules();
-            ok(rules_json(app))
+            ok(rules_json(app, &pid))
         }
         (Method::DELETE, "/api/v1/rules") => {
             let Some(p) = query.get("pattern").and_then(|p| normalize_pattern(p)) else {
@@ -155,11 +461,11 @@ pub async fn handle(
             };
             let _ = app
                 .store
-                .update(|s| s.std_mut().rules.retain(|r| r.pattern != p));
+                .update(|s| s.profile_mut(&pid).rules.retain(|r| r.pattern != p));
             app.apply_rules();
-            ok(rules_json(app))
+            ok(rules_json(app, &pid))
         }
-        (Method::GET, "/api/v1/lists") => ok(lists_json(app)),
+        (Method::GET, "/api/v1/lists") => ok(lists_json(app, &pid)),
         (Method::POST, "/api/v1/lists") => {
             let Ok(n) = serde_json::from_slice::<NewList>(body) else {
                 return bad("erwartet {\"name\":\"…\",\"url\":\"https://…\"}");
@@ -174,8 +480,8 @@ pub async fn handle(
                 return bad("Name (1–60 Zeichen) und URL (http/https/Pfad) nötig");
             }
             let _ = app.store.update(|s| {
-                if !s.std_mut().lists.iter().any(|l| l.url == url) {
-                    s.std_mut().lists.push(ListSrc {
+                if !s.profile_mut(&pid).lists.iter().any(|l| l.url == url) {
+                    s.profile_mut(&pid).lists.push(ListSrc {
                         name,
                         url,
                         enabled: true,
@@ -183,7 +489,7 @@ pub async fn handle(
                 }
             });
             app.reload_lists().await;
-            ok(lists_json(app))
+            ok(lists_json(app, &pid))
         }
         (Method::DELETE, "/api/v1/lists") => {
             let Some(u) = query.get("url") else {
@@ -191,25 +497,30 @@ pub async fn handle(
             };
             let _ = app
                 .store
-                .update(|s| s.std_mut().lists.retain(|l| &l.url != u));
+                .update(|s| s.profile_mut(&pid).lists.retain(|l| &l.url != u));
             app.reload_lists().await;
-            ok(lists_json(app))
+            ok(lists_json(app, &pid))
         }
         (Method::POST, "/api/v1/lists/toggle") => {
             let Ok(n) = serde_json::from_slice::<Url>(body) else {
                 return bad("erwartet {\"url\":\"…\"}");
             };
             let _ = app.store.update(|s| {
-                if let Some(l) = s.std_mut().lists.iter_mut().find(|l| l.url == n.url) {
+                if let Some(l) = s
+                    .profile_mut(&pid)
+                    .lists
+                    .iter_mut()
+                    .find(|l| l.url == n.url)
+                {
                     l.enabled = !l.enabled;
                 }
             });
             app.reload_lists().await;
-            ok(lists_json(app))
+            ok(lists_json(app, &pid))
         }
         (Method::POST, "/api/v1/lists/reload") => {
             app.reload_lists().await;
-            ok(lists_json(app))
+            ok(lists_json(app, &pid))
         }
         (Method::GET, "/api/v1/log") => {
             let n = query
