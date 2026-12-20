@@ -16,9 +16,22 @@ pub const HELP: &str = "ostrich ctl <befehl>
   list-del <url>              Liste entfernen
   list-toggle <url>           Liste an/aus
   list-reload                 Listen jetzt neu laden
+  profiles                    Profile mit Geräten
+  profile-add <name> [von]    Profil anlegen (optional als Kopie von <von>)
+  profile-rename <id> <name>  Profil umbenennen
+  profile-del <id>            Profil löschen
+  devices                     Geräte mit Profil
+  device-profile <gerät> <id> Gerät einem Profil zuordnen
+  category <id> an|aus        Kategorie schalten
+  service <id> an|aus         Dienst sperren oder freigeben
+  users                       Nutzer anzeigen
+  user-add <name> [--kind]    Nutzer anlegen (Passwort aus OSTRICH_NEW_PASSWORD)
+  user-password <name>        Passwort setzen (aus OSTRICH_NEW_PASSWORD)
+  user-del <name>             Nutzer löschen
 
 Umgebung: OSTRICH_TOKEN (api_token der Config), OSTRICH_URL (Standard http://127.0.0.1:8080)
-Zusatz: --json gibt die rohe Antwort aus.";
+Zusatz: --json gibt die rohe Antwort aus, --profile <id> wählt das Profil für
+rules, allow, deny, unrule, lists, list-*, category, service (Standard: standard).";
 
 /// Befehl -> (Methode, Pfad mit Query, Body).
 pub fn request(args: &[String]) -> Result<(&'static str, String, Option<String>), String> {
@@ -38,7 +51,81 @@ pub fn request(args: &[String]) -> Result<(&'static str, String, Option<String>)
             v.parse().map_err(|_| format!("keine Zahl: {v}"))
         })
     };
+    // --profile <id> gilt für Befehle, die sich auf ein Profil beziehen.
+    let mut a = a;
+    let mut profile = None;
+    if let Some(i) = a.iter().position(|x| *x == "--profile") {
+        profile = Some(
+            a.get(i + 1)
+                .copied()
+                .ok_or("--profile braucht eine Kennung")?
+                .to_string(),
+        );
+        a.drain(i..=i + 1);
+    }
+    let kid = a.contains(&"--kind");
+    a.retain(|x| *x != "--kind");
+    let q = |path: &str| match &profile {
+        Some(p) => format!("{path}?profile={}", enc(p)),
+        None => path.to_string(),
+    };
+    let qa = |path: &str, extra: &str| match &profile {
+        Some(p) => format!("{path}?{extra}&profile={}", enc(p)),
+        None => format!("{path}?{extra}"),
+    };
+    let onoff = |v: &str| -> Result<bool, String> {
+        match v {
+            "an" | "on" => Ok(true),
+            "aus" | "off" => Ok(false),
+            _ => Err("an oder aus erwartet".into()),
+        }
+    };
+    let password = || {
+        std::env::var("OSTRICH_NEW_PASSWORD").map_err(|_| {
+            "OSTRICH_NEW_PASSWORD fehlt (nicht als Argument, sonst steht es im Verlauf)".to_string()
+        })
+    };
     Ok(match a.as_slice() {
+        ["profiles"] => ("GET", "/api/v1/profiles".into(), None),
+        ["profile-add", name, rest @ ..] => (
+            "POST",
+            "/api/v1/profiles".into(),
+            Some(json!({ "name": name, "from": rest.first() }).to_string()),
+        ),
+        ["profile-rename", id, name] => (
+            "POST",
+            "/api/v1/profiles/rename".into(),
+            Some(json!({ "id": id, "name": name }).to_string()),
+        ),
+        ["profile-del", id] => ("DELETE", format!("/api/v1/profiles?id={}", enc(id)), None),
+        ["devices"] => ("GET", "/api/v1/devices".into(), None),
+        ["device-profile", name, id] => (
+            "POST",
+            "/api/v1/devices/profile".into(),
+            Some(json!({ "name": name, "profile": id }).to_string()),
+        ),
+        ["category", id, v] => (
+            "POST",
+            q("/api/v1/categories"),
+            Some(json!({ "id": id, "enabled": onoff(v)? }).to_string()),
+        ),
+        ["service", id, v] => (
+            "POST",
+            q("/api/v1/services"),
+            Some(json!({ "id": id, "enabled": onoff(v)? }).to_string()),
+        ),
+        ["users"] => ("GET", "/api/v1/users".into(), None),
+        ["user-add", name] => (
+            "POST",
+            "/api/v1/users".into(),
+            Some(json!({ "id": name, "password": password()?, "kid": kid }).to_string()),
+        ),
+        ["user-password", name] => (
+            "POST",
+            "/api/v1/users/password".into(),
+            Some(json!({ "id": name, "password": password()? }).to_string()),
+        ),
+        ["user-del", name] => ("DELETE", format!("/api/v1/users?id={}", enc(name)), None),
         ["status"] => ("GET", "/api/v1/status".into(), None),
         ["stats", rest @ ..] => (
             "GET",
@@ -50,23 +137,31 @@ pub fn request(args: &[String]) -> Result<(&'static str, String, Option<String>)
             format!("/api/v1/log?limit={}", num(rest.first(), 20)?),
             None,
         ),
-        ["rules"] => ("GET", "/api/v1/rules".into(), None),
+        ["rules"] => ("GET", q("/api/v1/rules"), None),
         [k @ ("allow" | "deny"), d] => (
             "POST",
-            "/api/v1/rules".into(),
+            q("/api/v1/rules"),
             Some(json!({ "kind": k, "pattern": d }).to_string()),
         ),
-        ["unrule", d] => ("DELETE", format!("/api/v1/rules?pattern={}", enc(d)), None),
-        ["lists"] => ("GET", "/api/v1/lists".into(), None),
+        ["unrule", d] => (
+            "DELETE",
+            qa("/api/v1/rules", &format!("pattern={}", enc(d))),
+            None,
+        ),
+        ["lists"] => ("GET", q("/api/v1/lists"), None),
         ["list-add", name, url] => (
             "POST",
-            "/api/v1/lists".into(),
+            q("/api/v1/lists"),
             Some(json!({ "name": name, "url": url }).to_string()),
         ),
-        ["list-del", url] => ("DELETE", format!("/api/v1/lists?url={}", enc(url)), None),
+        ["list-del", url] => (
+            "DELETE",
+            qa("/api/v1/lists", &format!("url={}", enc(url))),
+            None,
+        ),
         ["list-toggle", url] => (
             "POST",
-            "/api/v1/lists/toggle".into(),
+            q("/api/v1/lists/toggle"),
             Some(json!({ "url": url }).to_string()),
         ),
         ["list-reload"] => ("POST", "/api/v1/lists/reload".into(), None),
@@ -101,6 +196,59 @@ pub fn render(cmd: &str, v: &Value) -> String {
                     s(&l["name"]),
                     s(&l["url"]),
                     err.unwrap_or_default()
+                );
+            }
+        }
+        "profiles" | "profile-add" | "profile-rename" | "profile-del" => {
+            for p in v["profiles"].as_array().into_iter().flatten() {
+                let devs: Vec<String> = p["devices"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(s)
+                    .collect();
+                o += &format!(
+                    "{:<12} {:<16} {} Regeln, {} Geräte{}\n",
+                    s(&p["id"]),
+                    s(&p["name"]),
+                    s(&p["rules"]),
+                    devs.len(),
+                    if devs.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", devs.join(", "))
+                    }
+                );
+            }
+        }
+        "devices" | "device-profile" => {
+            for d in v["devices"].as_array().into_iter().flatten() {
+                o += &format!("{:<20} {}\n", s(&d["name"]), s(&d["profile"]));
+            }
+        }
+        "users" | "user-add" | "user-password" | "user-del" => {
+            for u in v["users"].as_array().into_iter().flatten() {
+                let ps: Vec<String> = u["profiles"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|p| {
+                        format!(
+                            "{}{}",
+                            s(&p["id"]),
+                            if p["kid"] == true { " (Kind)" } else { "" }
+                        )
+                    })
+                    .collect();
+                o += &format!(
+                    "{:<16} Log für Admin: {:<10} Profile: {}\n",
+                    s(&u["id"]),
+                    if u["share_log"] == true {
+                        "sichtbar"
+                    } else {
+                        "nur Zähler"
+                    },
+                    ps.join(", ")
                 );
             }
         }
@@ -194,6 +342,18 @@ mod tests {
         assert_eq!(p, "/api/v1/lists?url=https%3A%2F%2Fx.org%2Fa%3Fb%3D1");
         assert_eq!(request(&a(&["log", "5"])).unwrap().1, "/api/v1/log?limit=5");
         assert!(request(&a(&["quatsch"])).is_err());
+        let (_, p, _) = request(&a(&["rules", "--profile", "kinder"])).unwrap();
+        assert_eq!(p, "/api/v1/rules?profile=kinder");
+        let (_, p, _) = request(&a(&["unrule", "--profile", "kinder", "x.com"])).unwrap();
+        assert_eq!(p, "/api/v1/rules?pattern=x.com&profile=kinder");
+        let (m, p, b) = request(&a(&["category", "werbung", "an"])).unwrap();
+        assert_eq!((m, p.as_str()), ("POST", "/api/v1/categories"));
+        assert!(b.unwrap().contains("\"enabled\":true"));
+        assert!(request(&a(&["category", "werbung", "vielleicht"])).is_err());
+        assert_eq!(
+            request(&a(&["profile-del", "kinder"])).unwrap().1,
+            "/api/v1/profiles?id=kinder"
+        );
         assert!(request(&a(&["log", "x"])).is_err());
     }
 }

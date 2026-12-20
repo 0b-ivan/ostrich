@@ -13,6 +13,10 @@
 | `POST /api/v1/profiles/rename` | `{"id":"kinder","name":"Kids"}` |
 | `DELETE /api/v1/profiles?id=kinder` | Profil löschen, seine Geräte wechseln zu „standard“ |
 | `GET /api/v1/profile?profile=kinder` | ein Profil im Detail |
+| `GET /api/v1/users` | Nutzer mit Profilen |
+| `POST /api/v1/users` | `{"id":"anna","password":"…(mind. 10 Zeichen)","kid":false}` |
+| `POST /api/v1/users/password` | `{"id":"anna","password":"…"}` |
+| `DELETE /api/v1/users?id=anna` | Nutzer löschen, Profile gehen an den Admin |
 | `GET /api/v1/devices` | Geräte mit Profil |
 | `POST /api/v1/devices/profile` | `{"name":"handy","profile":"kinder"}` |
 | `GET /api/v1/rules` | Regeln |
@@ -40,6 +44,12 @@ ostrich ctl allow shop.example.com
 ostrich ctl rules
 ostrich ctl list-add hagezi https://example.org/liste.txt
 ostrich ctl log 20
+ostrich ctl profiles
+ostrich ctl profile-add Kinder standard
+ostrich ctl --profile kinder deny tiktok.com
+ostrich ctl category werbung an --profile kinder
+ostrich ctl device-profile tablet kinder
+OSTRICH_NEW_PASSWORD=… ostrich ctl user-add anna
 ostrich ctl --json stats 7
 ```
 

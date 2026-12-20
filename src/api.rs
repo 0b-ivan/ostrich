@@ -136,6 +136,36 @@ struct RebindingSet {
     enabled: Option<bool>,
 }
 
+#[derive(Deserialize)]
+struct NewUser {
+    id: String,
+    password: String,
+    #[serde(default)]
+    kid: bool,
+}
+
+#[derive(Deserialize)]
+struct UserPassword {
+    id: String,
+    password: String,
+}
+
+fn users_json(app: &App) -> Value {
+    let st = app.store.snapshot();
+    let list: Vec<Value> = st
+        .users
+        .iter()
+        .map(|u| {
+            json!({
+                "id": u.id,
+                "share_log": u.share_log,
+                "profiles": st.profiles.iter().filter(|p| p.owner.as_deref() == Some(u.id.as_str())).map(|p| json!({"id": p.id, "kid": p.kid})).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    json!({ "users": list })
+}
+
 fn rules_json(app: &App, pid: &str) -> Value {
     let st = app.store.snapshot();
     let r: Vec<Value> = st
@@ -296,6 +326,113 @@ pub async fn handle(
             }
             app.apply_rules();
             ok(profiles_json(app))
+        }
+        (Method::GET, "/api/v1/users") => ok(users_json(app)),
+        (Method::POST, "/api/v1/users") => {
+            let Ok(n) = serde_json::from_slice::<NewUser>(body) else {
+                return bad("erwartet {\"id\":\"anna\",\"password\":\"…\",\"kid\":false}");
+            };
+            let id = n.id.trim().to_lowercase();
+            let st = app.store.snapshot();
+            if !crate::users::valid_id(&id, &app.cfg.admin_user)
+                || st.users.iter().any(|u| u.id == id)
+            {
+                return bad("Name ungültig oder vergeben");
+            }
+            if n.password.chars().count() < 10 {
+                return bad("Passwort zu kurz (mindestens 10 Zeichen)");
+            }
+            if st.users.len() >= crate::users::MAX_USERS {
+                return bad("zu viele Nutzer");
+            }
+            let hash = crate::auth::hash_password(&n.password);
+            let mut prof = st.std().clone();
+            prof.rules.clear();
+            prof.services.clear();
+            prof.timings.clear();
+            prof.id = crate::profui::new_id(&st, &id);
+            prof.name = id.clone();
+            prof.owner = Some(id.clone());
+            prof.kid = n.kid;
+            let uid = id.clone();
+            if app
+                .store
+                .update(|s| {
+                    s.users.push(crate::state::User {
+                        id: uid,
+                        hash,
+                        share_log: false,
+                    });
+                    s.profiles.push(prof);
+                })
+                .is_err()
+            {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.reload_lists().await;
+            ok(users_json(app))
+        }
+        (Method::POST, "/api/v1/users/password") => {
+            let Ok(n) = serde_json::from_slice::<UserPassword>(body) else {
+                return bad("erwartet {\"id\":\"anna\",\"password\":\"…\"}");
+            };
+            if n.password.chars().count() < 10 {
+                return bad("Passwort zu kurz (mindestens 10 Zeichen)");
+            }
+            if !app.store.snapshot().users.iter().any(|u| u.id == n.id) {
+                return err(StatusCode::NOT_FOUND, "unbekannter Nutzer");
+            }
+            let hash = crate::auth::hash_password(&n.password);
+            let uid = n.id.clone();
+            if app
+                .store
+                .update(|s| {
+                    if let Some(u) = s.users.iter_mut().find(|u| u.id == uid) {
+                        u.hash = hash;
+                    }
+                })
+                .is_err()
+            {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.sessions.drop_user(&n.id);
+            ok(users_json(app))
+        }
+        (Method::DELETE, "/api/v1/users") => {
+            let Some(id) = query.get("id") else {
+                return bad("Parameter id fehlt");
+            };
+            if !app.store.snapshot().users.iter().any(|u| &u.id == id) {
+                return err(StatusCode::NOT_FOUND, "unbekannter Nutzer");
+            }
+            if app
+                .store
+                .update(|s| {
+                    s.users.retain(|u| &u.id != id);
+                    for p in s
+                        .profiles
+                        .iter_mut()
+                        .filter(|p| p.owner.as_deref() == Some(id.as_str()))
+                    {
+                        p.owner = None;
+                        p.kid = false;
+                    }
+                })
+                .is_err()
+            {
+                return err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "speichern fehlgeschlagen",
+                );
+            }
+            app.sessions.drop_user(id);
+            ok(users_json(app))
         }
         (Method::GET, "/api/v1/devices") => ok(devices_json(app)),
         (Method::POST, "/api/v1/devices/profile") => {
