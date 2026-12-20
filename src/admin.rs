@@ -1176,6 +1176,19 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             });
             redirect("/notices", None)
         }
+        (Method::POST, "/update/start") => {
+            // Nur der Admin. Ostrich legt nur die Auftragsdatei ab, den Rest macht der Updater-Container.
+            if who.is_some() {
+                return resp(StatusCode::FORBIDDEN, "text/plain", "Nur für Admins\n");
+            }
+            let _ = crate::update::request(
+                &app.cfg.data_dir,
+                f("version"),
+                app.watch.latest().as_deref(),
+                now_secs(),
+            );
+            redirect("/notices", None)
+        }
         (Method::POST, "/notices/updates") => {
             let on = f("value") == "an";
             let _ = app.store.update(|s| s.update_check = Some(on));
