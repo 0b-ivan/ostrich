@@ -417,7 +417,7 @@ async fn setup_link(app: &App, rest: &str, query: &HashMap<String, String>, ua: 
     }
     let mut r = if sub == "profil" {
         match crate::views::mobileconfig(app, &key, &name) {
-            Some(xml) => profile_response(&name, xml),
+            Some(xml) => profile_response(app, &name, xml),
             None => resp(
                 StatusCode::BAD_REQUEST,
                 "text/plain",
@@ -730,7 +730,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         return match crate::setup::take(tok, now_secs())
             .and_then(|(dev, key)| crate::views::mobileconfig(&app, &key, &dev).map(|x| (dev, x)))
         {
-            Some((dev, xml)) => profile_response(&dev, xml),
+            Some((dev, xml)) => profile_response(&app, &dev, xml),
             None => resp(
                 StatusCode::NOT_FOUND,
                 "text/plain",
@@ -873,7 +873,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 .get("rev")
                 .and_then(|t| crate::setup::reveal_get(t, now_secs()));
             match rv.and_then(|(n, k)| crate::views::mobileconfig(&app, &k, &n).map(|x| (n, x))) {
-                Some((name, xml)) => profile_response(&name, xml),
+                Some((name, xml)) => profile_response(&app, &name, xml),
                 None => resp(
                     StatusCode::BAD_REQUEST,
                     "text/plain",
@@ -1920,7 +1920,7 @@ fn export_response(json: String) -> Resp {
         .unwrap()
 }
 
-fn profile_response(device: &str, xml: String) -> Resp {
+fn profile_response(app: &App, device: &str, xml: String) -> Resp {
     Response::builder()
         .status(StatusCode::OK)
         .header("content-type", "application/x-apple-aspen-config")
@@ -1930,7 +1930,9 @@ fn profile_response(device: &str, xml: String) -> Resp {
         )
         .header("cache-control", "no-store")
         .header("x-content-type-options", "nosniff")
-        .body(Full::new(Bytes::from(xml)))
+        .body(Full::new(Bytes::from(crate::sign::sign_or_plain(
+            &app.cfg, xml,
+        ))))
         .unwrap()
 }
 

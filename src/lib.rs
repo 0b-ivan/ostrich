@@ -43,6 +43,7 @@ pub mod safesearch;
 pub mod savings;
 pub mod setup;
 pub mod setuplink;
+pub mod sign;
 pub mod sqlite;
 pub mod ssoui;
 pub mod start;
