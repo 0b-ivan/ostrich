@@ -30,6 +30,7 @@ const LOGJS: &[u8] = include_bytes!("../assets/log.js");
 const COPYJS: &[u8] = include_bytes!("../assets/copy.js");
 const AUTOJS: &[u8] = include_bytes!("../assets/auto.js");
 const FOLDJS: &[u8] = include_bytes!("../assets/fold.js");
+const BACKUPJS: &[u8] = include_bytes!("../assets/backup.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -221,6 +222,7 @@ fn nav_groups() -> Vec<Group> {
                 ("settings", "Allgemein"),
                 ("users", "Nutzer"),
                 ("sso", "SSO"),
+                ("backup", "Sicherung"),
             ],
         ),
     ]
@@ -542,7 +544,12 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n");
         }
         let query = parse_form(req.uri().query().unwrap_or(""));
-        let body = match Limited::new(req.into_body(), 16 * 1024).collect().await {
+        let limit = if path == "/api/v1/import" {
+            crate::backup::MAX_BYTES
+        } else {
+            16 * 1024
+        };
+        let body = match Limited::new(req.into_body(), limit).collect().await {
             Ok(b) => b.to_bytes(),
             Err(_) => return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n"),
         };
@@ -562,6 +569,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             "copy.js" => ("application/javascript", COPYJS),
             "auto.js" => ("application/javascript", AUTOJS),
             "fold.js" => ("application/javascript", FOLDJS),
+            "backup.js" => ("application/javascript", BACKUPJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
@@ -621,8 +629,14 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
     let oidc_bind = cookie_named(&req, "ostrich_oidc");
     let login_ctx = LoginCtx::from_request(&req, peer, &app);
 
+    // Importdateien sind größer als ein Formular. Nur der angemeldete Admin darf so viel schicken.
+    let limit = if authed && who.is_none() && path.starts_with("/backup/") {
+        3 * crate::backup::MAX_BYTES
+    } else {
+        16 * 1024
+    };
     let form = if method == Method::POST {
-        match Limited::new(req.into_body(), 16 * 1024).collect().await {
+        match Limited::new(req.into_body(), limit).collect().await {
             Ok(b) => parse_form(&String::from_utf8_lossy(&b.to_bytes())),
             Err(_) => return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n"),
         }
@@ -1422,15 +1436,37 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 return redirect("/profiles?fehler=viele", None);
             }
             let id = crate::profui::new_id(&st, &name);
-            let mut new = match f("from").strip_prefix("copy:") {
+            let from = f("from").to_string();
+            let tmpl = from.strip_prefix("vorlage:").map(str::to_string);
+            if let Some(t) = &tmpl
+                && !crate::templates::find(t)
+                    .is_some_and(|t| !t.needs_schedule || who.is_none())
+            {
+                return redirect("/profiles?fehler=fehler", None);
+            }
+            let mut new = match from.strip_prefix("copy:") {
                 Some(src) => st.profile(src).clone(),
                 None => crate::state::Profile::default(),
             };
             new.id = id.clone();
             new.name = name;
             new.owner = who.clone();
-            new.kid = false;
-            if app.store.update(|s| s.profiles.push(new)).is_err() {
+            let saved = app.store.update(|s| {
+                if let Some(t) = &tmpl
+                    && let Some(mut b) = crate::templates::build(s, t)
+                {
+                    b.id = new.id.clone();
+                    b.name = new.name.clone();
+                    new = b;
+                    new.owner = who.clone();
+                    // Kinderprofil nur, wenn es der Admin für sich anlegt.
+                    new.kid = new.kid && who.is_none();
+                } else {
+                    new.kid = false;
+                }
+                s.profiles.push(new.clone());
+            });
+            if saved.is_err() {
                 return redirect("/profiles?fehler=fehler", None);
             }
             app.reload_lists().await;
@@ -1502,6 +1538,43 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             }
             app.apply_rules();
             redirect("/setup", None)
+        }
+        (Method::GET, "/backup") => crate::backupui::backup_page(
+            &app.store.snapshot(),
+            &crate::backup::list_backups(&app.cfg.data_dir),
+            query.get("m").map(String::as_str),
+            mode,
+        ),
+        (Method::GET, "/backup/export") => {
+            let parts = parts_from(|k| query.get(k).is_some_and(|v| !v.is_empty()));
+            let prof = query.get("profile").map(String::as_str).filter(|p| !p.is_empty());
+            match crate::backup::export(&app.store.snapshot(), &parts, prof) {
+                Ok(ex) => export_response(crate::backup::to_json(&ex)),
+                Err(_) => redirect("/backup?m=leer", None),
+            }
+        }
+        (Method::POST, "/backup/preview") | (Method::POST, "/backup/apply") => {
+            let data = f("data").to_string();
+            let Ok(ex) = crate::backup::parse(&data) else {
+                return redirect("/backup?m=fehler", None);
+            };
+            let mut sel = parts_from(|k| form.get(k).is_some_and(|v| !v.is_empty()));
+            if sel.is_empty() && !form.keys().any(|k| k.starts_with("p_")) {
+                sel = crate::backup::clean_parts(
+                    &ex.parts.iter().filter(|p| *p != "admin").collect::<Vec<_>>(),
+                );
+            }
+            let plan = crate::backup::plan(&app.store.snapshot(), &ex, &sel, &app.cfg.admin_user).await;
+            if path == "/backup/apply" {
+                return match plan {
+                    Ok(p) => match crate::backup::apply(&app, p).await {
+                        Ok(_) => redirect("/backup?m=ok", None),
+                        Err(_) => redirect("/backup?m=fehler", None),
+                    },
+                    Err(_) => redirect("/backup?m=leer", None),
+                };
+            }
+            crate::backupui::preview_page(&ex, &data, &sel, &plan, mode)
         }
         (Method::GET, "/users") => {
             crate::users::users_page(&app.store.snapshot(), query.get("m").map(String::as_str), mode)
@@ -1658,6 +1731,31 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
         }
         _ => resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
     } }).await
+}
+
+/// Ausgewählte Teile aus Formular- oder Query-Feldern `p_<teil>`.
+fn parts_from(set: impl Fn(&str) -> bool) -> Vec<String> {
+    let want: Vec<&str> = crate::backup::PARTS
+        .iter()
+        .copied()
+        .filter(|p| set(&format!("p_{p}")))
+        .collect();
+    crate::backup::clean_parts(&want)
+}
+
+fn export_response(json: String) -> Resp {
+    let day = crate::querylog::date_string(now_secs());
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", "application/json; charset=utf-8")
+        .header(
+            "content-disposition",
+            format!("attachment; filename=\"ostrich-export-{day}.json\""),
+        )
+        .header("cache-control", "no-store")
+        .header("x-content-type-options", "nosniff")
+        .body(Full::new(Bytes::from(json)))
+        .unwrap()
 }
 
 fn profile_response(device: &str, xml: String) -> Resp {

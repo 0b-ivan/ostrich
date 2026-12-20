@@ -15,6 +15,9 @@
 | `POST /api/v1/profiles/rename` | `{"id":"kinder","name":"Kids"}` |
 | `DELETE /api/v1/profiles?id=kinder` | Profil löschen, seine Geräte wechseln zu „standard“ |
 | `GET /api/v1/profile?profile=kinder` | ein Profil im Detail |
+| `GET /api/v1/templates` | Profilvorlagen (`werbung`, `standard`, `streng`, `kind`, `fokus`); anlegen mit `from: "vorlage:kind"` |
+| `GET /api/v1/export?parts=profiles,devices,users,settings&profile=kinder` | Konfiguration als Datei (JSON). Teile: `profiles`, `rules`, `lists`, `devices`, `users`, `settings`, `admin`; ohne `parts` alles außer `admin`; `profile` schränkt ein. Enthält Hashes von Geräteschlüsseln und Passwörtern: vertraulich |
+| `POST /api/v1/import?parts=profiles&apply=1` | Exportdatei als Body (bis 2 MiB). Ohne `apply=1` nur Vorschau, mit `apply=1` wird der alte Stand gesichert und übernommen |
 | `GET /api/v1/users` | Nutzer mit Profilen |
 | `POST /api/v1/users` | `{"id":"anna","password":"…(mind. 10 Zeichen)","kid":false}` |
 | `POST /api/v1/users/password` | `{"id":"anna","password":"…"}` |
@@ -57,7 +60,11 @@ ostrich ctl <befehl>
   list-toggle <url>           Liste an/aus
   list-reload                 Listen jetzt neu laden
   profiles                    Profile mit Geräten
-  profile-add <name> [von]    Profil anlegen (optional als Kopie von <von>)
+  templates                   Profilvorlagen anzeigen
+  profile-add <name> [von]    Profil anlegen, <von> = Profil-Kennung (Kopie) oder vorlage:<id>
+  export [--parts a,b]        Konfiguration als JSON auf die Standardausgabe (vertraulich: enthält Hashes)
+  import <datei> [--parts a,b] [--apply]
+                              Exportdatei prüfen (Vorschau); mit --apply sichern und übernehmen
   profile-rename <id> <name>  Profil umbenennen
   profile-del <id>            Profil löschen
   devices                     Geräte mit Profil
@@ -72,7 +79,9 @@ ostrich ctl <befehl>
 
 Umgebung: OSTRICH_TOKEN (api_token der Config), OSTRICH_URL (Standard http://127.0.0.1:8080)
 Zusatz: --json gibt die rohe Antwort aus, --profile <id> wählt das Profil für
-rules, allow, deny, unrule, lists, list-*, category, service (Standard: standard).
+rules, allow, deny, unrule, lists, list-*, category, service (Standard: standard) und
+schränkt export auf ein Profil ein.
+Teile für export und import: profiles, rules, lists, devices, users, settings, admin.
 ```
 <!-- ctl:end -->
 

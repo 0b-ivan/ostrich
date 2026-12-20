@@ -160,6 +160,18 @@ pub fn profiles_page(st: &State, error: Option<&str>, mode: Mode) -> Resp {
         ));
     }
     let mut opts = String::new();
+    opts.push_str("<optgroup label=\"Vorlage\">");
+    for t in &crate::templates::TEMPLATES {
+        if t.needs_schedule && crate::admin::who().is_some() {
+            continue;
+        }
+        opts.push_str(&format!(
+            "<option value=\"vorlage:{}\">{}</option>",
+            t.id,
+            esc(t.name)
+        ));
+    }
+    opts.push_str("</optgroup><optgroup label=\"Kopie\">");
     for p in &st.profiles {
         opts.push_str(&format!(
             "<option value=\"copy:{}\">Kopie von {}</option>",
@@ -167,8 +179,17 @@ pub fn profiles_page(st: &State, error: Option<&str>, mode: Mode) -> Resp {
             esc(&p.name)
         ));
     }
+    opts.push_str("</optgroup>");
+    let mut tdesc = String::from("<ul class=\"tdesc\">");
+    for t in &crate::templates::TEMPLATES {
+        if t.needs_schedule && crate::admin::who().is_some() {
+            continue;
+        }
+        tdesc.push_str(&format!("<li><b>{}</b>: {}</li>", esc(t.name), esc(t.desc)));
+    }
+    tdesc.push_str("</ul>");
     body.push_str(&format!(
-        "<h2>Neues Profil</h2><form method=\"post\" action=\"/profiles/new\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"z. B. Kinder\"></label><label>Start<select name=\"from\">{opts}<option value=\"empty\">Leer (nichts eingeschaltet)</option></select></label><button class=\"btn\">[ Anlegen ]</button></form>"
+        "<h2>Neues Profil</h2><form method=\"post\" action=\"/profiles/new\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"z. B. Kinder\"></label><label>Start<select name=\"from\">{opts}<option value=\"empty\">Leer (nichts eingeschaltet)</option></select></label><button class=\"btn\">[ Anlegen ]</button></form>{tdesc}"
     ));
     page("profiles", "Profile", &body, true, mode)
 }

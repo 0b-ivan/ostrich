@@ -55,6 +55,43 @@ sync_interval_secs = 60
 
 Der Folge-Node übernimmt Profile, Geräte (Schlüssel), Regeln, Listen, Zeitpläne, Upstream und den Pfad-Schlüssel. Er behält sein eigenes Admin-Passwort, seine Statistik, sein Log und seinen Cache. Änderungen am Folge-Node werden beim nächsten Abgleich überschrieben, ändere also nur am Haupt-Node. Log-Modus, Aufbewahrung und Blockantwort gelten nach einem Neustart des Folge-Nodes. Für die Clients trägst du beide Adressen als DNS-Server ein (DoT: zwei Hosts, DoH: je Gerät nur eine URL, hier hilft ein DNS-Name mit zwei Adressen).
 
+## Profilvorlagen
+
+Beim Anlegen eines Profils (Filter › Profile, API, `ostrich ctl profile-add <name> vorlage:<id>`) wählst du eine Vorlage, eine Kopie oder ein leeres Profil. Die Vorlagen benutzen nur vorhandene Bausteine:
+
+| Vorlage | Inhalt |
+|---|---|
+| `werbung` Nur Werbung | Kategorie Werbung und Tracker |
+| `standard` Standard | Werbung, Schadsoftware, Rebinding-Schutz |
+| `streng` Streng (Sicherheit) | Werbung, Schadsoftware, neue Domains (7 Tage), DynDNS, Schadsoftware-Hoster, Missbrauchs-Endungen, Mining; Tunnel- und IPFS-Dienste gesperrt; Rebinding-Schutz |
+| `kind` Kind | Werbung, Schadsoftware, Erwachsenes, Glücksspiel, Tunnel-Dienste; Sichere Suche an, YouTube streng; als Kinderprofil (nur der Admin ändert es) |
+| `fokus` Fokus (Arbeit) | Werbung, Schadsoftware; TikTok, Instagram, Facebook, Snapchat, X, Reddit, Twitch, Discord, Roblox und Netflix Mo bis Fr 8 bis 17 Uhr gesperrt. Legt den Zeitplan „Arbeitszeit“ an, falls es ihn nicht gibt |
+
+Eine Vorlage ist nur ein Startpunkt: Danach ändert sich das Profil unabhängig davon. Nutzer sehen alle Vorlagen außer „Fokus“, weil Zeitpläne dem Admin gehören, und ein Kinderprofil legt nur der Admin an.
+
+## Sicherung: Export und Import
+
+Einstellungen › Sicherung (nur Admin), `GET /api/v1/export`, `POST /api/v1/import` und `ostrich ctl export` / `ostrich ctl import <datei>`. Gedacht zum Umzug auf einen neuen Server und zum Übertragen einzelner Teile.
+
+Eine Exportdatei ist JSON mit diesen wählbaren Teilen:
+
+| Teil | Inhalt |
+|---|---|
+| `profiles` | Profile mit Regeln, Listen, Kategorien, Diensten, Sicherer Suche, Zeitplänen (die Zeitpläne kommen mit) |
+| `rules`, `lists` | nur Regeln oder nur eigene Listen der Profile |
+| `devices` | Geräte mit dem Hash des Geräteschlüssels und dem Pfad-Schlüssel. Handys laufen nach dem Umzug weiter, ohne neu angemeldet zu werden |
+| `users` | Nutzer mit Passwort-Hash |
+| `settings` | Upstream und Ausweichziele, Block-Antwort, Log, Karte, Update-Prüfung, SSO-Einstellungen (ohne Secret) |
+| `admin` | Admin-Passwort-Hash, nur auf Wunsch |
+
+Ohne Auswahl exportiert Ostrich alles außer `admin`. Ein einzelnes Profil exportierst du mit „Profil“ (`--profile`, `profile=`).
+
+**Vertraulich:** Die Datei enthält Hashes von Geräteschlüsseln und Passwörtern. Behandle sie wie ein Passwort. Nie enthalten sind `.env`, `OSTRICH_OIDC_SECRET`, API-Token, Cloudflare-Token, Log, Statistik und Cache. Die musst du auf dem neuen Server selbst setzen.
+
+Import: Ostrich prüft die Datei (Kennungen, Adressen, bekannte Kategorien und Dienste, Hashes, Grenzen), zeigt eine Vorschau mit allem, was neu ist, sich ändert oder verworfen wird, und übernimmt erst auf Knopfdruck (`--apply`, `apply=1`). Vor dem Übernehmen liegt der alte Stand unter `data/backup/state-<Zeit>.toml` (die letzten 10 bleiben). Profile, Geräte, Nutzer und Zeitpläne mit gleicher Kennung werden ersetzt, alles andere bleibt. `rules` und `lists` fügen nur hinzu. Zurück geht es, indem du Ostrich beendest, die Sicherung als `data/state.toml` kopierst und neu startest.
+
+Umzug auf einen neuen Server: neuen Ostrich aufsetzen (`ostrich.toml`, `.env`, Zertifikat), dort alles außer `admin` importieren (das Admin-Passwort aus der Erstanmeldung bleibt), `OSTRICH_OIDC_SECRET` setzen, DNS-Eintrag umstellen.
+
 ## Mehrere Nutzer
 
 Unter „Nutzer“ (nur Admin) legst du Nutzer mit Name und Passwort (mindestens 10 Zeichen) an. Jeder Nutzer bekommt ein eigenes Profil mit den Listen und Kategorien des Standard-Profils, aber ohne deine persönlichen Regeln.

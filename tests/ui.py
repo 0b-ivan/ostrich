@@ -275,6 +275,45 @@ def check_map(page, admin):
         assert page.request.get(admin + path, max_redirects=0).status == 404
 
 
+def backup(page, folder, admin):
+    """Profilvorlage anlegen, exportieren, geänderte Datei importieren (Vorschau, Übernehmen, Sicherung)."""
+    import json
+
+    page.goto(admin + "/profiles")
+    page.get_by_label("Name").last.fill("Kleinkind")
+    page.get_by_label("Start").select_option("vorlage:kind")
+    page.get_by_role("button", name="Anlegen").click()
+    page.goto(admin + "/profiles")
+    expect(page.locator("section.pr", has_text="Kleinkind")).to_contain_text("Glücksspiel")
+    screenshot(page, "profile-vorlage")
+
+    page.goto(admin + "/backup")
+    screenshot(page, "sicherung")
+    res = page.request.get(admin + "/backup/export?p_profiles=1&p_devices=1")
+    assert res.ok and "attachment" in res.headers["content-disposition"]
+    ex = json.loads(res.text())
+    assert ex["format"] == "ostrich-export" and ex["parts"] == ["profiles", "devices"]
+    assert any(d["name"] == "demo" for d in ex["devices"])
+    assert not ex.get("users") and not ex.get("admin_hash")
+    kid = next(p for p in ex["profiles"] if p["id"] == "kleinkind")
+    kid["id"], kid["name"] = "zweiter", "Zweiter"
+    page.locator("#bkdata").fill(json.dumps(ex))
+    page.get_by_role("button", name="Vorschau").click()
+    expect(page.locator("h1")).to_have_text("Import: Vorschau")
+    expect(page.locator(".bklist").first).to_contain_text("1 neu")
+    screenshot(page, "sicherung-vorschau")
+    page.get_by_role("button", name="Übernehmen").click()
+    expect(page.locator(".notice").first).to_contain_text("Import übernommen")
+    assert list((folder / "backup").glob("state-*.toml"))
+    page.goto(admin + "/profiles")
+    expect(page.locator("section.pr", has_text="Zweiter")).to_have_count(1)
+    # Kaputte Datei wird abgelehnt, nichts ändert sich.
+    page.goto(admin + "/backup")
+    page.locator("#bkdata").fill("{}")
+    page.get_by_role("button", name="Vorschau").click()
+    expect(page.locator(".notice").first).to_contain_text("nicht geklappt")
+
+
 def check(page, folder, admin, doh, password):
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(admin + "/") else r.abort())
     # Den Formularversand prüfen, ohne den externen Listenabruf auszulösen.
@@ -302,6 +341,7 @@ def check(page, folder, admin, doh, password):
     security(page)
     notices(page, admin)
     sso(page, admin)
+    backup(page, folder, admin)
     log(page, doh, path)
 
     page.get_by_role("link", name="Übersicht").click()

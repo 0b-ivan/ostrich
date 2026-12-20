@@ -17,7 +17,11 @@ pub const HELP: &str = "ostrich ctl <befehl>
   list-toggle <url>           Liste an/aus
   list-reload                 Listen jetzt neu laden
   profiles                    Profile mit Geräten
-  profile-add <name> [von]    Profil anlegen (optional als Kopie von <von>)
+  templates                   Profilvorlagen anzeigen
+  profile-add <name> [von]    Profil anlegen, <von> = Profil-Kennung (Kopie) oder vorlage:<id>
+  export [--parts a,b]        Konfiguration als JSON auf die Standardausgabe (vertraulich: enthält Hashes)
+  import <datei> [--parts a,b] [--apply]
+                              Exportdatei prüfen (Vorschau); mit --apply sichern und übernehmen
   profile-rename <id> <name>  Profil umbenennen
   profile-del <id>            Profil löschen
   devices                     Geräte mit Profil
@@ -32,7 +36,9 @@ pub const HELP: &str = "ostrich ctl <befehl>
 
 Umgebung: OSTRICH_TOKEN (api_token der Config), OSTRICH_URL (Standard http://127.0.0.1:8080)
 Zusatz: --json gibt die rohe Antwort aus, --profile <id> wählt das Profil für
-rules, allow, deny, unrule, lists, list-*, category, service (Standard: standard).";
+rules, allow, deny, unrule, lists, list-*, category, service (Standard: standard) und
+schränkt export auf ein Profil ein.
+Teile für export und import: profiles, rules, lists, devices, users, settings, admin.";
 
 /// Befehl -> (Methode, Pfad mit Query, Body).
 pub fn request(args: &[String]) -> Result<(&'static str, String, Option<String>), String> {
@@ -64,6 +70,18 @@ pub fn request(args: &[String]) -> Result<(&'static str, String, Option<String>)
         );
         a.drain(i..=i + 1);
     }
+    let mut parts = None;
+    if let Some(i) = a.iter().position(|x| *x == "--parts") {
+        parts = Some(
+            a.get(i + 1)
+                .copied()
+                .ok_or("--parts braucht eine Liste, z. B. profiles,devices")?
+                .to_string(),
+        );
+        a.drain(i..=i + 1);
+    }
+    let apply = a.contains(&"--apply");
+    a.retain(|x| *x != "--apply");
     let kid = a.contains(&"--kind");
     a.retain(|x| *x != "--kind");
     let q = |path: &str| match &profile {
@@ -88,6 +106,32 @@ pub fn request(args: &[String]) -> Result<(&'static str, String, Option<String>)
     };
     Ok(match a.as_slice() {
         ["profiles"] => ("GET", "/api/v1/profiles".into(), None),
+        ["templates"] => ("GET", "/api/v1/templates".into(), None),
+        ["export"] => {
+            let mut x: Vec<String> = Vec::new();
+            if let Some(p) = &parts {
+                x.push(format!("parts={}", enc(p)));
+            }
+            if let Some(p) = &profile {
+                x.push(format!("profile={}", enc(p)));
+            }
+            ("GET", format!("/api/v1/export?{}", x.join("&")), None)
+        }
+        ["import", file] => {
+            let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+            let mut x: Vec<String> = Vec::new();
+            if let Some(p) = &parts {
+                x.push(format!("parts={}", enc(p)));
+            }
+            if apply {
+                x.push("apply=1".into());
+            }
+            (
+                "POST",
+                format!("/api/v1/import?{}", x.join("&")),
+                Some(text),
+            )
+        }
         ["profile-add", name, rest @ ..] => (
             "POST",
             "/api/v1/profiles".into(),
@@ -193,6 +237,32 @@ pub fn render(cmd: &str, v: &Value) -> String {
         "rules" | "allow" | "deny" | "unrule" => {
             for r in v["rules"].as_array().into_iter().flatten() {
                 o += &format!("{:<6} {}\n", s(&r["kind"]), s(&r["pattern"]));
+            }
+        }
+        "templates" => {
+            for t in v["templates"].as_array().into_iter().flatten() {
+                o += &format!(
+                    "{:<9} {}\n          {}\n",
+                    s(&t["id"]),
+                    s(&t["name"]),
+                    s(&t["description"])
+                );
+            }
+        }
+        "import" => {
+            o += if v["applied"] == true {
+                "übernommen\n"
+            } else {
+                "Vorschau (nichts geändert, mit --apply übernehmen)\n"
+            };
+            for l in v["changes"].as_array().into_iter().flatten() {
+                o += &format!("  {}\n", s(l));
+            }
+            for w in v["warnings"].as_array().into_iter().flatten() {
+                o += &format!("  ! {}\n", s(w));
+            }
+            if let Some(b) = v["backup"].as_str() {
+                o += &format!("alter Stand gesichert: data/backup/{b}\n");
             }
         }
         "lists" | "list-add" | "list-del" | "list-toggle" | "list-reload" => {
@@ -323,6 +393,10 @@ pub async fn run(mut args: Vec<String>) -> Result<(), String> {
     let v: Value = serde_json::from_str(&text).map_err(|_| format!("Antwort {code}: {text}"))?;
     if code >= 400 {
         return Err(format!("{code}: {}", s(&v["error"])));
+    }
+    if args[0] == "export" {
+        println!("{text}");
+        return Ok(());
     }
     if raw {
         println!("{text}");

@@ -91,6 +91,21 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
         "/api/v1/profile?profile=kinder",
         "ein Profil im Detail",
     ),
+    (
+        "GET",
+        "/api/v1/templates",
+        "Profilvorlagen (`werbung`, `standard`, `streng`, `kind`, `fokus`); anlegen mit `from: \"vorlage:kind\"`",
+    ),
+    (
+        "GET",
+        "/api/v1/export?parts=profiles,devices,users,settings&profile=kinder",
+        "Konfiguration als Datei (JSON). Teile: `profiles`, `rules`, `lists`, `devices`, `users`, `settings`, `admin`; ohne `parts` alles außer `admin`; `profile` schränkt ein. Enthält Hashes von Geräteschlüsseln und Passwörtern: vertraulich",
+    ),
+    (
+        "POST",
+        "/api/v1/import?parts=profiles&apply=1",
+        "Exportdatei als Body (bis 2 MiB). Ohne `apply=1` nur Vorschau, mit `apply=1` wird der alte Stand gesichert und übernommen",
+    ),
     ("GET", "/api/v1/users", "Nutzer mit Profilen"),
     (
         "POST",
@@ -209,7 +224,7 @@ fn devices_json(app: &App) -> Value {
 #[derive(Deserialize)]
 struct NewProfile {
     name: String,
-    /// Kennung eines Profils, dessen Einstellungen kopiert werden. Leer = leeres Profil.
+    /// Kennung eines Profils, dessen Einstellungen kopiert werden, oder `vorlage:<id>`. Leer = leeres Profil.
     from: Option<String>,
 }
 
@@ -306,7 +321,7 @@ fn lists_json(app: &App, pid: &str) -> Value {
     json!({ "lists": l })
 }
 
-/// Eine Anfrage bearbeiten. `path` ohne Query, `body` höchstens 16 KiB.
+/// Eine Anfrage bearbeiten. `path` ohne Query, `body` höchstens 16 KiB (beim Import 2 MiB).
 pub async fn handle(
     app: &App,
     method: &Method,
@@ -374,6 +389,58 @@ pub async fn handle(
             Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "Export fehlgeschlagen"),
         },
         (Method::GET, "/api/v1/profiles") => ok(profiles_json(app)),
+        (Method::GET, "/api/v1/templates") => ok(json!({
+            "templates": crate::templates::TEMPLATES.iter().map(|t| json!({
+                "id": t.id, "name": t.name, "description": t.desc,
+            })).collect::<Vec<_>>()
+        })),
+        (Method::GET, "/api/v1/export") => {
+            let parts: Vec<String> = match query.get("parts").filter(|p| !p.is_empty()) {
+                Some(p) => p.split(',').map(|s| s.trim().to_string()).collect(),
+                None => crate::backup::default_parts(),
+            };
+            let prof = query
+                .get("profile")
+                .map(String::as_str)
+                .filter(|p| !p.is_empty());
+            match crate::backup::export(&app.store.snapshot(), &parts, prof) {
+                Ok(ex) => (StatusCode::OK, crate::backup::to_json(&ex)),
+                Err(e) => bad(&e),
+            }
+        }
+        (Method::POST, "/api/v1/import") => {
+            let ex = match std::str::from_utf8(body)
+                .map_err(|_| "kein UTF-8".to_string())
+                .and_then(crate::backup::parse)
+            {
+                Ok(ex) => ex,
+                Err(e) => return bad(&e),
+            };
+            let sel: Vec<String> = match query.get("parts").filter(|p| !p.is_empty()) {
+                Some(p) => p.split(',').map(|s| s.trim().to_string()).collect(),
+                None => ex.parts.iter().filter(|p| *p != "admin").cloned().collect(),
+            };
+            let plan =
+                match crate::backup::plan(&app.store.snapshot(), &ex, &sel, &app.cfg.admin_user)
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(e) => return bad(&e),
+                };
+            let (lines, warnings) = (plan.lines.clone(), plan.warnings.clone());
+            if query.get("apply").is_some_and(|v| v == "1") {
+                return match crate::backup::apply(app, plan).await {
+                    Ok(b) => ok(
+                        json!({ "applied": true, "backup": b, "changes": lines, "warnings": warnings }),
+                    ),
+                    Err(_) => err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "übernehmen fehlgeschlagen",
+                    ),
+                };
+            }
+            ok(json!({ "applied": false, "changes": lines, "warnings": warnings }))
+        }
         (Method::GET, "/api/v1/profile") => {
             let st = app.store.snapshot();
             ok(profile_json(&st, st.profile(&pid)))
@@ -390,7 +457,14 @@ pub async fn handle(
             if st.profiles.len() >= crate::profui::MAX_PROFILES {
                 return bad("zu viele Profile");
             }
+            let mut tmpl_state = st.clone();
             let mut new = match n.from.as_deref().filter(|f| !f.is_empty()) {
+                Some(src) if src.starts_with("vorlage:") => {
+                    match crate::templates::build(&mut tmpl_state, &src["vorlage:".len()..]) {
+                        Some(p) => p,
+                        None => return err(StatusCode::NOT_FOUND, "Vorlage unbekannt"),
+                    }
+                }
                 Some(src) => match st.profiles.iter().find(|p| p.id == src) {
                     Some(p) => p.clone(),
                     None => return err(StatusCode::NOT_FOUND, "Vorlage unbekannt"),
@@ -399,7 +473,15 @@ pub async fn handle(
             };
             new.id = crate::profui::new_id(&st, &name);
             new.name = name;
-            if app.store.update(|s| s.profiles.push(new)).is_err() {
+            let saved = app.store.update(|s| {
+                for sc in tmpl_state.schedules {
+                    if !s.schedules.iter().any(|x| x.id == sc.id) {
+                        s.schedules.push(sc);
+                    }
+                }
+                s.profiles.push(new)
+            });
+            if saved.is_err() {
                 return err(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "speichern fehlgeschlagen",

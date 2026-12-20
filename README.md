@@ -36,6 +36,8 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 |---|---|
 | **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
 | **Profile** | Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne je Profil. Jedes Gerät gehört zu genau einem Profil, der Wechsel gilt sofort |
+| **Vorlagen** | Beim Anlegen eines Profils: „Nur Werbung“, „Standard“, „Streng (Sicherheit)“, „Kind“, „Fokus (Arbeit)“ |
+| **Sicherung** | Export und Import der Konfiguration (alles oder Teile: Profile, Regeln, Listen, Geräte, Nutzer, Einstellungen) für den Umzug auf einen anderen Server, mit Vorschau und automatischer Sicherung vor dem Import. Auch per API und `ostrich ctl` |
 | **Nutzer** | eigenes Login (Passwort), eigene Profile und Geräte, Log-Freigabe je Nutzer, Kinderprofile nur vom Admin änderbar. zusätzlich Anmeldung per SSO (OIDC, z. B. Authentik) mit Rollen aus Gruppen |
 | **Filter** | Blocklisten (Hosts, AdBlock, Domainlisten) mit Auto-Update, Allow- und Denylist, Block-Antwort einstellbar |
 | **Kategorien** | Schalter für Werbung und Tracker, Erwachsenes, Glücksspiel (HaGeZi-Listen), je Kategorie ein Zeitplan möglich |
@@ -69,13 +71,17 @@ Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Betrieb als Dienst für Fremd
 |---|---|
 | ![Listen](docs/img/listen.png) | ![Statistik](docs/img/statistik.png) |
 
+| Neues Profil aus Vorlage |
+|---|
+| ![Neues Profil](docs/img/profil-neu.png) |
+
 | Karte | Geräte |
 |---|---|
 | ![Karte](docs/img/karte.png) | ![Geräte](docs/img/geraete.png) |
 
-| Einstellungen |
-|---|
-| ![Einstellungen](docs/img/einstellungen.png) |
+| Einstellungen | Sicherung (Export und Import) |
+|---|---|
+| ![Einstellungen](docs/img/einstellungen.png) | ![Sicherung](docs/img/sicherung.png) |
 
 Am Handy:
 
