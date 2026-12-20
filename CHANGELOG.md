@@ -6,6 +6,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Geändert
+- Oben rechts steht jetzt der angemeldete Nutzer mit Name und Foto in Graustufen (ohne Foto: Initialen). Ein Klick öffnet ein Menü mit „Einstellungen“ (bei Nutzern „Konto“) und „Abmelden“. „Einstellungen“ ist damit nicht mehr in der Hauptleiste; die zweite Leiste (Allgemein, Nutzer, SSO, Sicherung) bleibt. Das Menü braucht kein JavaScript.
+- Das Foto kommt aus dem SSO-Claim `picture`. Ostrich lädt es einmal beim Login selbst (nur https, max. 256 KiB, PNG/JPEG/GIF/WebP) und liefert es unter `/avatar` aus. Der Browser spricht nie mit dem Anmeldeserver.
+
 - Leere Zustände zeigen den nächsten Schritt: Das Log ohne Gerät bietet „Erstes Gerät anlegen“, mit Geräten aber ohne Anfragen die Geräteliste mit Link zur Einrichtung, und bei aktivem Filter „Filter lockern“. Der Platzhalter mit `<schlüssel>` entfällt. Auch Regeln, Listen und Geräte erklären, was zu tun ist.
 
 - Admin ist eine Rolle, kein gemeinsamer Nutzer: Jeder Admin, der sich per SSO anmeldet, bekommt ein eigenes Konto (Kennung aus dem Benutzernamen, an die `sub` gebunden) mit eigenem Profil. Neue Profile und Geräte gehören ihm, so bleiben Gerätenamen getrennt. Ein Admin sieht weiter alle Geräte, Profile und Logs. Der Passwort-Admin bleibt der Notzugang. Die Nutzerseite zeigt „Admin“. Datenbank-Schema 2 (Spalte `is_admin`, wird beim Start angelegt).

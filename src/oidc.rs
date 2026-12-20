@@ -566,6 +566,8 @@ pub fn derive_id(name: &str) -> String {
 pub struct Extras {
     pub name: String,
     pub email: String,
+    /// `picture`: https-Adresse des Profilfotos.
+    pub picture: String,
     /// `ostrich_profile`: Name oder Kennung eines Profils des Admins, das als Vorlage dient (nur beim Anlegen).
     pub profile: Option<String>,
     pub max_devices: Option<u32>,
@@ -611,6 +613,9 @@ pub fn extras(claims: &Value) -> Extras {
     Extras {
         name: text(claims.get("name"), 80),
         email: text(claims.get("email"), 120),
+        picture: Some(text(claims.get("picture"), 500))
+            .filter(|p| crate::avatar::url_ok(p))
+            .unwrap_or_default(),
         profile: Some(text(claims.get("ostrich_profile"), 60)).filter(|p| !p.is_empty()),
         max_devices: limit(claims.get("ostrich_max_devices")),
         max_profiles: limit(claims.get("ostrich_max_profiles")),
