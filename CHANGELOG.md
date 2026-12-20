@@ -5,6 +5,18 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Sicherheit
+- DoT: Der Zugang wird vor jeder Nachricht erneut geprüft. Ein entzogener Schlüssel funktioniert auf einer offenen Verbindung nicht weiter.
+- Upstream-Antworten werden geprüft (ID, Antwort-Bit, Opcode, Frage, Größe). Eine unpassende Antwort gilt als Ausfall des Ziels.
+- Das erste Admin-Passwort steht nicht mehr im Betriebslog, sondern in `data/erststart-passwort.txt` (nur für den Besitzer lesbar). Der gemeinsame Schlüssel steht nicht mehr im Startlog.
+- Gerät löschen meldet Speicherfehler, statt einen noch gültigen Zugang als gelöscht zu zeigen.
+- `hickory-proto` 0.26 (behebt die gemeldeten Lücken der 0.25-Reihe), `rustls-pemfile` entfällt.
+
+### Hinzugefügt
+- Tests für DoH und DoT mit TLS, Upstream-Ausfall, Systemtest im Container, Oberflächentest in Chromium, Fuzzing von DNS und DoH.
+- Metriken: Antwortzeiten als Histogramm und Fehler im Hintergrund.
+- Cache-Treffer und Filter ohne unnötige Kopien.
+
 ## [0.1.0] – 2026-12-19
 
 Erster Stand, der in Betrieb ist (Hetzner, DoH und DoT).
