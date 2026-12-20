@@ -5,6 +5,11 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Der Update-Hinweis unter „Meldungen“ nennt den ganzen Weg: sichern, `git pull` (die Compose-Datei ist auf eine feste Version gepinnt), dann `docker compose pull && docker compose up -d`.
+- Geräteseite ruhiger: weniger Spalten, Protokoll, Antwortzeit und 7-Tage-Wert stehen klein unter dem Gerätenamen, die Spanne der Ersparnis steht nur noch als Hinweis, nichts bricht mehr um. „Neu anmelden“ und „Löschen“ haben den [ ]-Stil. Der graue Kasten um die Profilauswahl (Namenskollision der CSS-Klasse `pr`) ist weg.
+- Startseite: Die Kachel „Gespart“ lief über den Rand. Sie zeigt jetzt wie die Statistik den Wert mit Einheit und die Spanne in der Unterzeile.
+
 ### Geändert
 - Nutzer sehen jetzt auch Statistik und Karte, beschränkt auf ihre eigenen Geräte. Die Statistik zeigt Anfragen, Blocks, geschätzte Ersparnis und das Geräteranking. Die Karte hat alle bisherigen Funktionen (Zeitraum, Zoom, Live, Geräte- und Zielfelder), beim Server nur den Standort ohne Technik. Reiter „Übersicht“ für Nutzer.
 - Ist die Karte zentral aktiv, steht sie auch auf der Startseite (für Admin alle Geräte, für Nutzer nur die eigenen).

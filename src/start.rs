@@ -4,10 +4,15 @@ use crate::admin::{Resp, esc, view_state, who};
 use crate::app::App;
 use crate::views::{ago, num, pct};
 
-fn kpi(value: &str, label: &str, sub: &str) -> String {
+fn kpi(value: &str, unit: &str, label: &str, sub: &str) -> String {
     format!(
-        "<div class=\"kpi\"><div class=\"v\">{}</div><div class=\"l\">{}</div><div class=\"s\">{}</div></div>",
+        "<div class=\"kpi\"><div class=\"v\">{}<span class=\"u\">{}</span></div><div class=\"l\">{}</div><div class=\"s\">{}</div></div>",
         esc(value),
+        if unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", esc(unit))
+        },
         esc(label),
         esc(sub)
     )
@@ -62,13 +67,25 @@ pub fn start_page(app: &App, q: &std::collections::HashMap<String, String>) -> R
     ));
 
     o.push_str("<div class=\"kpis\">");
-    o.push_str(&kpi(&num(total), "Anfragen heute", ""));
-    o.push_str(&kpi(&num(blocked), "Geblockt", &pct(blocked, total)));
-    o.push_str(&kpi(
-        &crate::savings::text(ads),
-        "Gespart (geschätzt)",
-        "nur geschätzt",
-    ));
+    o.push_str(&kpi(&num(total), "", "Anfragen heute", ""));
+    o.push_str(&kpi(&num(blocked), "", "Geblockt", &pct(blocked, total)));
+    let (sv, su, ssub) = if ads == 0 {
+        ("–".to_string(), String::new(), "nur geschätzt".to_string())
+    } else {
+        let (lo, mid, hi) = crate::savings::estimate(ads);
+        let t = crate::views::bytes_round(mid);
+        let (a, b) = t.split_once(' ').unwrap_or((&t, ""));
+        (
+            format!("≈ {a}"),
+            b.to_string(),
+            format!(
+                "Spanne {}–{}",
+                crate::views::bytes_round(lo),
+                crate::views::bytes_round(hi)
+            ),
+        )
+    };
+    o.push_str(&kpi(&sv, &su, "Gespart (geschätzt)", &ssub));
     o.push_str("</div>");
 
     // Karte (nur wenn zentral aktiv), mit allen Funktionen; Nutzer sehen nur ihre Geräte.
