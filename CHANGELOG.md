@@ -7,6 +7,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [0.8.0] - 2026-12-20
 
+### Wichtig beim Update
+- **Datenbank-Schema 4** (Spalte `profiles.upstream_fallback`): Ostrich legt sie beim Start selbst an. Ein Rückweg auf 0.7.x startet mit dem neueren Schema nicht mehr. Deshalb vorher `data/` sichern: `deploy/update.sh 0.8.0` (oder der Update-Knopf) tut das selbst und rollt bei Fehlschlag mit der Sicherung zurück.
+
 ### Hinzugefügt
 - Eigener Fallback je Profil: Neben dem Upstream wählt jedes Profil einen Ausweich-Upstream (gleiche Liste, „Vorgabe des Servers“ möglich). Die Profilseite zeigt die ganze Kette im Klartext, zum Beispiel „Quad9 → Unbound → Server (Cloudflare Security)“. Reihenfolge bei Ausfall: eigener Upstream, eigener Fallback, die Liste des Servers; ohne eigenen Upstream erst der Server, dann der eigene Fallback. Derselbe Upstream als Fallback wird abgelehnt. Datenbank-Schema 4 (Spalte `upstream_fallback`, wird beim Start angelegt).
 - Empfehlung „auf Unbound umschalten“ auch je Profil: Ostrich legt Unbound die eigenen meistgefragten Domains eines Profils vor (aus dessen Log der letzten 7 Tage, höchstens 150, mindestens 30) und vergleicht stichprobenweise mit dem Upstream des Profils. Ist Unbound nach mindestens 30 Minuten und 30 Proben zu 98 % antwortbereit und höchstens 1,25 × so langsam + 10 ms, erscheint die Meldung in der Glocke des Nutzers mit dem Knopf „Profil auf Unbound umschalten“ (setzt den Upstream des Profils). Ohne Log gibt es keine Empfehlung. Die Domains stehen nirgends in der Oberfläche. Kinderprofile sind ausgenommen.
