@@ -93,8 +93,9 @@ Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnit
 
 ## Branches und Commits
 
-- `main` ist Produktion, `staging` ist der Testzweig. Neue Arbeit geht zuerst nach `staging`.
-- Nach `main` kommt jedes Feature als **ein** Squash-Commit. Die Zwischenschritte bleiben auf `staging`.
+- `main` ist Produktion. Jedes Feature entsteht auf einem eigenen Branch von `main` und kommt per Pull Request nach `main`. Direkt-Pushes nach `main` gibt es nicht.
+- Der Maintainer merkt per „Squash and merge“, damit ist jedes Feature **ein** Commit. Die Zwischenschritte bleiben auf dem Feature-Branch.
+- `staging` bleibt als Testzweig für das Image `staging`, ist aber kein Weg nach `main` mehr.
 - Die bestehende Historie von `main` wird nicht umgeschrieben, sonst gehen Tags und Releases kaputt.
 - Commits und Pull Requests tragen nur den Namen des Maintainers, ohne Zusatzzeilen von Werkzeugen.
 
