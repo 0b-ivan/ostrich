@@ -5,6 +5,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.2.0] - 2026-12-20
+
 ### Hinzugefügt
 - `ostrich ctl` kennt Profile, Geräte, Kategorien, Dienste und Nutzer (`--profile <id>` für Regeln und Listen). Die API hat Nutzer-Aufrufe.
 - Geräte-Tabelle am Handy als gestapelte Blöcke statt breiter Tabelle.
@@ -69,5 +71,6 @@ Erster Stand, der in Betrieb ist (Hetzner, DoH und DoT).
 ### Behoben
 - Dashboard stürzte bei leerer Statistik ab.
 
-[Unveröffentlicht]: https://github.com/0b-ivan/ostrich/compare/main...staging
+[Unveröffentlicht]: https://github.com/0b-ivan/ostrich/compare/v0.2.0...staging
+[0.2.0]: https://github.com/0b-ivan/ostrich/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0b-ivan/ostrich/commits/main
