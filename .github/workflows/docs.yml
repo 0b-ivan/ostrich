@@ -15,7 +15,7 @@ jobs:
   bilder:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: staging
       - uses: dtolnay/rust-toolchain@stable
@@ -26,7 +26,7 @@ jobs:
           /tmp/v/bin/pip install playwright
           /tmp/v/bin/playwright install --with-deps chromium
       - run: /tmp/v/bin/python tests/shots.py docs/img
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: doku-bilder
           path: docs/img/*.png
