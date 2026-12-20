@@ -122,7 +122,7 @@ Unter „Filter“ › „Profile“ legst du weitere Profile an (zum Beispiel �
 **Aktualisieren**
 
 ```sh
-docker compose pull && docker compose up -d     # im Ordner deploy/, vorher data/state.toml sichern und `git pull`
+docker compose pull && docker compose up -d     # im Ordner deploy/, vorher data/ostrich.db sichern und `git pull`
 ```
 
 Fertige Binaries für amd64 und arm64 und das Changelog stehen unter [Releases](https://github.com/0b-ivan/ostrich/releases).

@@ -40,6 +40,7 @@ pub mod resolver;
 pub mod safesearch;
 pub mod savings;
 pub mod setup;
+pub mod sqlite;
 pub mod ssoui;
 pub mod state;
 pub mod stats;
