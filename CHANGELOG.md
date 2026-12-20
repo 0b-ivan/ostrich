@@ -7,6 +7,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ### Hinzugefügt
 - Eigener Upstream je Profil: Auf der Profilseite wählt jeder Nutzer (und der Admin) für seine Profile Quad9, Cloudflare Security, Cloudflare, NextDNS oder Unbound, sonst gilt die Vorgabe des Servers. Nur Einträge dieser festen Liste, keine freien Adressen. Fällt der gewählte Upstream aus, antwortet der des Servers. Der gemeinsame Cache trennt die Einträge nach Upstream. Datenbank-Schema 3 (Spalte `upstream` bei Profilen, wird beim Start angelegt).
+- Meldungen (Glocke) auch für Nutzer: Störungen des Servers ohne Technik und Hinweise zu den eigenen Geräten (noch nicht eingerichtet, über 7 Tage still). Updates und Umschaltvorschläge sehen nur Admins.
+- Neue Meldung für den Admin: „Kein Upstream erreichbar“ und „Ein Upstream antwortet nicht“ mit den betroffenen Adressen. Die Glocke zählt jetzt live statt alle 6 Stunden.
 - Update-Knopf: Unter „Meldungen“ erscheint bei einer neuen Version „Auf X.Y.Z aktualisieren“ (nur Admin, Same-Origin-geschützt). Ostrich bekommt dafür **keinen** Docker-Zugriff. Es legt nur `data/update/request.json` ab. Ein eigener Container `updater` (`deploy/updater/`, kein Port, einziger mit Docker-Socket) prüft die Version gegen die GitHub-Releases (nur veröffentlichte Releases, neuer als die laufende), lädt das Image, hält Ostrich an, sichert `data/` nach `data/backup/update-<alt>-<Zeit>.tar.gz` (die letzten drei bleiben), setzt `OSTRICH_VERSION` in `deploy/.env`, startet neu und prüft `/healthz`. Wird die neue Version nicht gesund, geht er selbst auf die alte Version und die gesicherten Daten zurück. Das Ergebnis steht in der Oberfläche. Aktualisiert wird nur auf Klick, nie von selbst. Geändert wird nur das Image, nicht die Dateien in `deploy/`.
 - `tests/updater.sh` prüft den Updater mit einem Docker-Stellvertreter (Erfolg, Rollback, Pull-Fehler, Vorabversion, unbekannte oder manipulierte Version, alte Anfrage), in der CI.
 - Signierte Apple-Profile: Ostrich signiert das `.mobileconfig` (CMS/PKCS#7) mit dem TLS-Zertifikat des Servers samt Kette. iOS und macOS zeigen es als „Verifiziert“ mit deiner Domain statt „Nicht signiert“. Die Signatur entsteht bei jedem Abruf neu, der Zertifikatswechsel braucht nichts. Ohne Zertifikat oder bei einem Fehler (Log-Zeile `profil: Signatur fehlgeschlagen`) kommt das Profil unsigniert. Unterstützt: ECDSA P-256/P-384 und RSA. Das ist Kosmetik: Es zeigt dem Nutzer, woher das Profil kommt, ändert aber nichts an der Sicherheit des DNS.
@@ -23,6 +25,12 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ### Behoben
 - Geräteseite ruhiger: weniger Spalten, Protokoll, Antwortzeit und 7-Tage-Wert stehen klein unter dem Gerätenamen, die Spanne der Ersparnis steht nur noch als Hinweis, nichts bricht mehr um. „Neu anmelden“ und „Löschen“ haben den [ ]-Stil. Der graue Kasten um die Profilauswahl (Namenskollision der CSS-Klasse `pr`) ist weg.
 - Startseite: Die Kachel „Gespart“ lief über den Rand. Sie zeigt jetzt wie die Statistik den Wert mit Einheit und die Spanne in der Unterzeile.
+
+### Geändert
+- Nutzer sehen jetzt auch Statistik und Karte, beschränkt auf ihre eigenen Geräte. Die Statistik zeigt Anfragen, Blocks, geschätzte Ersparnis und das Geräteranking. Die Karte hat alle bisherigen Funktionen (Zeitraum, Zoom, Live, Geräte- und Zielfelder), beim Server nur den Standort ohne Technik. Reiter „Übersicht“ für Nutzer.
+- Die Karte zeigt dem Admin keine Anfragen von Geräten, deren Nutzer das Log nicht freigegeben hat (Kinderprofile bleiben sichtbar), wie schon im Log.
+- Ist die Karte zentral aktiv, steht sie auch auf der Startseite (für Admin alle Geräte, für Nutzer nur die eigenen).
+- Nutzer sehen bei den Listen keine Knöpfe mehr, die nur der Admin benutzen darf (Zeitpläne anlegen oder löschen, Listen neu laden). Ein Browser-Test prüft das für alle Seiten der Nutzer-Rolle.
 
 ## [0.6.0] - 2026-12-20
 

@@ -1,6 +1,6 @@
 //! Startseite nach dem Login: Zustand in einem Satz, Zahlen von heute, eigene Geräte, offene Hinweise,
 //! Schnellaktionen. Nutzer ohne Admin-Rechte sehen nur ihre Geräte und deren Zähler.
-use crate::admin::{Resp, esc, page, view_state, who};
+use crate::admin::{Resp, esc, view_state, who};
 use crate::app::App;
 use crate::views::{ago, num, pct};
 
@@ -40,7 +40,7 @@ fn status(app: &App, admin: bool) -> (bool, String) {
     }
 }
 
-pub fn start_page(app: &App) -> Resp {
+pub fn start_page(app: &App, q: &std::collections::HashMap<String, String>) -> Resp {
     let now = crate::querylog::now_secs();
     let admin = who().is_none();
     let st = view_state(app);
@@ -88,6 +88,19 @@ pub fn start_page(app: &App) -> Resp {
     o.push_str(&kpi(&sv, &su, "Gespart (geschätzt)", &ssub));
     o.push_str("</div>");
 
+    // Karte (nur wenn zentral aktiv), mit allen Funktionen; Nutzer sehen nur ihre Geräte.
+    let mut head = String::new();
+    if app.geo.enabled() && crate::geo::map_visible() {
+        let mut mq = q.clone();
+        mq.remove("frag");
+        if let crate::views::MapOut::Body(b, h) =
+            crate::views::map_content(app, &mq, "/start", true)
+        {
+            o.push_str(&b);
+            head = h;
+        }
+    }
+
     // Geräte
     o.push_str("<h2>Meine Geräte</h2>");
     if st.devices.is_empty() {
@@ -126,9 +139,9 @@ pub fn start_page(app: &App) -> Resp {
         }
     }
 
-    // Offene Hinweise (Glocke), nur Admin
-    if admin {
-        let notes = crate::watch::notices(app);
+    // Offene Hinweise (Glocke)
+    {
+        let notes = crate::watch::notices_for(app, who().as_deref());
         if !notes.is_empty() {
             o.push_str("<h2>Hinweise</h2><ul class=\"plain\">");
             for n in notes.iter().take(3) {
@@ -156,9 +169,7 @@ pub fn start_page(app: &App) -> Resp {
         "<a class=\"btn small\" href=\"/profiles\">[ Meine Profile ]</a>"
     });
     o.push_str("<a class=\"btn small\" href=\"/log\">[ Log öffnen ]</a>");
-    if admin {
-        o.push_str("<a class=\"btn small\" href=\"/stats\">[ Statistik ]</a>");
-    }
+    o.push_str("<a class=\"btn small\" href=\"/stats\">[ Statistik ]</a>");
     o.push_str("</div>");
-    page("start", "Start", &o, true)
+    crate::admin::page_head("start", "Start", &o, true, &head)
 }

@@ -35,7 +35,11 @@ pub fn max_devices_for(st: &State, user: &str) -> usize {
 /// Listen neu laden, Altzugang) ist dem Admin vorbehalten.
 const ALLOWED: &[&str] = &[
     "/",
+    "/stats",
+    "/map",
+    "/map/events",
     "/start",
+    "/notices",
     "/avatar",
     "/log",
     "/log/entry",
