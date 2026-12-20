@@ -2,6 +2,7 @@
 
 `/api/v1/` auf dem Admin-Port, nur mit `api_token` (mindestens 32 Zeichen) als `Authorization: Bearer`. Ohne gültiges Token antwortet jeder Pfad mit 404.
 
+<!-- api:start -->
 | Aufruf | Zweck |
 |---|---|
 | `GET /api/v1/status` | Zähler von heute, Version |
@@ -31,10 +32,48 @@
 | `POST /api/v1/services` | `{"id":"tiktok","enabled":true}` |
 | `POST /api/v1/safesearch` | `{"google":true,"bing":true,"duckduckgo":true,"youtube":0\|1\|2}`, alle Felder optional |
 | `POST /api/v1/rebinding` | `{"enabled":true\|false\|null}` (`null` = Wert aus der Konfiguration) |
+<!-- api:end -->
 
 Regeln, Listen, Kategorien, Dienste, Sichere Suche und Rebinding gelten je Profil. Alle diese Aufrufe nehmen `?profile=<id>` an. Ohne Angabe gilt das Profil „standard“, bei unbekannter Kennung kommt 404.
 
-Kommandozeile (im selben Binary):
+Kommandozeile (im selben Binary), alle Befehle:
+
+<!-- ctl:start -->
+```text
+ostrich ctl <befehl>
+
+  status                      Zähler von heute
+  stats [tage]                Zähler und Top-Domains (1 bis 30 Tage)
+  log [anzahl]                letzte Anfragen
+  rules                       Regeln anzeigen
+  allow <domain>              Domain immer erlauben
+  deny <domain>               Domain immer blocken
+  unrule <domain>             Regel löschen
+  lists                       Listen anzeigen
+  list-add <name> <url>       Liste hinzufügen
+  list-del <url>              Liste entfernen
+  list-toggle <url>           Liste an/aus
+  list-reload                 Listen jetzt neu laden
+  profiles                    Profile mit Geräten
+  profile-add <name> [von]    Profil anlegen (optional als Kopie von <von>)
+  profile-rename <id> <name>  Profil umbenennen
+  profile-del <id>            Profil löschen
+  devices                     Geräte mit Profil
+  device-profile <gerät> <id> Gerät einem Profil zuordnen
+  category <id> an|aus        Kategorie schalten
+  service <id> an|aus         Dienst sperren oder freigeben
+  users                       Nutzer anzeigen
+  user-add <name> [--kind]    Nutzer anlegen (Passwort aus OSTRICH_NEW_PASSWORD)
+  user-password <name>        Passwort setzen (aus OSTRICH_NEW_PASSWORD)
+  user-del <name>             Nutzer löschen
+
+Umgebung: OSTRICH_TOKEN (api_token der Config), OSTRICH_URL (Standard http://127.0.0.1:8080)
+Zusatz: --json gibt die rohe Antwort aus, --profile <id> wählt das Profil für
+rules, allow, deny, unrule, lists, list-*, category, service (Standard: standard).
+```
+<!-- ctl:end -->
+
+Beispiele:
 
 ```sh
 export OSTRICH_TOKEN=<api_token> OSTRICH_URL=http://127.0.0.1:8080

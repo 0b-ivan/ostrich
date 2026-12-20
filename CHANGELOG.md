@@ -5,6 +5,12 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Doku bleibt aktuell: API-Tabelle und `ostrich ctl`-Hilfe in `docs/api.md` entstehen aus dem Code, Tests werden rot, wenn sie oder die Config-Schlüssel-Doku nicht stimmen. Die Bilder in `docs/img` erzeugt `tests/shots.py` aus einer Testinstanz, der Workflow „Doku-Bilder“ öffnet nach jedem Release einen Pull Request nach staging.
+
+### Geändert
+- README und Doku auf den Stand 0.2.0 gebracht (Profile, Nutzer, zweiter Node, Updates mit dem fertigen Image), neue Bilder, keine veralteten Hinweise.
+
 ## [0.2.0] - 2026-12-20
 
 ### Hinzugefügt

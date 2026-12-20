@@ -63,6 +63,19 @@ cargo test --release --locked --test answers cache_treffer_messen -- --ignored -
 
 Ziel auf Linux x86_64 bei freier CPU sind p50 unter 25 µs und p95 unter 80 µs. Drei Läufe auf derselben Maschine vergleichen. Die Werte gelten nur für diesen Test. Durchsatz mit mehreren Clients und Laufzeiten auf arm64 separat messen.
 
+## Doku pflegen
+
+Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnitt „Unveröffentlicht“ im `CHANGELOG.md` mit.** Was sich aus dem Code ableiten lässt, entsteht automatisch, der Rest ist Handarbeit.
+
+| Was | Wie | Prüfung |
+|---|---|---|
+| API-Tabelle und `ostrich ctl`-Hilfe in `docs/api.md` | aus `api::ROUTES` und `ctl::HELP`, Marken `<!-- api:start -->` und `<!-- ctl:start -->`. Neu erzeugen mit `UPDATE_DOCS=1 cargo test --test docs` | `cargo test` wird rot, wenn sie nicht stimmen. Ein Test stellt außerdem sicher, dass jeder Pfad in `api.rs` in `ROUTES` steht |
+| Config-Schlüssel | stehen von Hand in `docs/konfiguration.md` | `cargo test` wird rot, wenn ein Schlüssel der Config dort fehlt |
+| Version | `Cargo.toml`, Fußzeile, `--version`, Release-Tag, Badges | `cargo test` wird rot, wenn der Changelog keinen Abschnitt für die Version hat |
+| Bilder in `docs/img` | `python3 tests/shots.py` startet eine frische Instanz mit Testdaten und macht Desktop- und Handy-Bilder | Der Workflow „Doku-Bilder“ erzeugt sie nach jedem Release neu und öffnet einen Pull Request nach staging, nie einen Commit auf main. Die Bilder haben Uhrzeiten und sind nie byteweise gleich, deshalb prüft sie die CI nicht |
+
+Der PR braucht in den Repository-Einstellungen unter Actions den Haken „Allow GitHub Actions to create and approve pull requests“. Ohne den bleiben die Bilder als Artefakt am Lauf, der Branch ist gepusht.
+
 ## CI und Release
 
 - Bei jedem PR und auf main laufen Format, Clippy und Tests. Danach laufen Compose, Playwright, Fuzzing und Abdeckung parallel. Der Docker-Build nutzt den Cache des Image-Workflows. Die CI hält die Bilder sieben Tage vor.
@@ -74,7 +87,7 @@ Ziel auf Linux x86_64 bei freier CPU sind p50 unter 25 µs und p95 unter 80 µs.
 
 - Versionen folgen SemVer. Die Version steht in `Cargo.toml`, die Änderungen in `CHANGELOG.md` (Abschnitt `## [X.Y.Z] – Datum`).
 - Für ein Release: Version in `Cargo.toml` (und `Cargo.lock`) erhöhen und den Abschnitt im Changelog anlegen, dann nach `main`.
-- Der Workflow `release-tag.yml` legt bei jedem Push auf `main` automatisch den Tag `vX.Y.Z` und das GitHub-Release mit den Notizen aus dem Changelog an, falls es den Tag noch nicht gibt. Das Image bekommt zusätzlich das Tag `vX.Y.Z`.
+- Der Workflow `release-tag.yml` legt bei jedem Push auf `main` automatisch den Tag `vX.Y.Z` und das GitHub-Release mit den Notizen aus dem Changelog an, falls es den Tag noch nicht gibt, und stößt den Release-Workflow an. Der baut Binaries und das Image (`X.Y.Z`, `X.Y`, `latest`) nach Tests und Rauchtest.
 - `ostrich --version` und die Fußzeile der Oberfläche zeigen Version und Commit.
 
 ## Abhängigkeiten

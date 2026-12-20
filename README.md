@@ -13,6 +13,7 @@ Dein eigener DNS-Filter: DoH und DoT, ein Binary, null Fremdanbieter dazwischen.
 [![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue)](#lizenz)
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org)
 [![Container](https://img.shields.io/badge/ghcr.io-0b--ivan%2Fostrich-2496ed?logo=docker&logoColor=white)](https://github.com/0b-ivan/ostrich/pkgs/container/ostrich)
+[![Version](https://img.shields.io/github/v/release/0b-ivan/ostrich?label=Version)](https://github.com/0b-ivan/ostrich/releases)
 [![Plattformen](https://img.shields.io/badge/amd64%20%C2%B7%20arm64-lightgrey)](docs/entwicklung.md)
 
 </div>
@@ -25,31 +26,43 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 
 - **Schnell.** Antwort-Cache mit Serve-Stale, Prefetch und Vorwärmen. Cache-Treffer brauchen rund 1,4 ms, in der Messung schneller als NextDNS und Cloudflare ([Messwerte](docs/messwerte.md)).
 - **Klein.** Ein statisches Rust-Binary, serverseitiges HTML, keine Datenbank. Als Image für amd64 und arm64.
-- **Pro Gerät erkennbar.** Jedes Gerät hat seinen eigenen Schlüssel in der Adresse. Log, Statistik und Tabelle trennen nach Gerät, einen Zugang entziehst du mit einem Klick.
-- **Ehrlich.** Gedacht für einen Betreiber mit eigenen Geräten, nicht als Dienst für Fremde. Es gibt keinen Fallback auf einen anderen DNS-Server auf dem Gerät: Fällt Ostrich aus, merkst du es. Dafür gibt es `/healthz`, einen zweiten Upstream und Metriken.
+- **Pro Gerät und pro Profil.** Jedes Gerät hat einen eigenen Schlüssel in der Adresse und gehört zu einem Profil mit eigenen Regeln, Listen, Diensten und Sicherer Suche. „Kinder“ blockt TikTok, „Standard“ nicht. Einen Zugang entziehst du mit einem Klick.
+- **Für dich und deine Leute.** Weitere Nutzer bekommen ein eigenes Login und eigene Profile. Du siehst von ihnen nur Zähler, es sei denn, sie geben das Log frei. Kinderprofile ändert nur du.
+- **Ehrlich.** Gedacht für einen Betreiber mit Familie und Freunden, nicht als Dienst für Fremde. Es gibt keinen Fallback auf einen anderen DNS-Server auf dem Gerät: Fällt Ostrich aus, merkst du es. Dafür gibt es `/healthz`, einen zweiten Upstream, einen zweiten Node und Metriken.
 
 ## Funktionen
 
 | | |
 |---|---|
 | **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
+| **Profile** | Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne je Profil. Jedes Gerät gehört zu genau einem Profil, der Wechsel gilt sofort |
+| **Nutzer** | eigenes Login (Passwort), eigene Profile und Geräte, Log-Freigabe je Nutzer, Kinderprofile nur vom Admin änderbar. Authentik (OIDC) folgt |
 | **Filter** | Blocklisten (Hosts, AdBlock, Domainlisten) mit Auto-Update, Allow- und Denylist, Block-Antwort einstellbar |
 | **Kategorien** | Schalter für Werbung und Tracker, Erwachsenes, Glücksspiel (HaGeZi-Listen), je Kategorie ein Zeitplan möglich |
 | **Dienste** | 18 Dienste sperren (TikTok, Instagram, YouTube, Netflix, Discord …), mit Zeitplänen („außer 18–20 Uhr“) |
 | **Sicherheit** | Bedrohungsfeeds, neu registrierte Domains, DynDNS, Schadsoftware-Hoster, Missbrauchs-Endungen, Krypto-Mining, Tunnel-Dienste, IPFS-Gateways, Rebinding-Schutz |
 | **Sichere Suche** | Google, Bing, DuckDuckGo und YouTube (moderat oder streng) per DNS erzwungen |
-| **Schutz** | CNAME-Tarnung, HTTPS/SVCB-Ziele und DNS-Rebinding werden geprüft |
+| **Schutz** | CNAME-Tarnung, HTTPS/SVCB-Ziele und DNS-Rebinding werden geprüft, Upstream-Antworten werden validiert |
 | **Upstream** | Quad9, Cloudflare, NextDNS oder eigener DoH-Server, mit Ausweichziel und Test vor dem Speichern |
+| **Zweiter Node** | Ein Folge-Node holt Profile, Geräte und Regeln vom Haupt-Node und springt bei einem Ausfall ein |
 | **Log** | RAM-Puffer plus Tagesdatei, live, filterbar, Aufbewahrung einstellbar oder aus |
 | **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde |
 | **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
-| **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser |
+| **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser |
 | **Bedienung** | Web-Oberfläche (auch am Handy), REST-API, `ostrich ctl`, Prometheus-Metriken |
 | **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
 
-Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Mandanten.
+Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Betrieb als Dienst für Fremde.
 
 ## Oberfläche
+
+| Log | Profile |
+|---|---|
+| ![Log](docs/img/log.png) | ![Profile](docs/img/profile.png) |
+
+| Regeln je Profil | Nutzer |
+|---|---|
+| ![Regeln](docs/img/regeln.png) | ![Nutzer](docs/img/nutzer.png) |
 
 | Karte | Statistik |
 |---|---|
@@ -61,9 +74,9 @@ Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Mandanten.
 
 Am Handy:
 
-<img src="docs/img/log-handy.png" width="220" alt="Log am Handy"> <img src="docs/img/karte-handy.png" width="220" alt="Karte am Handy"> <img src="docs/img/geraete-handy.png" width="220" alt="Geräte am Handy">
+<img src="docs/img/log-handy.png" width="180" alt="Log am Handy"> <img src="docs/img/karte-handy.png" width="180" alt="Karte am Handy"> <img src="docs/img/geraete-handy.png" width="180" alt="Geräte am Handy"> <img src="docs/img/profile-handy.png" width="180" alt="Profile am Handy">
 
-Die Bilder zeigen Demodaten, keine echten Schlüssel oder Adressen.
+Die Bilder entstehen automatisch aus einer Testinstanz (`tests/shots.py`) und zeigen Demodaten, keine echten Schlüssel oder Adressen.
 
 ## Schnellstart
 
@@ -91,6 +104,18 @@ docker compose exec ostrich cat /data/erststart-passwort.txt   # erstes Passwort
 
 Admin-Oberfläche auf `http://127.0.0.1:8080` (SSH-Tunnel) öffnen, unter „Geräte“ ein Gerät anlegen und der Anleitung für das Betriebssystem folgen. Auf dem iPhone reicht ein QR-Code.
 
+**4. Profile und Nutzer (optional)**
+
+Unter „Profile“ legst du weitere Profile an (zum Beispiel „Kinder“ als Kopie von „Standard“) und ordnest Geräte unter „Geräte“ zu. Unter „Nutzer“ legst du Familie oder Freunde mit eigenem Login an. Mehr in [Konfiguration](docs/konfiguration.md#mehrere-nutzer).
+
+**Aktualisieren**
+
+```sh
+docker compose pull && docker compose up -d     # im Ordner deploy/, vorher data/state.toml sichern
+```
+
+Fertige Binaries für amd64 und arm64 und das Changelog stehen unter [Releases](https://github.com/0b-ivan/ostrich/releases).
+
 Hinter einem bestehenden Reverse-Proxy oder ohne Docker: [Betrieb](docs/betrieb.md) und [Entwicklung](docs/entwicklung.md).
 
 ## Messwerte in Kürze
@@ -107,10 +132,11 @@ Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseite
 
 - [Konfiguration](docs/konfiguration.md): alle Optionen
 - [Betrieb](docs/betrieb.md): Ports, Reverse-Proxy, Sicherheit, Updates, Fehlersuche
-- [REST-API, CLI, Monitoring](docs/api.md)
+- [REST-API, CLI, Monitoring](docs/api.md): alle Aufrufe und Befehle (aus dem Code erzeugt)
+- [Changelog](CHANGELOG.md) und [Roadmap](docs/roadmap.md)
 - [Architektur](docs/architektur.md): Ablauf einer Anfrage, Filter, Cache, Log, Karte
 - [Messwerte](docs/messwerte.md)
-- [Entwicklung](docs/entwicklung.md): Bauen, CI und Release
+- [Entwicklung](docs/entwicklung.md): Bauen, Tests, CI, Release und wie die Doku aktuell bleibt
 
 ## Lizenz
 

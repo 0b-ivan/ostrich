@@ -111,6 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -142,3 +143,8 @@ jobs:
           body_path: notes.md
           files: out/*
           prerelease: ${{ contains(github.ref_name, '-') }}
+      - name: Doku-Bilder neu erzeugen lassen (PR nach staging)
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml --ref staging || true

@@ -55,6 +55,7 @@ Wichtig:
 ## Sicherheit
 
 - DoH-Schlüssel in der Adresse ist praktisch ein Zugangstoken. Wer ihn kennt, kann Ostrich nutzen und dein Log füllen. In den Einstellungen rotierbar (der alte gilt 7 Tage weiter).
+- Mehrere Nutzer: Der Admin sieht von Nutzern standardmäßig nur Zähler, Kinderprofile ausgenommen ([Mehrere Nutzer](konfiguration.md#mehrere-nutzer)). Nutzer dürfen nur öffentliche https-Listen eintragen, keine Dateipfade und keine internen Adressen.
 - Query-Logs sind sensibel. Standard sind 7 Tage. Stelle den Umfang auf „Nur Geblocktes“ oder „Aus“, wenn du das Log nicht brauchst.
 - Das Container-Image läuft ohne Root im Normalfall, im Compose mit host network als Root nur mit `NET_BIND_SERVICE` und `cap_drop: ALL`, schreibgeschützt, `no-new-privileges`.
 - Der Upstream sieht jede Domain. Quad9 und Cloudflare Security filtern zusätzlich Schadseiten.
@@ -62,14 +63,16 @@ Wichtig:
 ## Ausfallsicherheit
 
 - Setze `upstream_fallback` (oder in der Oberfläche ein Ausweichziel). Ohne Fallback fällt DNS aus, sobald der Upstream hakt. Serve-Stale überbrückt nur bereits bekannte Namen.
-- iOS und Android haben kein Ausweichen auf einen zweiten DNS-Server, wenn das DoH-Profil aktiv ist. Fällt Ostrich aus, ist das Internet des Geräts weg. Überwache `https://dns.example.com/healthz` extern (503 bei Upstream-Ausfall) und plane einen zweiten Node, wenn das nicht reicht.
+- iOS und Android haben kein Ausweichen auf einen zweiten DNS-Server, wenn das DoH-Profil aktiv ist. Fällt Ostrich aus, ist das Internet des Geräts weg. Überwache `https://dns.example.com/healthz` extern (503 bei Upstream-Ausfall) und plane einen zweiten Node, wenn das nicht reicht ([Zweiter Node](konfiguration.md#zweiter-node)). Ein zweiter Node auf demselben Server schützt nicht vor einem Ausfall des Servers.
 - Ostrich ist zustandsarm: Neustart dauert Sekunden, der Cache kommt von der Platte, Vorwärmen füllt ihn nach.
 
 ## Updates und Sicherung
 
-- Update: `git pull`, dann `docker compose up -d --build` im Ordner `deploy/`. `data/` bleibt erhalten. Der erste Build dauert einige Minuten.
-- Sicherung: `data/state.toml` (Regeln, Listen, Passwort, Einstellungen) und `ostrich.toml`. Stats, Cache und Log sind verzichtbar.
-- Rollback: zurück auf den vorherigen Commit und neu bauen. `state.toml` ist abwärtskompatibel, neue Felder fehlen dann einfach.
+- Update mit dem fertigen Image: `docker compose pull && docker compose up -d` im Ordner `deploy/`. `data/` bleibt erhalten. Das Compose-File nutzt `ghcr.io/0b-ivan/ostrich:main`. Für einen festen Stand ein Versions-Tag (`:0.2.0`) oder die SHA eintragen. `:latest` gibt es nur für geprüfte Releases.
+- Sicherung vor jedem Update: `data/state.toml` (Profile, Geräte, Nutzer, Passwörter als Hash, Einstellungen) und `ostrich.toml`. Stats, Cache und Log sind verzichtbar.
+- Beim ersten Start einer Version mit Profilen wird die alte `state.toml` zum Profil „Standard“ übernommen, ohne Verhaltensänderung. Danach lässt sie sich nicht mehr von einer Version ohne Profile lesen. Rollback also mit dem Backup von vorher.
+- Rollback: Backup von `state.toml` zurückkopieren und das Image-Tag auf den vorherigen Stand setzen.
+- Versionen und Änderungen: [Releases](https://github.com/0b-ivan/ostrich/releases) und `CHANGELOG.md`. Die Fußzeile der Oberfläche zeigt Version und Commit.
 
 ## Rauchtest nach einem Update
 

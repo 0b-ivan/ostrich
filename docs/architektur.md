@@ -15,12 +15,13 @@ LAN ─── DNS (53) ──────┘                                  �
 Der Resolver (`src/resolver.rs`) kennt kein HTTP. Er bekommt Bytes und gibt Bytes zurück.
 
 1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`). Bei DoH steht der Schlüssel unter `/dns-query/<schlüssel>`, bei DoT im Servernamen `<schlüssel>.<dot_domain>`. Für den gemeinsamen Zugang gibt es zusätzlich `/<gerät>` am Ende des Pfads oder `<gerät>--` vor dem Schlüssel im Servernamen. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
-2. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow und Kategorieausnahmen, Deny, Blocklisten und aktive Zeitfenster. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht.
-3. **Sichere Suche** (`src/safesearch.rs`). Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig greift separat auf Cache und Upstream zu und überspringt die reguläre Antwortprüfung.
-4. **Cache** (`src/cache.rs`). Der Schlüssel besteht aus Name, Typ, Klasse und DO-Bit. Bei einem Treffer muss die Anfrage nicht auf den Upstream warten.
-5. **Upstream** (`src/upstream.rs`). Ostrich fragt die DoH-Ziele per POST in der konfigurierten Reihenfolge ab. Nach einem Fehler rückt das Ziel für 30 Sekunden ans Ende. Sobald ein Ziel antwortet, endet die Suche.
-6. **Antwortprüfung** (`src/inspect.rs`). Bei regulären Antworten aus dem Cache oder vom Upstream prüft Ostrich CNAME- und HTTPS/SVCB-Ziele sowie private Adressen einschließlich `ipv4hint` und `ipv6hint`. Bei einer Allow-Regel oder einer Kategorieausnahme für den angefragten Namen entfällt diese Prüfung. Lokale Zonen dürfen private Adressen liefern.
-7. **Log und Statistik**. Das Log folgt dem eingestellten Umfang. Die Statistik zählt unabhängig davon. Die Karte bekommt bei aktiver Standortsuche Ziel und Gerät.
+2. **Profil** (`src/profiles.rs`). Jedes Gerät gehört zu genau einem Profil. Das Profil liefert Filter, Sichere Suche und die Einstellungen der Antwortprüfung. Ein unbekanntes Gerät oder der Altzugang bekommt „Standard“. Die Profile werden bei jeder Änderung neu übersetzt und atomar getauscht.
+3. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow und Kategorieausnahmen, Deny, Blocklisten und aktive Zeitfenster. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht.
+4. **Sichere Suche** (`src/safesearch.rs`). Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig greift separat auf Cache und Upstream zu und überspringt die reguläre Antwortprüfung.
+5. **Cache** (`src/cache.rs`). Der Schlüssel besteht aus Name, Typ, Klasse und DO-Bit. Bei einem Treffer muss die Anfrage nicht auf den Upstream warten.
+6. **Upstream** (`src/upstream.rs`). Ostrich fragt die DoH-Ziele per POST in der konfigurierten Reihenfolge ab. Nach einem Fehler rückt das Ziel für 30 Sekunden ans Ende. Sobald ein Ziel antwortet, endet die Suche.
+7. **Antwortprüfung** (`src/inspect.rs`). Bei regulären Antworten aus dem Cache oder vom Upstream prüft Ostrich CNAME- und HTTPS/SVCB-Ziele sowie private Adressen einschließlich `ipv4hint` und `ipv6hint`. Bei einer Allow-Regel oder einer Kategorieausnahme für den angefragten Namen entfällt diese Prüfung. Lokale Zonen dürfen private Adressen liefern.
+8. **Log und Statistik**. Das Log folgt dem eingestellten Umfang. Die Statistik zählt unabhängig davon. Die Karte bekommt bei aktiver Standortsuche Ziel und Gerät.
 
 Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 
@@ -30,6 +31,12 @@ Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 - Formate je Zeile sind Hosts, reine Domain oder AdBlock. Eine reine Domainliste darf auch einzelne Endungen enthalten. Bei `||domain^` endet der Name am Zirkumflex. Danach stehende Optionen wertet Ostrich nicht aus. Pfade und Optionen direkt nach dem Namen ohne Zirkumflex überspringt der Parser.
 - Ein Update baut die Mengen neu und tauscht den Filter atomar (`arc-swap`). Das Lesen des Filters braucht keine Sperre. Regeländerungen verwenden die vorhandenen Listenmengen weiter.
 - Schlägt ein Listen-Download fehl, bleibt der Fehler in der Listenansicht sichtbar (`error` in der API).
+
+## Profile, Nutzer, zweiter Node
+
+- **Profile** (`src/state.rs`, `src/profiles.rs`): Regeln, Listen, Kategorien, Dienste, Sichere Suche, Rebinding und Zeitfenster gelten je Profil. Zeitpläne sind global und werden nur über ihre Kennung genutzt. Die Blocklisten liegen nur einmal im Speicher (`App.sets`, je Quell-URL ein `DomainSet`), auch wenn mehrere Profile sie nutzen. Alte `state.toml`-Dateien werden beim Start zum Profil „Standard“ (`State::migrate`).
+- **Nutzer** (`src/users.rs`): Ein Profil kann einem Nutzer gehören. Mitglieder sehen und ändern nur ihre Profile und Geräte. Die Prüfung sitzt zentral vor dem Routing (`users::check`), die Ansichten filtern über `State::scoped`. Die Admin-Oberfläche kennt den Anfragenden über eine Task-Variable (`admin::who`). Kinderprofile ändert nur der Admin, und er sieht deren Log immer. Von allen anderen sieht er nur Einträge, die der Nutzer freigibt (`State::admin_sees_device`).
+- **Zweiter Node** (`src/sync.rs`): Ein Folge-Node holt `GET /api/v1/sync` vom Haupt-Node und ersetzt seinen geteilten Stand (alles außer Admin-Passwort, Statistik, Log, Cache).
 
 ## Cache
 
@@ -50,7 +57,7 @@ Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 ## Admin-Oberfläche, API
 
 - Serverseitig erzeugtes HTML (`src/views.rs`, `src/admin.rs`), CSS und Schrift sind eingebettet. Diagramme (`src/charts.rs`) sind serverseitiges SVG ohne Skript. Die Content-Security-Policy erlaubt kein Inline-CSS, deshalb nur SVG-Attribute.
-- Anmeldung: Passwort (PBKDF2-SHA256 gehasht im `state.toml`), Sitzungs-Cookie, Sperre nach Fehlversuchen, Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung.
+- Anmeldung: Passwort (PBKDF2-SHA256 gehasht im `state.toml`) für den Admin und für Nutzer, Sitzungs-Cookie, Sperre nach Fehlversuchen (die Gegenstelle kommt aus der Verbindung, `X-Forwarded-For` zählt nur von `trusted_proxies`), Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung (dann ist man Admin).
 - REST-API (`src/api.rs`): Bearer-Token, kein Cookie, daher kein CSRF-Thema. Die CLI (`src/ctl.rs`) ist ein dünner Client darauf.
 
 ## Karte
@@ -62,7 +69,7 @@ Die Karte ist immer eingebaut und standardmäßig ausgeschaltet. Ist sie über `
 | Datei | Inhalt |
 |---|---|
 | `ostrich.toml` | Config (von dir) |
-| `state.toml` | Regeln, Listen, Passwort-Hash, in der UI geänderte Einstellungen, Schlüssel |
+| `state.toml` | Profile mit Regeln und Listen, Geräte (Schlüssel als Hash), Nutzer (Passwort-Hash), Admin-Passwort-Hash, in der UI geänderte Einstellungen |
 | `stats.json` | Statistik, 30 Tage |
 | `cache.json` | Cache-Sicherung |
 | `log/` | Tagesdateien des Query-Logs |
