@@ -40,6 +40,7 @@ const ALLOWED: &[&str] = &[
     "/map/events",
     "/start",
     "/notices",
+    "/notices/unbound-profile",
     "/avatar",
     "/log",
     "/log/entry",
@@ -157,7 +158,11 @@ pub fn check(
                 return Err("Fremdes Profil");
             }
         }
-        "/profiles/rename" | "/profiles/upstream" | "/profiles/delete" | "/profiles/confirm" => {
+        "/profiles/rename"
+        | "/profiles/upstream"
+        | "/notices/unbound-profile"
+        | "/profiles/delete"
+        | "/profiles/confirm" => {
             if !unlocked(st, user, get("id")) {
                 return Err("Fremdes oder gesperrtes Profil");
             }

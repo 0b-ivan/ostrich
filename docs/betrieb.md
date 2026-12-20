@@ -123,6 +123,8 @@ Genutzt wird er erst, wenn du es willst:
 2. „Warm“ heißt: mindestens 50 Proben und 30 Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms.
 3. Dann erscheint über die Glocke unter „Meldungen“ die Empfehlung mit dem Knopf „Auf Unbound umschalten“. Der bisherige Upstream bleibt Ausweichziel. Von selbst schaltet Ostrich nie um.
 
+Auch Nutzer bekommen die Empfehlung, aber je Profil und nach ihrem eigenen Verkehr: Ostrich legt Unbound die meistgefragten Domains des Profils aus dessen Log (letzte 7 Tage, mindestens 30, höchstens 150 Domains) vor und vergleicht stichprobenweise mit dem Upstream des Profils. Nach mindestens 30 Minuten und 30 Proben (98 % beantwortet, höchstens 1,25 × so langsam + 10 ms) erscheint in der Glocke des Nutzers „Unbound ist für <Profil> warm“ mit dem Knopf „Profil auf Unbound umschalten“. Ist das Log aus, gibt es keine Empfehlung. Die Domains verlassen den Server nicht und stehen nirgends in der Oberfläche.
+
 Den Stand (erreichbar, vorgewärmt, Proben, Mediane) zeigt die Meldungsseite (Glocke), auch ohne Empfehlung. Er steht ebenfalls in `GET /api/v1/notifications`.
 
 - Unbound fragt die Root- und Domain-Server direkt, unverschlüsselt. Dein Hoster sieht diese Anfragen, Quad9 nicht mehr. Quad9s Filter für Schadseiten entfällt, Listen wie HaGeZi TIF fangen das meiste davon ab.
