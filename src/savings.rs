@@ -14,6 +14,22 @@ pub fn estimate(ads: u64) -> (u64, u64, u64) {
     (ads * PER_BLOCK.0, ads * PER_BLOCK.1, ads * PER_BLOCK.2)
 }
 
+/// Kurzform für enge Stellen: (Mittelwert, Spanne), z. B. („≈ 240 KiB“, „24 KiB–720 KiB“). Bei null „–“.
+pub fn short(ads: u64) -> (String, String) {
+    if ads == 0 {
+        return ("–".into(), String::new());
+    }
+    let (lo, mid, hi) = estimate(ads);
+    (
+        format!("≈ {}", crate::views::bytes_round(mid)),
+        format!(
+            "Spanne {}–{}",
+            crate::views::bytes_round(lo),
+            crate::views::bytes_round(hi)
+        ),
+    )
+}
+
 /// Gerundeter Text mit Spanne, z. B. „≈ 12 MiB (2–36 MiB)“. Bei null Anfragen „–“.
 pub fn text(ads: u64) -> String {
     if ads == 0 {

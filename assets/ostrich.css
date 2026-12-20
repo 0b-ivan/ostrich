@@ -136,7 +136,7 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 @media(max-width:700px){.devtab,.devtab tbody{display:block}.devtab tr:first-child{display:none}
 .devtab tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
 .devtab td{display:block;padding:0;border:0}
-.devtab td.nm{grid-column:1;grid-row:1;font-weight:600;word-break:break-all}.devtab td.pr{grid-column:2;grid-row:1}
+.devtab td.nm{grid-column:1;grid-row:1;font-weight:600;word-break:break-all}.devtab td.pc{grid-column:2;grid-row:1}
 .devtab td.la{grid-column:1;grid-row:2;color:var(--mute)}.devtab td.to{grid-column:2;grid-row:2;color:var(--mute)}.devtab td.to::after{content:" heute"}
 .devtab td.ac{grid-column:1/-1;grid-row:3;text-align:left}.devtab td.ac .mini{margin:0 12px 0 0;padding:6px 0}}
 @media(max-width:700px){.bar{gap:0 12px}.bar>.brand{order:1;margin-right:auto}.bar>.tools{order:2}.bar>nav{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;gap:0 16px;scrollbar-width:none;margin:0 -16px;padding:0 16px}.bar>nav::-webkit-scrollbar{display:none}.bar>nav a{white-space:nowrap;min-height:40px}}
@@ -213,3 +213,7 @@ main table:has(+h2) tr:last-child>td{border-bottom:0}
 .umenu form:last-child button{border-bottom:0}.umenu a:hover,.umenu button:hover,.umenu a[aria-current]{background:var(--bg)}
 @media(max-width:700px){.uname{display:none}}
 ul.plain{list-style:none;padding:0;margin:0 0 16px}ul.plain li{padding:6px 0;border-bottom:1px solid var(--line)}
+.devtab td.nm{word-break:normal;overflow-wrap:anywhere}.devtab .sub{display:block;font-size:.75rem;color:var(--mute);margin-top:2px;overflow-wrap:normal}
+.devtab td.la,.devtab td.to,.devtab td.w{white-space:nowrap}
+.devtab td.ac .btn{margin-left:4px}.devtab td.pc{padding-right:12px}
+@media(max-width:700px){.devtab td.ac .btn{margin:0 8px 0 0}}
