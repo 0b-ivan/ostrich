@@ -212,25 +212,17 @@ fn nav_groups() -> Vec<Group> {
             ),
             g("Geräte", vec![("devices", "Geräte")]),
         ];
-        let mut overview = vec![("stats", "Statistik")];
-        if crate::geo::map_visible() {
-            overview.push(("map", "Karte"));
-        }
-        v.insert(2, g("Übersicht", overview));
+        v.insert(2, g("Statistik", vec![("stats", "Statistik")]));
         v.push(Group {
             menu: true,
             ..g("Einstellungen", vec![("account", "Einstellungen")])
         });
         return v;
     }
-    let mut overview = vec![("stats", "Statistik")];
-    if crate::geo::map_visible() {
-        overview.push(("map", "Karte"));
-    }
     vec![
         g("Start", vec![("start", "Start")]),
         g("Log", vec![("log", "Log")]),
-        g("Übersicht", overview),
+        g("Statistik", vec![("stats", "Statistik")]),
         g(
             "Filter",
             vec![

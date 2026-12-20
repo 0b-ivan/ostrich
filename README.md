@@ -51,7 +51,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde, geschätzte eingesparte Datenmenge insgesamt, je Profil und je Gerät (Schätzung, keine Messung) |
 | **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
 | **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser. Apple-Profile werden mit dem TLS-Zertifikat signiert („Verifiziert“ statt „Nicht signiert“) |
-| **Bedienung** | Web-Oberfläche (auch am Handy) mit Startseite und den Reitern Log, Übersicht, Filter, Geräte, Nutzer-Menü für Einstellungen und Abmelden, REST-API, `ostrich ctl`, Prometheus-Metriken |
+| **Bedienung** | Web-Oberfläche (auch am Handy) mit Startseite und den Reitern Log, Statistik, Filter, Geräte, Nutzer-Menü für Einstellungen und Abmelden, REST-API, `ostrich ctl`, Prometheus-Metriken |
 | **Meldungen** | Glocke im Kopf: neue Version (mit Update-Knopf), Empfehlung für den lokalen Resolver (Unbound) |
 | **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
 

@@ -6,8 +6,11 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Geändert
+- Der Reiter „Übersicht“ heißt jetzt „Statistik“ und hat keine zweite Leiste mehr. Die Karte steht auf der Startseite (mit Zoom, Zeitraum, Live und allen Feldern), der Unterreiter „Karte“ entfällt. Die Seite `/map` bleibt für die Karte selbst erhalten.
+- Statistik und Start rechnen die Ersparnis für Nutzer aus den Profil-Zählern, wie die Tabelle darunter. Vorher passten Kachel und Tabelle nicht zusammen, wenn ein Gerät früher unter anderem Namen lief (zum Beispiel vor dem Umstieg auf zufällige Kennungen): Der Rest steht jetzt als Zeile „Frühere Geräte“ in der Tabelle.
 - Log verdichtet: Gleiche Anfragen derselben Domain vom selben Gerät mit gleicher Aktion innerhalb von 2 Minuten stehen in einer Zeile mit Zähler („A, AAAA, HTTPS · ×3“) statt in mehreren. Wechselt die Aktion (erlaubt, geblockt), beginnt eine neue Zeile.
 - Statistik ruhiger: Oben stehen die Zahlen, Ersparnis, das Anfragen-Diagramm und die Ranglisten. Antwortzeit, Verteilung, Upstream und die Nebenwerte sind unter „Technik“ eingeklappt. Die Kachel „Gespart“ zeigt ohne Werbe-Blocks „noch keine Werbe-Blocks“ statt einer Spanne von 0.
+
 ### Behoben
 - Karte: Geräte tragen ihren Namen („iphone-15-pro“) statt der internen Kennung, auf der Karte, im Hover-Text und in der Geräteauswahl.
 

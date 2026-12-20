@@ -303,11 +303,16 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
         .filter(|(_, n)| *n > 0)
         .collect();
     by_prof.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    // Eine Quelle für die Summe, damit Kachel und Tabellen zusammenpassen: Admin = ganzer Server, Nutzer = Summe
+    // seiner Profile. Die Zähler je Gerät fehlen für Geräte, die unter einem früheren Namen liefen (zum Beispiel
+    // vor dem Umstieg auf zufällige Kennungen). Der Rest steht deshalb als eigene Zeile da.
     let total: u64 = if who.is_none() {
         d.ads
     } else {
-        by_dev.iter().map(|(_, n)| n).sum()
+        by_prof.iter().map(|(_, n)| n).sum()
     };
+    let dev_sum: u64 = by_dev.iter().map(|(_, n)| n).sum();
+    let prof_sum: u64 = by_prof.iter().map(|(_, n)| n).sum();
     o.push_str("<div class=\"kpis\">");
     let (lo, mid, hi) = crate::savings::estimate(total);
     let (v, unit) = match total {
@@ -344,6 +349,15 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
                 crate::savings::text(*c)
             ));
         }
+        // Admin: Rest aus gelöschten Profilen.
+        let rest = total.saturating_sub(prof_sum);
+        if rest > 0 {
+            o.push_str(&format!(
+                "<tr><td>Gelöschte Profile</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
+                num(rest),
+                crate::savings::text(rest)
+            ));
+        }
         o.push_str("</table><table><tr><th>Gerät</th><th class=\"w\">Anfragen</th><th class=\"w\">Geschätzt</th></tr>");
         for (n, c) in by_dev.iter().take(10) {
             o.push_str(&format!(
@@ -351,6 +365,14 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
                 esc(&st.device_label(n)),
                 num(*c),
                 crate::savings::text(*c)
+            ));
+        }
+        let rest = total.saturating_sub(dev_sum);
+        if rest > 0 {
+            o.push_str(&format!(
+                "<tr><td>Frühere Geräte</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
+                num(rest),
+                crate::savings::text(rest)
             ));
         }
         o.push_str("</table>");
