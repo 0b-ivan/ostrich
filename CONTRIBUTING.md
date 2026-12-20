@@ -8,7 +8,7 @@ Ostrich steht unter der AGPL-3.0 und ist zusätzlich unter einer kommerziellen L
 
 Kurz:
 
-- Pull Requests gehen gegen `staging`, nie direkt gegen `main`.
-- Nach `main` kommt jedes Feature als ein Squash-Commit. Die bestehende Historie bleibt unangetastet.
+- Jedes Feature bekommt einen eigenen Branch von `main` und einen Pull Request gegen `main`. Direkt nach `main` wird nicht gepusht.
+- Der Maintainer merkt den PR per „Squash and merge“, damit kommt jedes Feature als ein Commit. Die bestehende Historie bleibt unangetastet.
 - Vor dem Pull Request: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
 - Doku, README und CHANGELOG gehören in denselben Commit wie das Feature.
