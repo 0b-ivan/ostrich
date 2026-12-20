@@ -53,6 +53,10 @@ pub struct DeviceKey {
     /// Profil, nach dem das Gerät gefiltert wird.
     #[serde(default = "standard_id")]
     pub profile: String,
+    /// Anzeigename. Leer bei Geräten des Admins und aus der Zeit davor: dann gilt `name`. Bei Geräten von
+    /// Mitgliedern ist `name` eine zufällige Kennung (steht in Log und Statistik) und das Label der gewählte Name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 /// Kennung des Vorgabe-Profils. Es ist immer das erste und lässt sich nicht löschen.
@@ -252,6 +256,23 @@ impl State {
         self.profiles.iter().find(|p| p.id == id)
     }
 
+    /// Anzeigename eines Geräts: das Label, sonst der Name (auch für Geräte des Altzugangs).
+    pub fn device_label(&self, name: &str) -> String {
+        self.devices
+            .iter()
+            .find(|d| d.name == name)
+            .map(|d| d.label.as_str())
+            .filter(|l| !l.is_empty())
+            .unwrap_or(name)
+            .to_string()
+    }
+
+    /// Besitzer des Geräts (Nutzer-Kennung) oder `None` beim Admin.
+    pub fn device_owner(&self, name: &str) -> Option<&str> {
+        let d = self.devices.iter().find(|d| d.name == name)?;
+        self.find_profile(&d.profile)?.owner.as_deref()
+    }
+
     /// Darf der Admin das Log dieses Geräts sehen?
     pub fn admin_sees_device(&self, device: &str) -> bool {
         let Some(d) = self.devices.iter().find(|d| d.name == device) else {
@@ -424,5 +445,21 @@ created = 1
         assert_eq!(again.std().rules, st.std().rules);
         assert_eq!(again.profiles.len(), 1);
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn geraetelabel_faellt_auf_den_namen_zurueck() {
+        let alt: State = toml::from_str(
+            "[[devices]]\nname = \"laptop\"\nhash = \"h\"\ncreated = 1\n\n[[devices]]\nname = \"x7k2m9qp3d4a\"\nhash = \"h2\"\ncreated = 2\nlabel = \"handy\"\n",
+        )
+        .unwrap();
+        assert_eq!(alt.device_label("laptop"), "laptop");
+        assert_eq!(alt.device_label("x7k2m9qp3d4a"), "handy");
+        assert_eq!(alt.device_label("unbekannt"), "unbekannt");
+        let aus = toml::to_string(&alt).unwrap();
+        assert!(
+            aus.matches("label").count() == 1,
+            "leeres Label wird nicht geschrieben"
+        );
     }
 }

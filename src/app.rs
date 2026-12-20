@@ -314,6 +314,7 @@ mod tests {
             ..Default::default()
         });
         let dev = |n: &str, p: &str| DeviceKey {
+            label: String::new(),
             name: n.into(),
             hash: n.into(),
             created: 0,

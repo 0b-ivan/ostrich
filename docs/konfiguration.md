@@ -97,6 +97,7 @@ Umzug auf einen neuen Server: neuen Ostrich aufsetzen (`ostrich.toml`, `.env`, Z
 Unter „Nutzer“ (nur Admin) legst du Nutzer mit Name und Passwort (mindestens 10 Zeichen) an. Jeder Nutzer bekommt ein eigenes Profil mit den Listen und Kategorien des Standard-Profils, aber ohne deine persönlichen Regeln.
 
 - Ein Nutzer sieht und ändert nur seine Profile und deren Geräte. Einstellungen, Statistik, Karte, Upstream und Zeitpläne bleiben dem Admin.
+- **Gerätenamen gelten pro Nutzer.** Zwei Nutzer können beide ein Gerät „handy“ nennen, ohne voneinander zu wissen. Intern bekommt jedes Gerät eines Nutzers eine zufällige Kennung (12 Zeichen), die in Adresse, Log und Statistik steht. Der gewählte Name ist nur das Anzeige-Label (`label` in `state.toml` und in der API unter `/api/v1/devices`). Geräte des Admins und ältere Geräte behalten ihren Namen als Kennung. Bestehende Adressen, Profile und QR-Codes bleiben gültig, weil das Gerät am Schlüssel erkannt wird.
 - Das Log eines Nutzers ist für den Admin standardmäßig nicht lesbar (nur Zähler). Der Nutzer kann es unter „Konto“ freigeben.
 - **Kinderprofil** (Haken beim Anlegen): nur der Admin ändert es, und der Admin sieht sein Log immer.
 - Löscht der Admin einen Nutzer, gehen dessen Profile und Geräte an den Admin über.

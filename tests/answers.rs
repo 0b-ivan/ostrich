@@ -281,6 +281,7 @@ async fn profil_wirkt_im_resolver_je_geraet() {
         ..Default::default()
     });
     st.devices = vec![DeviceKey {
+        label: String::new(),
         name: "tablet".into(),
         hash: "x".into(),
         created: 0,
@@ -335,6 +336,7 @@ async fn eingesparte_daten_zaehlen_nur_werbe_blocks_je_geraet_und_profil() {
         ..Default::default()
     });
     st.devices = vec![DeviceKey {
+        label: String::new(),
         name: "tablet".into(),
         hash: "x".into(),
         created: 0,

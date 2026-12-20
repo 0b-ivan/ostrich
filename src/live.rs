@@ -69,6 +69,20 @@ pub fn hash_key(key: &str) -> String {
     crate::auth::hex(d.as_ref())
 }
 
+/// Interne Kennung eines Geräts von Mitgliedern: 12 Zeichen Base32 (a-z, 2-7), nur zur Unterscheidung, kein Geheimnis.
+pub fn new_device_id() -> String {
+    let mut raw = [0u8; 8];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut raw).expect("rng");
+    let alphabet = b"abcdefghijklmnopqrstuvwxyz234567";
+    let mut n = u64::from_be_bytes(raw);
+    let mut s = String::with_capacity(12);
+    for _ in 0..12 {
+        s.push(alphabet[(n & 31) as usize] as char);
+        n >>= 5;
+    }
+    s
+}
+
 /// Neuer Gerätschlüssel: 16 Zeichen Base32 (a-z, 2-7) = 80 Bit.
 pub fn new_device_key() -> String {
     let mut raw = [0u8; 10];
