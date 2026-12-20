@@ -281,6 +281,7 @@ impl Resolver {
             qtype: u16::from(qt),
             qclass: u16::from(q.query_class()),
             dnssec: msg.edns.as_ref().is_some_and(|e| e.flags().dnssec_ok),
+            up: prof.upstream.as_ref().map_or(0, |(n, _)| *n),
         };
         let looked = self
             .cache
@@ -322,7 +323,11 @@ impl Resolver {
         }
         let started = std::time::Instant::now();
         let upstream = match upstream_query(&msg, q) {
-            Ok(bytes) => self.upstream.query(bytes).await,
+            Ok(bytes) => {
+                self.upstream
+                    .query_via(prof.upstream.as_ref().map(|(_, u)| u.as_str()), bytes)
+                    .await
+            }
             Err(e) => Err(e),
         };
         let ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
@@ -384,6 +389,7 @@ impl Resolver {
                 qtype: u16::from(qt),
                 qclass: 1,
                 dnssec: false,
+                up: 0,
             };
             let wire = match self
                 .cache
@@ -433,6 +439,7 @@ impl Resolver {
                     qtype,
                     qclass: 1,
                     dnssec: false,
+                    up: 0,
                 };
                 if !self.cache.needs_warm(&key, std::time::Instant::now()) {
                     continue;
@@ -485,7 +492,12 @@ impl Resolver {
         }
         let Ok(wire) = q.to_bytes() else { return };
         let now = now_secs();
-        match self.upstream.query(wire).await {
+        let via = key
+            .up
+            .checked_sub(1)
+            .and_then(|i| crate::views::UPSTREAM_PRESETS.get(i as usize))
+            .map(|(_, u)| *u);
+        match self.upstream.query_via(via, wire).await {
             Ok(out) => {
                 let prof = self.profiles.load().default_profile().clone();
                 if Self::inspect(&out, &key.name, &prof).is_none() {

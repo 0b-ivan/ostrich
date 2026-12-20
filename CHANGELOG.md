@@ -6,6 +6,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Hinzugefügt
+- Eigener Upstream je Profil: Auf der Profilseite wählt jeder Nutzer (und der Admin) für seine Profile Quad9, Cloudflare Security, Cloudflare, NextDNS oder Unbound, sonst gilt die Vorgabe des Servers. Nur Einträge dieser festen Liste, keine freien Adressen. Fällt der gewählte Upstream aus, antwortet der des Servers. Der gemeinsame Cache trennt die Einträge nach Upstream. Datenbank-Schema 3 (Spalte `upstream` bei Profilen, wird beim Start angelegt).
+
+### Hinzugefügt
 - Signierte Apple-Profile: Ostrich signiert das `.mobileconfig` (CMS/PKCS#7) mit dem TLS-Zertifikat des Servers samt Kette. iOS und macOS zeigen es als „Verifiziert“ mit deiner Domain statt „Nicht signiert“. Die Signatur entsteht bei jedem Abruf neu, der Zertifikatswechsel braucht nichts. Ohne Zertifikat oder bei einem Fehler (Log-Zeile `profil: Signatur fehlgeschlagen`) kommt das Profil unsigniert. Unterstützt: ECDSA P-256/P-384 und RSA. Das ist Kosmetik: Es zeigt dem Nutzer, woher das Profil kommt, ändert aber nichts an der Sicherheit des DNS.
 ### Behoben
 - Der Update-Hinweis unter „Meldungen“ nennt den ganzen Weg: sichern, `git pull` (die Compose-Datei ist auf eine feste Version gepinnt), dann `docker compose pull && docker compose up -d`.

@@ -55,6 +55,7 @@ const ALLOWED: &[&str] = &[
     "/profiles",
     "/profiles/new",
     "/profiles/rename",
+    "/profiles/upstream",
     "/profiles/confirm",
     "/profiles/delete",
     "/setup",
@@ -152,7 +153,7 @@ pub fn check(
                 return Err("Fremdes Profil");
             }
         }
-        "/profiles/rename" | "/profiles/delete" | "/profiles/confirm" => {
+        "/profiles/rename" | "/profiles/upstream" | "/profiles/delete" | "/profiles/confirm" => {
             if !unlocked(st, user, get("id")) {
                 return Err("Fremdes oder gesperrtes Profil");
             }
@@ -364,6 +365,12 @@ mod tests {
         assert!(check(&s, "anna", false, "/users", None, &no, &no).is_err());
         assert!(check(&s, "anna", true, "/lists/reload", None, &no, &no).is_err());
         assert!(check(&s, "anna", true, "/rules/add", Some("anna"), &no, &no).is_ok());
+        let own = HashMap::from([("id".to_string(), "anna".to_string())]);
+        let fremd = HashMap::from([("id".to_string(), "tom".to_string())]);
+        let kind = HashMap::from([("id".to_string(), "kind".to_string())]);
+        assert!(check(&s, "anna", true, "/profiles/upstream", None, &own, &no).is_ok());
+        assert!(check(&s, "anna", true, "/profiles/upstream", None, &fremd, &no).is_err());
+        assert!(check(&s, "anna", true, "/profiles/upstream", None, &kind, &no).is_err());
         // Kinderprofil: lesen ja, schreiben nein
         assert!(check(&s, "anna", false, "/rules", Some("kind"), &no, &no).is_ok());
         assert!(check(&s, "anna", true, "/rules/add", Some("kind"), &no, &no).is_err());
