@@ -35,7 +35,7 @@ Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 ## Profile, Nutzer, zweiter Node
 
 - **Vorlagen und Sicherung** (`src/templates.rs`, `src/backup.rs`, `src/backupui.rs`): Vorlagen bauen ein Profil aus vorhandenen Bausteinen. Der Export schreibt Teile des Stands als JSON. Der Import prüft die Datei und rechnet erst einen neuen Stand aus (`backup::plan`), sichert den alten nach `data/backup/` und übernimmt ihn dann (`backup::apply`, danach `sync::refresh_live`).
-- **Profile** (`src/state.rs`, `src/profiles.rs`): Regeln, Listen, Kategorien, Dienste, Sichere Suche, Rebinding und Zeitfenster gelten je Profil. Zeitpläne sind global und werden nur über ihre Kennung genutzt. Die Blocklisten liegen nur einmal im Speicher (`App.sets`, je Quell-URL ein `DomainSet`), auch wenn mehrere Profile sie nutzen. Alte `state.toml`-Dateien werden beim Start zum Profil „Standard“ (`State::migrate`).
+- **Profile** (`src/state.rs`, `src/profiles.rs`): Regeln, Listen, Kategorien, Dienste, Sichere Suche, Rebinding und Zeitfenster gelten je Profil. Zeitpläne sind global und werden nur über ihre Kennung genutzt. Die Blocklisten liegen nur einmal im Speicher (`App.sets`, je Quell-URL ein `DomainSet`), auch wenn mehrere Profile sie nutzen. Alte `state.toml`-Dateien werden beim Start in die Datenbank übernommen und zum Profil „Standard“ (`State::migrate`).
 - **Nutzer** (`src/users.rs`): Ein Profil kann einem Nutzer gehören. Mitglieder sehen und ändern nur ihre Profile und Geräte. Die Prüfung sitzt zentral vor dem Routing (`users::check`), die Ansichten filtern über `State::scoped`. Die Admin-Oberfläche kennt den Anfragenden über eine Task-Variable (`admin::who`). Kinderprofile ändert nur der Admin, und er sieht deren Log immer. Von allen anderen sieht er nur Einträge, die der Nutzer freigibt (`State::admin_sees_device`).
 - **Zweiter Node** (`src/sync.rs`): Ein Folge-Node holt `GET /api/v1/sync` vom Haupt-Node und ersetzt seinen geteilten Stand (alles außer Admin-Passwort, Statistik, Log, Cache).
 
@@ -64,7 +64,7 @@ Geblockte Domains vorab einmal zu laden, um die Größe zu messen, taugt nicht: 
 ## Admin-Oberfläche, API
 
 - Serverseitig erzeugtes HTML (`src/views.rs`, `src/admin.rs`), CSS und Schrift sind eingebettet. Diagramme (`src/charts.rs`) sind serverseitiges SVG ohne Skript. Die Content-Security-Policy erlaubt kein Inline-CSS, deshalb nur SVG-Attribute.
-- Anmeldung: Passwort (PBKDF2-SHA256 gehasht im `state.toml`) für den Admin und für Nutzer, Sitzungs-Cookie, Sperre nach Fehlversuchen (die Gegenstelle kommt aus der Verbindung, `X-Forwarded-For` zählt nur von `trusted_proxies`), Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung (dann ist man Admin).
+- Anmeldung: Passwort (PBKDF2-SHA256 gehasht in `ostrich.db`) für den Admin und für Nutzer, Sitzungs-Cookie, Sperre nach Fehlversuchen (die Gegenstelle kommt aus der Verbindung, `X-Forwarded-For` zählt nur von `trusted_proxies`), Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung (dann ist man Admin).
 - REST-API (`src/api.rs`): Bearer-Token, kein Cookie, daher kein CSRF-Thema. Die CLI (`src/ctl.rs`) ist ein dünner Client darauf.
 
 ## Karte
@@ -76,7 +76,7 @@ Die Karte ist immer eingebaut und standardmäßig ausgeschaltet. Ist sie über `
 | Datei | Inhalt |
 |---|---|
 | `ostrich.toml` | Config (von dir) |
-| `state.toml` | Profile mit Regeln und Listen, Geräte (Schlüssel als Hash), Nutzer (Passwort-Hash), Admin-Passwort-Hash, in der UI geänderte Einstellungen |
+| `ostrich.db` (SQLite) | Profile mit Regeln und Listen, Geräte (Schlüssel als Hash), Nutzer (Passwort-Hash), Admin-Passwort-Hash, in der UI geänderte Einstellungen |
 | `stats.json` | Statistik, 30 Tage |
 | `cache.json` | Cache-Sicherung |
 | `log/` | Tagesdateien des Query-Logs |

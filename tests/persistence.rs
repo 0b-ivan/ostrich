@@ -10,27 +10,28 @@ use std::fs;
 use std::time::Instant;
 
 #[test]
-fn alter_zustand_und_fehlgeschlagener_schreibvorgang() {
+fn alter_zustand_wird_uebernommen_und_bleibt_erhalten() {
     let dir = std::env::temp_dir().join(ostrich::auth::random_hex(16));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("state.toml");
-    let old = r#"rules = [{ kind = "deny", pattern = "block.test" }]"#;
-    fs::write(&path, old).unwrap();
-    let store = Store::open(path.clone(), State::default()).unwrap();
+    fs::write(
+        &path,
+        r#"rules = [{ kind = "deny", pattern = "block.test" }]"#,
+    )
+    .unwrap();
+    let store = Store::open(&dir, State::default()).unwrap();
     let state = store.snapshot();
     assert_eq!(state.std().rules[0].kind, RuleKind::Deny);
     assert!(state.devices.is_empty() && state.schedules.is_empty());
     assert_eq!(state.std().safesearch, Default::default());
+    assert!(
+        !path.exists(),
+        "state.toml wird nach der Übernahme umbenannt"
+    );
 
-    // Ein Verzeichnis am Ziel der Zwischendatei erzwingt auch als Root einen Schreibfehler.
-    let tmp = path.with_extension("toml.tmp");
-    fs::create_dir(&tmp).unwrap();
-    assert!(store.update(|s| s.std_mut().rules.clear()).is_err());
-    assert_eq!(store.snapshot().std().rules, state.std().rules);
-    assert_eq!(fs::read_to_string(&path).unwrap(), old);
-    fs::remove_dir(tmp).unwrap();
     store.update(|s| s.legacy_off = true).unwrap();
-    let saved = Store::open(path, State::default()).unwrap().snapshot();
+    drop(store);
+    let saved = Store::open(&dir, State::default()).unwrap().snapshot();
     assert!(saved.legacy_off);
     assert_eq!(saved.std().rules, state.std().rules);
     fs::remove_dir_all(dir).unwrap();
