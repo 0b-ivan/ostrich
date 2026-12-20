@@ -2,3 +2,4 @@ target/
 data/
 .env
 !tests/data/
+__pycache__/

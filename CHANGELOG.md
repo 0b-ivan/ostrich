@@ -11,6 +11,11 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ### Hinzugefügt
 - Qualitätsprüfungen: `deny.toml` mit Lizenzprüfung (nur freizügige Lizenzen), CodeQL für Rust und Workflows, Abdeckung im PR mit Untergrenze gegen Rückschritt, nächtliches Fuzzing (10 Minuten je Ziel, Funde als Artefakt), ausgewählte Pedantic-Lints in Clippy.
 
+### Geändert
+- Oberfläche: dezente Trennlinien über jeder Abschnittsüberschrift (Einstellungen, Listen, Sicherheit, Statistik, Sicherung, Nutzer, SSO). Doppelte Linien am Ende von Listen entfallen.
+- Einstellungen: Auswahlfelder (Block-Antwort, Log-Umfang, Aufbewahrung, Karte) sind Segment-Schalter statt untereinander stehender Radiobuttons. Es bleiben echte Radiobuttons, die Bedienung per Tastatur und Screenreader ändert sich nicht. Am Handy stehen lange Beschriftungen untereinander.
+- Ablauf: Feature-Branch und Pull Request gegen `main`, Squash-Merge durch den Maintainer. Doku in CONTRIBUTING und `docs/entwicklung.md` angepasst.
+
 ## [0.5.2] - 2026-12-20
 
 ### Hinzugefügt
