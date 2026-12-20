@@ -5,6 +5,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.5.0] - 2026-12-20
 ### Hinzugefügt
 - Anmeldung per SSO (OpenID Connect, z. B. Authentik, Keycloak, Authelia, Zitadel, Entra ID, Google, Pocket ID) zusätzlich zum Passwort: Authorization-Code-Fluss mit PKCE, Secret nur aus `OSTRICH_OIDC_SECRET`, Rolle aus Gruppen oder Admin-Mail. Neue Nutzer werden beim ersten Login mit eigenem Profil angelegt.
 - Einstellungen → SSO: Eingabefelder, Rücksprung-Adresse zum Kopieren, Verbindungstest und Anleitung je Anbieter.
