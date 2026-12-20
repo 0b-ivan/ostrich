@@ -2,6 +2,10 @@
 
 Regeln und Ablauf stehen in [docs/entwicklung.md](docs/entwicklung.md), Abschnitt „Branches und Commits“.
 
+## Lizenz und CLA
+
+Ostrich steht unter der AGPL-3.0 und ist zusätzlich unter einer kommerziellen Lizenz erhältlich (Dual-Licensing). Deshalb brauchen Beiträge von Dritten eine Zustimmung zur [CLA](CLA.md): Schreibe in deinen ersten Pull Request den Satz „Ich habe die CLA (CLA.md) gelesen und stimme ihr für diesen und alle künftigen Beiträge zu.“ Du behältst das Urheberrecht, der Maintainer darf deinen Beitrag aber auch unter anderen Bedingungen lizenzieren. Ohne Zustimmung wird ein Pull Request nicht gemergt.
+
 Kurz:
 
 - Pull Requests gehen gegen `staging`, nie direkt gegen `main`.

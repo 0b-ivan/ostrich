@@ -200,12 +200,18 @@ def seed_and_shoot(admin, doh, password, ads_file):
         traffic(doh, keys, 260)
         time.sleep(1)
         pages = [("log", "/log"), ("karte", "/map"), ("statistik", "/stats?tage=7"), ("geraete", "/setup"),
-                 ("profile", "/profiles"), ("listen", "/lists"), ("regeln", "/rules?p=kinder"), ("nutzer", "/users"),
+                 ("profile", "/profiles"), ("listen", "/lists"), ("sicherung", "/backup"), ("regeln", "/rules?p=kinder"), ("nutzer", "/users"),
                  ("einstellungen", "/settings")]
         for name, path in pages:
             page.goto(admin + path)
             page.wait_for_timeout(1500)
             page.screenshot(path=str(OUT / f"{name}.png"))
+        # Profil aus Vorlage anlegen: Formular und Beschreibungen
+        page.goto(admin + "/profiles")
+        page.locator("h2", has_text="Neues Profil").scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, -40)")
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(OUT / "profil-neu.png"))
         # Abschnitt „Eingespart (Schätzung)“ der Statistik
         page.goto(admin + "/stats?tage=7")
         page.locator("h2", has_text="Eingespart").scroll_into_view_if_needed()

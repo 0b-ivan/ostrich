@@ -34,6 +34,7 @@ Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 
 ## Profile, Nutzer, zweiter Node
 
+- **Vorlagen und Sicherung** (`src/templates.rs`, `src/backup.rs`, `src/backupui.rs`): Vorlagen bauen ein Profil aus vorhandenen Bausteinen. Der Export schreibt Teile des Stands als JSON. Der Import prüft die Datei und rechnet erst einen neuen Stand aus (`backup::plan`), sichert den alten nach `data/backup/` und übernimmt ihn dann (`backup::apply`, danach `sync::refresh_live`).
 - **Profile** (`src/state.rs`, `src/profiles.rs`): Regeln, Listen, Kategorien, Dienste, Sichere Suche, Rebinding und Zeitfenster gelten je Profil. Zeitpläne sind global und werden nur über ihre Kennung genutzt. Die Blocklisten liegen nur einmal im Speicher (`App.sets`, je Quell-URL ein `DomainSet`), auch wenn mehrere Profile sie nutzen. Alte `state.toml`-Dateien werden beim Start zum Profil „Standard“ (`State::migrate`).
 - **Nutzer** (`src/users.rs`): Ein Profil kann einem Nutzer gehören. Mitglieder sehen und ändern nur ihre Profile und Geräte. Die Prüfung sitzt zentral vor dem Routing (`users::check`), die Ansichten filtern über `State::scoped`. Die Admin-Oberfläche kennt den Anfragenden über eine Task-Variable (`admin::who`). Kinderprofile ändert nur der Admin, und er sieht deren Log immer. Von allen anderen sieht er nur Einträge, die der Nutzer freigibt (`State::admin_sees_device`).
 - **Zweiter Node** (`src/sync.rs`): Ein Folge-Node holt `GET /api/v1/sync` vom Haupt-Node und ersetzt seinen geteilten Stand (alles außer Admin-Passwort, Statistik, Log, Cache).

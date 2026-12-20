@@ -5,6 +5,13 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.5.2] - 2026-12-20
+
+### Hinzugefügt
+- Dual-Licensing: AGPL-3.0 plus kommerzielle Lizenz auf Anfrage (info@obivan.org). `LICENSE` (AGPL-3.0, Originaltext) und `CLA.md` für Beiträge von Dritten, Hinweise in README, `CONTRIBUTING.md` und Pull-Request-Vorlage.
+- Profilvorlagen beim Anlegen: „Nur Werbung“, „Standard“, „Streng (Sicherheit)“, „Kind“ und „Fokus (Arbeit)“ (Social Media, Streaming und Spiele Mo bis Fr 8 bis 17 Uhr gesperrt). Auch per API (`from: "vorlage:kind"`, `GET /api/v1/templates`) und `ostrich ctl templates`.
+- Sicherung: Konfiguration als Datei exportieren und importieren (Einstellungen › Sicherung, `GET /api/v1/export`, `POST /api/v1/import`, `ostrich ctl export` und `import`). Wählbar sind Profile, nur Regeln, nur Listen, Geräte (mit Geräteschlüssel-Hash, damit Handys nach dem Umzug weiterlaufen), Nutzer, Einstellungen und auf Wunsch das Admin-Passwort, auch für ein einzelnes Profil. Der Import prüft die Datei, zeigt eine Vorschau und sichert den alten Stand nach `data/backup/`. Secrets (`.env`, OIDC-Secret, API-Token), Log und Statistik gehören nie dazu.
+
 ## [0.5.1] - 2026-12-20
 
 ### Hinzugefügt
@@ -109,7 +116,7 @@ Erster Stand, der in Betrieb ist (Hetzner, DoH und DoT).
 ### Behoben
 - Dashboard stürzte bei leerer Statistik ab.
 
-[Unveröffentlicht]: https://github.com/0b-ivan/ostrich/compare/v0.3.0...staging
+[Unveröffentlicht]: https://github.com/0b-ivan/ostrich/compare/v0.5.2...staging
 [0.3.0]: https://github.com/0b-ivan/ostrich/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/0b-ivan/ostrich/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0b-ivan/ostrich/commits/main

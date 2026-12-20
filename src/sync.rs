@@ -34,6 +34,12 @@ pub fn adopt(app: &App, remote: State) -> Result<bool, String> {
         *s = remote;
         s.admin_hash = keep;
     })?;
+    refresh_live(app);
+    Ok(true)
+}
+
+/// Schlüssel, Pfad-Schlüssel, Upstream und Profile aus dem gespeicherten Stand in die laufenden Teile übernehmen.
+pub fn refresh_live(app: &App) {
     let st = app.store.snapshot();
     app.live.set_keys(
         st.devices
@@ -61,7 +67,6 @@ pub fn adopt(app: &App, remote: State) -> Result<bool, String> {
         app.upstream.set(u, fbs);
     }
     app.apply_rules();
-    Ok(true)
 }
 
 async fn once(app: &Arc<App>) -> Result<bool, String> {
