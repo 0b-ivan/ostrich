@@ -1,6 +1,6 @@
 services:
   ostrich:
-    image: ghcr.io/0b-ivan/ostrich:main   # Deploy: docker compose pull && docker compose up -d
+    image: ghcr.io/0b-ivan/ostrich:0.6.0   # fester Stand. Update: Tag ändern, dann docker compose pull && docker compose up -d
     build: ..                              # Fallback: docker compose up -d --build
     restart: unless-stopped
     network_mode: host        # DoH direkt auf dem Host-Port, keine NAT-Schicht
