@@ -12,6 +12,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ### Geändert
 - Nutzer sehen jetzt auch Statistik und Karte, beschränkt auf ihre eigenen Geräte. Die Statistik zeigt Anfragen, Blocks, geschätzte Ersparnis und das Geräteranking. Die Karte hat alle bisherigen Funktionen (Zeitraum, Zoom, Live, Geräte- und Zielfelder), beim Server nur den Standort ohne Technik. Reiter „Übersicht“ für Nutzer.
+- Die Karte zeigt dem Admin keine Anfragen von Geräten, deren Nutzer das Log nicht freigegeben hat (Kinderprofile bleiben sichtbar), wie schon im Log.
 - Ist die Karte zentral aktiv, steht sie auch auf der Startseite (für Admin alle Geräte, für Nutzer nur die eigenen).
 - Nutzer sehen bei den Listen keine Knöpfe mehr, die nur der Admin benutzen darf (Zeitpläne anlegen oder löschen, Listen neu laden). Ein Browser-Test prüft das für alle Seiten der Nutzer-Rolle.
 

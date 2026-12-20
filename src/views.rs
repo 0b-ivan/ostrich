@@ -638,6 +638,13 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
     };
     let mine = map_devices(app);
     let allowed = |d: &str| mine.as_ref().is_none_or(|m| m.contains(d));
+    // Geräte von Nutzern, die ihr Log nicht freigegeben haben: Der Admin sieht davon keine Domains.
+    let snap = app.store.snapshot();
+    let open = |e: &crate::geo::Ev| {
+        e.device
+            .as_deref()
+            .is_none_or(|d| mine.is_some() || snap.admin_sees_device(d))
+    };
     let sel_dev = q
         .get("dev")
         .filter(|d| !d.is_empty() && allowed(d))
@@ -661,6 +668,7 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         .events_since(now, hours * 3600)
         .into_iter()
         .filter(|e| mine.is_none() || e.device.as_deref().is_some_and(&allowed))
+        .filter(|e| open(e))
         .collect();
     let mut tmap: HashMap<String, Target> = HashMap::new();
     for e in &ev {
@@ -997,6 +1005,7 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             .recent(64)
             .into_iter()
             .filter(|e| mine.is_none() || e.device.as_deref().is_some_and(&allowed))
+            .filter(|e| open(e))
             .take(8)
         {
             body.push_str(&format!(
