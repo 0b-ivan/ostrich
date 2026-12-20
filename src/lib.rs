@@ -45,6 +45,7 @@ pub mod setup;
 pub mod setuplink;
 pub mod sqlite;
 pub mod ssoui;
+pub mod start;
 pub mod state;
 pub mod stats;
 pub mod sync;

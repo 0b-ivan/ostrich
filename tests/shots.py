@@ -199,7 +199,7 @@ def seed_and_shoot(admin, doh, password, ads_file):
             keys[name] = add_device(page, admin, name, profile)
         traffic(doh, keys, 260)
         time.sleep(1)
-        pages = [("log", "/log"), ("karte", "/map"), ("statistik", "/stats?tage=7"), ("geraete", "/setup"),
+        pages = [("start", "/start"), ("log", "/log"), ("karte", "/map"), ("statistik", "/stats?tage=7"), ("geraete", "/setup"),
                  ("profile", "/profiles"), ("listen", "/lists"), ("sicherung", "/backup"), ("regeln", "/rules?p=kinder"), ("nutzer", "/users"),
                  ("einstellungen", "/settings")]
         for name, path in pages:
@@ -225,7 +225,7 @@ def seed_and_shoot(admin, doh, password, ads_file):
         p.fill('input[name="user"]', "admin")
         p.fill('input[name="password"]', password)
         p.click("button.btn")
-        for name, path in [("log", "/log"), ("karte", "/map"), ("geraete", "/setup"), ("profile", "/profiles"),
+        for name, path in [("start", "/start"), ("log", "/log"), ("karte", "/map"), ("geraete", "/setup"), ("profile", "/profiles"),
                            ("listen", "/lists")]:
             p.goto(admin + path)
             p.wait_for_timeout(1500)
