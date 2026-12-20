@@ -11,7 +11,7 @@ Dein eigener DNS-Filter: DoH und DoT, ein Binary, null Fremdanbieter dazwischen.
 [![CI](https://github.com/0b-ivan/ostrich/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0b-ivan/ostrich/actions/workflows/ci.yml)
 [![Image](https://github.com/0b-ivan/ostrich/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/0b-ivan/ostrich/actions/workflows/image.yml)
 [![Version](https://img.shields.io/github/v/release/0b-ivan/ostrich?label=Version)](https://github.com/0b-ivan/ostrich/releases/latest)
-[![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue)](#lizenz)
+[![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0%20%2B%20kommerziell-blue)](#lizenz)
 [![Rust](https://img.shields.io/badge/Rust-2024-orange?logo=rust)](https://www.rust-lang.org)
 [![Container](https://img.shields.io/badge/ghcr.io-0b--ivan%2Fostrich-2496ed?logo=docker&logoColor=white)](https://github.com/0b-ivan/ostrich/pkgs/container/ostrich)
 [![Plattformen](https://img.shields.io/badge/amd64%20%C2%B7%20arm64-lightgrey)](docs/entwicklung.md)
@@ -151,4 +151,9 @@ Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseite
 
 ## Lizenz
 
-AGPL-3.0-only. Beiträge von Dritten setzen eine Contributor License Agreement voraus (Dual-Licensing bleibt offen).
+Ostrich ist doppelt lizenziert:
+
+- **Open Source:** [AGPL-3.0-only](LICENSE). Du darfst Ostrich frei nutzen, ändern und weitergeben. Bietest du eine geänderte Version Dritten über ein Netzwerk an, musst du deren Quelltext unter derselben Lizenz bereitstellen.
+- **Kommerziell:** Brauchst du Ostrich ohne die AGPL-Pflichten, etwa in einem geschlossenen Produkt oder als Dienst, ohne den Quelltext offenzulegen, gibt es eine kommerzielle Lizenz auf Anfrage: [info@obivan.org](mailto:info@obivan.org).
+
+Beiträge von Dritten brauchen die [Contributor License Agreement (CLA)](CLA.md). Sie räumt dem Maintainer die Rechte ein, die für das Dual-Licensing nötig sind. Mehr unter [Mitmachen](CONTRIBUTING.md).
