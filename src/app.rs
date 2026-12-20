@@ -1,7 +1,7 @@
 //! Gemeinsamer Laufzeitzustand: verbindet Store, Filter, Log und Listen-Updates.
 use crate::auth::Sessions;
 use crate::config::Config;
-use crate::filter::{DomainSet, Filter, Timed, Window};
+use crate::filter::{DomainSet, Filter, Kind, Timed, Window};
 use crate::geo::GeoHandle;
 use crate::live::Live;
 use crate::profiles::{Compiled, Profiles};
@@ -85,6 +85,7 @@ pub fn build_filter(st: &State, p: &Profile, sets: &SetCache) -> Filter {
             let (window, invert) = window_for(st, p, id);
             f.timed.push(Timed {
                 set: Arc::new(crate::catalog::service_set(sv)),
+                kind: Kind::Sonstige,
                 window,
                 invert,
             });
@@ -98,6 +99,11 @@ pub fn build_filter(st: &State, p: &Profile, sets: &SetCache) -> Filter {
             let (window, invert) = window_for(st, p, c.id);
             f.timed.push(Timed {
                 set: set.clone(),
+                kind: if c.id == "werbung" {
+                    Kind::Werbung
+                } else {
+                    Kind::Sonstige
+                },
                 window,
                 invert,
             });

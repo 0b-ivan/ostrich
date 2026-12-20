@@ -224,6 +224,11 @@ impl Resolver {
             };
             self.log_event(now, device, &name, qt, true, why, detail);
             self.stats.record(now, device, proto, &name, true, false);
+            if verdict == Verdict::Listed
+                && prof.filter.block_kind(&name) == crate::filter::Kind::Werbung
+            {
+                self.stats.note_ads(now, device, &prof.id);
+            }
             return block_message(&msg, q, self.live.block_response());
         }
         if matches!(qt, RecordType::A | RecordType::AAAA | RecordType::HTTPS) {

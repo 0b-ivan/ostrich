@@ -25,6 +25,11 @@ pub struct Day {
     pub refresh_errors: u64,
     pub stale_served: u64,
     pub prefetches: u64,
+    /// Blockierte Werbe-/Tracker-Anfragen (Grundlage der Schätzung eingesparter Daten, siehe `savings`).
+    pub ads: u64,
+    /// Dasselbe je Profil (Kennung), nach dem Profil zur Zeit der Anfrage.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub ads_prof: HashMap<String, u64>,
     pub top_blocked: HashMap<String, u64>,
     pub top_allowed: HashMap<String, u64>,
     pub devices: HashMap<String, u64>,
@@ -42,6 +47,8 @@ pub struct Day {
 pub struct DevDay {
     pub q: u32,
     pub blocked: u32,
+    /// Davon Werbe-/Tracker-Blocks.
+    pub ads: u32,
     pub doh: u32,
     pub dot: u32,
     pub dns: u32,
@@ -123,6 +130,7 @@ fn hour_mut(d: &mut Day, ts: u64) -> &mut Hour {
 /// Ein Gerät über mehrere Tage.
 #[derive(Debug, Default, Clone)]
 pub struct DevAgg {
+    pub ads: u64,
     pub q: u64,
     pub today: u64,
     pub blocked: u64,
@@ -220,6 +228,18 @@ impl Stats {
         bump(&mut d.devices, device.unwrap_or("(ohne Namen)"));
     }
 
+    /// Ein geblockter Werbe-/Tracker-Treffer (zusätzlich zu `record`), für Gerät und Profil.
+    pub fn note_ads(&self, now: u64, device: Option<&str>, profile: &str) {
+        let mut g = self.days.lock().unwrap();
+        let d = g.entry(date_string(now)).or_default();
+        d.ads += 1;
+        bump(&mut d.ads_prof, profile);
+        d.dev
+            .entry(device.unwrap_or("(ohne Namen)").to_string())
+            .or_default()
+            .ads += 1;
+    }
+
     pub fn record_upstream_error(&self, now: u64) {
         let mut g = self.days.lock().unwrap();
         let d = g.entry(date_string(now)).or_default();
@@ -270,6 +290,7 @@ impl Stats {
                 let a = out.entry(name.clone()).or_default();
                 a.q += x.q as u64;
                 a.blocked += x.blocked as u64;
+                a.ads += x.ads as u64;
                 a.doh += x.doh as u64;
                 a.dot += x.dot as u64;
                 a.dns += x.dns as u64;
@@ -390,6 +411,8 @@ impl Stats {
                 out.refresh_errors += d.refresh_errors;
                 out.stale_served += d.stale_served;
                 out.prefetches += d.prefetches;
+                out.ads += d.ads;
+                merge(&mut out.ads_prof, &d.ads_prof);
                 merge(&mut out.top_blocked, &d.top_blocked);
                 merge(&mut out.top_allowed, &d.top_allowed);
                 merge(&mut out.devices, &d.devices);

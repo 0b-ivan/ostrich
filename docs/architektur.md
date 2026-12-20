@@ -38,6 +38,12 @@ Eine neue Filterregel wirkt sofort, auch für schon gecachte Namen.
 - **Nutzer** (`src/users.rs`): Ein Profil kann einem Nutzer gehören. Mitglieder sehen und ändern nur ihre Profile und Geräte. Die Prüfung sitzt zentral vor dem Routing (`users::check`), die Ansichten filtern über `State::scoped`. Die Admin-Oberfläche kennt den Anfragenden über eine Task-Variable (`admin::who`). Kinderprofile ändert nur der Admin, und er sieht deren Log immer. Von allen anderen sieht er nur Einträge, die der Nutzer freigibt (`State::admin_sees_device`).
 - **Zweiter Node** (`src/sync.rs`): Ein Folge-Node holt `GET /api/v1/sync` vom Haupt-Node und ersetzt seinen geteilten Stand (alles außer Admin-Passwort, Statistik, Log, Cache).
 
+## Eingesparte Daten (Schätzung)
+
+DNS sieht keine Datenmengen, deshalb ist die Zahl eine **Schätzung** und in der Oberfläche so gekennzeichnet (`src/savings.rs`). Gezählt wird jede Anfrage, die eine Werbe- oder Tracker-Menge blockiert hat (eigene Listen und die Kategorie „Werbung und Tracker“, `filter::Kind::Werbung`), je Gerät und je Profil (`stats::note_ads`). Mal eine feste Annahme je Anfrage: 3 KiB (untere Grenze), 20 KiB (Mitte), 60 KiB (obere Grenze). Die Werte sind **nicht gemessen**, sondern eine Größenordnung: ein Zählpixel ist winzig, ein Werbebanner mit Bild einige zehn KiB, Video-Werbung deutlich mehr. Zur Einordnung der Gesamtgröße von Webseiten: [Web Almanac, Page Weight](https://almanac.httparchive.org/en/2024/page-weight). Dienste, Erwachsenes, Glücksspiel und Sicherheit zählen nicht mit, weil sie nicht gezielt Daten sparen. Die Zahlen je Profil gelten für das Profil zur Zeit der Anfrage. Wer genauere Werte will, ändert `savings::PER_BLOCK`.
+
+Geblockte Domains vorab einmal zu laden, um die Größe zu messen, taugt nicht: Eine Domain ist keine URL, Tracker antworten oft nur auf konkrete Aufrufe, und der Server würde fremde Seiten abrufen.
+
 ## Cache
 
 - TTL mindestens 20 s, höchstens 6 Std. NXDOMAIN und leere Antworten höchstens 60 s. Die TTLs in Antworten zählen herunter.

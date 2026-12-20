@@ -6,6 +6,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Hinzugefügt
+- Statistik „Eingespart“: geschätzte Datenmenge durch geblockte Werbe- und Tracker-Anfragen, insgesamt, je Profil und je Gerät (auch in der Geräte-Tabelle und als `saved_bytes_estimate` in der API). Klar als Schätzung gekennzeichnet, mit Spanne.
 - Doku bleibt aktuell: API-Tabelle und `ostrich ctl`-Hilfe in `docs/api.md` entstehen aus dem Code, Tests werden rot, wenn sie oder die Config-Schlüssel-Doku nicht stimmen. Die Bilder in `docs/img` erzeugt `tests/shots.py` aus einer Testinstanz, der Workflow „Doku-Bilder“ öffnet nach jedem Release einen Pull Request nach staging.
 
 ### Geändert

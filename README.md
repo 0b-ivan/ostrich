@@ -46,7 +46,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Upstream** | Quad9, Cloudflare, NextDNS oder eigener DoH-Server, mit Ausweichziel und Test vor dem Speichern |
 | **Zweiter Node** | Ein Folge-Node holt Profile, Geräte und Regeln vom Haupt-Node und springt bei einem Ausfall ein |
 | **Log** | RAM-Puffer plus Tagesdatei, live, filterbar, Aufbewahrung einstellbar oder aus |
-| **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde |
+| **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde, geschätzte eingesparte Datenmenge insgesamt, je Profil und je Gerät (Schätzung, keine Messung) |
 | **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
 | **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser |
 | **Bedienung** | Web-Oberfläche (auch am Handy), REST-API, `ostrich ctl`, Prometheus-Metriken |

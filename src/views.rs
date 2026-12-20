@@ -154,6 +154,8 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     }
     body.push_str("</p>");
 
+    body.push_str(&saved_section(app, &d, days, now));
+
     let span = match days {
         1 => "letzte 24 Stunden",
         7 => "7 Tage, stündlich",
@@ -212,6 +214,102 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         tz = crate::admin::esc(&crate::tz::name())
     ));
     page("stats", "Statistik", &body, true, mode)
+}
+
+/// Abschnitt „Eingespart (Schätzung)“: insgesamt, je Profil und je Gerät. Immer als Schätzung gekennzeichnet.
+fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> String {
+    let who = crate::admin::who();
+    let st = crate::admin::view_state(app);
+    let mut o =
+        String::from("<h2>Eingespart <span class=\"mute\">· Schätzung, keine Messung</span></h2>");
+    // Mitglieder sehen nur ihre eigenen Profile und Geräte.
+    let devs = app.stats.devices(now, days);
+    let mut by_dev: Vec<(String, u64)> = devs
+        .iter()
+        .filter(|(n, _)| who.is_none() || st.devices.iter().any(|x| &x.name == *n))
+        .filter(|(_, a)| a.ads > 0)
+        .map(|(n, a)| (n.clone(), a.ads))
+        .collect();
+    by_dev.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut by_prof: Vec<(String, u64)> = st
+        .profiles
+        .iter()
+        .filter_map(|p| d.ads_prof.get(&p.id).map(|n| (p.name.clone(), *n)))
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    by_prof.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let total: u64 = if who.is_none() {
+        d.ads
+    } else {
+        by_dev.iter().map(|(_, n)| n).sum()
+    };
+    o.push_str("<div class=\"kpis\">");
+    let (lo, mid, hi) = crate::savings::estimate(total);
+    let (v, unit) = match total {
+        0 => ("–".to_string(), String::new()),
+        _ => {
+            let t = bytes_round(mid);
+            let (a, b) = t.split_once(' ').unwrap_or((&t, ""));
+            (format!("≈ {a}"), b.to_string())
+        }
+    };
+    o.push_str(&kpi(
+        &v,
+        &unit,
+        "Daten gespart (geschätzt)",
+        &format!(
+            "{} Anfragen · Spanne {}–{}",
+            num(total),
+            bytes_round(lo),
+            bytes_round(hi)
+        ),
+    ));
+    o.push_str("</div>");
+    if total > 0 {
+        o.push_str("<table><tr><th>Profil</th><th class=\"w\">Anfragen</th><th class=\"w\">Geschätzt</th></tr>");
+        for (n, c) in &by_prof {
+            o.push_str(&format!(
+                "<tr><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
+                esc(n),
+                num(*c),
+                crate::savings::text(*c)
+            ));
+        }
+        o.push_str("</table><table><tr><th>Gerät</th><th class=\"w\">Anfragen</th><th class=\"w\">Geschätzt</th></tr>");
+        for (n, c) in by_dev.iter().take(10) {
+            o.push_str(&format!(
+                "<tr><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
+                esc(n),
+                num(*c),
+                crate::savings::text(*c)
+            ));
+        }
+        o.push_str("</table>");
+    }
+    o.push_str(&format!(
+        "<p class=\"mute\">DNS sieht keine Datenmengen. Gezählt wird jede Anfrage, die eine Werbe- oder Tracker-Liste blockiert hat, mal eine Annahme von {} bis {} je Anfrage (Mitte {}). Die Spanne ist nicht gemessen und kann weit danebenliegen. Dienste, Erwachsenes und Sicherheit zählen nicht mit.</p>",
+        bytes_round(crate::savings::PER_BLOCK.0),
+        bytes_round(crate::savings::PER_BLOCK.2),
+        bytes_round(crate::savings::PER_BLOCK.1)
+    ));
+    o
+}
+
+/// Auf zwei gültige Stellen gerundet (für Schätzungen, damit keine Scheingenauigkeit entsteht).
+pub(crate) fn bytes_round(b: u64) -> String {
+    const U: [&str; 4] = ["KiB", "MiB", "GiB", "TiB"];
+    let mut v = b as f64 / 1024.0;
+    let mut i = 0;
+    while v >= 1024.0 && i < U.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    let r = if v >= 10.0 {
+        format!("{:.0}", v)
+    } else {
+        format!("{:.1}", v).replace('.', ",")
+    };
+    format!("{r} {}", U[i])
 }
 
 pub(crate) fn bytes_text(b: u64) -> String {

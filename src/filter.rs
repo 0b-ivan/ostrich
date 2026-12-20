@@ -102,6 +102,8 @@ impl Window {
 #[derive(Debug)]
 pub struct Timed {
     pub set: Arc<DomainSet>,
+    /// Wofür die Menge gedacht ist (für die Schätzung eingesparter Daten).
+    pub kind: Kind,
     pub window: Option<Window>,
     pub invert: bool,
 }
@@ -113,6 +115,16 @@ impl Timed {
             Some(w) => w.contains(local) != self.invert,
         }
     }
+}
+
+/// Art einer Blockmenge. Nur `Werbung` fließt in die Schätzung eingesparter Daten ein.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    /// Werbe- und Tracker-Listen (eigene Listen und die Kategorie „Werbung und Tracker“).
+    #[default]
+    Werbung,
+    /// Alles andere (Dienste, Erwachsenes, Sicherheit ...).
+    Sonstige,
 }
 
 #[derive(Debug, Default)]
@@ -134,6 +146,7 @@ impl Filter {
     pub fn add_shared(&mut self, set: Arc<DomainSet>) {
         self.timed.push(Timed {
             set,
+            kind: Kind::Werbung,
             window: None,
             invert: false,
         });
@@ -142,6 +155,24 @@ impl Filter {
     /// Summe der Einträge aller Blocklisten und Kategorien (ohne Dienste und Regeln).
     pub fn entries(&self) -> usize {
         self.timed.iter().map(|t| t.set.len()).sum()
+    }
+
+    /// Art der Menge, die diesen Namen gerade blockt (nur nach `Verdict::Listed` sinnvoll).
+    pub fn block_kind(&self, qname: &str) -> Kind {
+        let q = qname.trim_end_matches('.').to_ascii_lowercase();
+        let local = crate::tz::local(crate::querylog::now_secs());
+        let mut found = Kind::Sonstige;
+        for t in self
+            .timed
+            .iter()
+            .filter(|t| t.active(local) && t.set.matches(&q))
+        {
+            if t.kind == Kind::Werbung {
+                return Kind::Werbung;
+            }
+            found = t.kind;
+        }
+        found
     }
 
     pub fn check(&self, qname: &str) -> Verdict {
@@ -241,6 +272,7 @@ mod window_tests {
         let mut f = Filter::default();
         f.timed.push(Timed {
             set: set.clone(),
+            kind: Kind::Sonstige,
             window: Some(w),
             invert: true,
         }); // gesperrt außer 18–20

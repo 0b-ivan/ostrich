@@ -308,3 +308,50 @@ async fn profil_wirkt_im_resolver_je_geraet() {
         .iter()
         .all(|a| !matches!(&a.data, hickory_proto::rr::RData::CNAME(_))));
 }
+
+#[tokio::test]
+async fn eingesparte_daten_zaehlen_nur_werbe_blocks_je_geraet_und_profil() {
+    use ostrich::filter::DomainSet;
+    use ostrich::state::{DeviceKey, ListSrc, Profile, State};
+    let r = resolver(BlockResponse::NxDomain, Arc::new(AtomicUsize::new(0))).await;
+    let mut ads = DomainSet::new();
+    ads.insert("tracker.example");
+    ads.finish();
+    let mut sets = ostrich::app::SetCache::new();
+    sets.insert("mem://ads".into(), Arc::new(ads));
+    let mut st = State::default();
+    st.profiles.push(Profile {
+        id: "kind".into(),
+        name: "Kinder".into(),
+        lists: vec![ListSrc {
+            name: "ads".into(),
+            url: "mem://ads".into(),
+            enabled: true,
+        }],
+        services: vec!["tiktok".into()],
+        ..Default::default()
+    });
+    st.devices = vec![DeviceKey {
+        name: "tablet".into(),
+        hash: "x".into(),
+        created: 0,
+        profile: "kind".into(),
+    }];
+    r.profiles.store(Arc::new(ostrich::app::compile_profiles(
+        &st,
+        &sets,
+        false,
+        &[],
+    )));
+    let now = ostrich::querylog::now_secs();
+    for _ in 0..3 {
+        ask_as(&r, Some("tablet"), "tracker.example.", RecordType::A).await;
+    }
+    // Ein gesperrter Dienst spart keine geschätzten Daten, zählt aber als Block.
+    ask_as(&r, Some("tablet"), "www.tiktok.com.", RecordType::A).await;
+    let d = r.stats.summary(now, 1);
+    assert_eq!(d.blocked, 4);
+    assert_eq!(d.ads, 3);
+    assert_eq!(d.ads_prof.get("kind"), Some(&3));
+    assert_eq!(r.stats.devices(now, 1)["tablet"].ads, 3);
+}

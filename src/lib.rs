@@ -35,6 +35,7 @@ pub mod profui;
 pub mod querylog;
 pub mod resolver;
 pub mod safesearch;
+pub mod savings;
 pub mod setup;
 pub mod state;
 pub mod stats;

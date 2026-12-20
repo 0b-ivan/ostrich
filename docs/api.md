@@ -6,7 +6,7 @@
 | Aufruf | Zweck |
 |---|---|
 | `GET /api/v1/status` | Zähler von heute, Version |
-| `GET /api/v1/stats?days=1..30` | Zähler und Top-Domains |
+| `GET /api/v1/stats?days=1..30` | Zähler, Top-Domains und geschätzte Ersparnis (`saved_bytes_estimate`, nur Schätzung) |
 | `GET /api/v1/log?limit=n` | letzte Anfragen |
 | `GET /api/v1/sync` | geteilter Stand für Folge-Nodes (ohne Admin-Passwort) |
 | `GET /api/v1/profiles` | alle Profile mit Geräten und Einstellungen |

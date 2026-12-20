@@ -113,7 +113,7 @@ fn table(app: &App) -> String {
     if rows.is_empty() {
         o.push_str("<p class=\"notice\">Noch kein Gerät. Lege unten eines an.</p>");
     } else {
-        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">7 Tage</th><th class=\"w\">Geblockt</th><th class=\"w\">Protokoll</th><th class=\"w\">Median</th><th></th></tr>");
+        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">7 Tage</th><th class=\"w\">Geblockt</th><th class=\"w\">Gespart ≈</th><th class=\"w\">Protokoll</th><th class=\"w\">Median</th><th></th></tr>");
         for (name, legacy) in rows {
             let a = agg.get(&name).cloned().unwrap_or_default();
             let proto = {
@@ -174,11 +174,12 @@ fn table(app: &App) -> String {
                 sel
             };
             o.push_str(&format!(
-                "<tr><td class=\"nm\"><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td class=\"pr\">{profile_cell}</td><td class=\"la\">{last}</td><td class=\"to\">{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
+                "<tr><td class=\"nm\"><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td class=\"pr\">{profile_cell}</td><td class=\"la\">{last}</td><td class=\"to\">{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{saved}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
                 a.today,
                 a.q,
                 if a.q == 0 { "–".to_string() } else { pct(a.blocked, a.q) },
                 ms_text(med),
+                saved = crate::savings::text(a.ads),
                 e = esc(&enc_n),
                 tag = if legacy { " <span class=\"tag ok\">Altzugang</span>" } else { "" },
             ));

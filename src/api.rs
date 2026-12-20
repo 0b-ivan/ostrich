@@ -50,7 +50,7 @@ struct Url {
 /// (`UPDATE_DOCS=1 cargo test --test docs`); ein Test stellt sicher, dass jeder Pfad hier steht.
 pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/v1/status", "Zähler von heute, Version"),
-    ("GET", "/api/v1/stats?days=1..30", "Zähler und Top-Domains"),
+    ("GET", "/api/v1/stats?days=1..30", "Zähler, Top-Domains und geschätzte Ersparnis (`saved_bytes_estimate`, nur Schätzung)"),
     ("GET", "/api/v1/log?limit=n", "letzte Anfragen"),
     ("GET", "/api/v1/sync", "geteilter Stand für Folge-Nodes (ohne Admin-Passwort)"),
     ("GET", "/api/v1/profiles", "alle Profile mit Geräten und Einstellungen"),
@@ -722,8 +722,11 @@ pub async fn handle(
                     .map(|(k, c)| json!({ "name": k, "count": c }))
                     .collect::<Vec<_>>()
             };
+            let (lo, mid, hi) = crate::savings::estimate(d.ads);
             ok(json!({
                 "days": days, "queries": d.total, "blocked": d.blocked, "cache_hits": d.cache_hits,
+                "ads_blocked": d.ads,
+                "saved_bytes_estimate": { "low": lo, "mid": mid, "high": hi, "note": "Schätzung, keine Messung" },
                 "upstream_errors": d.upstream_errors, "refresh_errors": d.refresh_errors,
                 "top_blocked": top(&d.top_blocked), "top_allowed": top(&d.top_allowed),
             }))

@@ -147,8 +147,7 @@ listen = "127.0.0.1:{doh_port}"
 upstream = "http://127.0.0.1:{up_port}/dns-query"
 upstream_fallback = []
 api_token = "{TOKEN}"
-lists = ["ads.txt"]
-list_update_hours = 0
+list_update_hours = 24
 preheat_top = 0
 map_enabled = true
 map_db_url = "https://localhost:0/dbip.csv.gz"
@@ -169,13 +168,14 @@ timezone = "Europe/Berlin"
                         break
                     except OSError:
                         time.sleep(0.05)
-                seed_and_shoot(admin, f"127.0.0.1:{doh_port}", password)
+                seed_and_shoot(admin, f"127.0.0.1:{doh_port}", password, str(folder / "ads.txt"))
             finally:
                 proc.terminate()
 
 
-def seed_and_shoot(admin, doh, password):
+def seed_and_shoot(admin, doh, password, ads_file):
     # Profile, Nutzer, Regeln
+    api(admin, "POST", "/lists", {"name": "Demo-Werbeliste", "url": ads_file})
     api(admin, "POST", "/rules", {"kind": "deny", "pattern": "tracker.example"})
     api(admin, "POST", "/rules", {"kind": "allow", "pattern": "shop.example"})
     api(admin, "POST", "/profiles", {"name": "Kinder", "from": "standard"})
@@ -206,6 +206,12 @@ def seed_and_shoot(admin, doh, password):
             page.goto(admin + path)
             page.wait_for_timeout(1500)
             page.screenshot(path=str(OUT / f"{name}.png"))
+        # Abschnitt „Eingespart (Schätzung)“ der Statistik
+        page.goto(admin + "/stats?tage=7")
+        page.locator("h2", has_text="Eingespart").scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, -40)")
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(OUT / "gespart.png"))
         phone = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True,
                                     has_touch=True, **LOCALE_DE)
         p = phone.new_page()
