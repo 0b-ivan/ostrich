@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Einrichtungslink pro Gerät: Beim Anlegen oder Neu-Anmelden eines Geräts zeigt die Geräteseite einen Link `/e/…`, den du dem Gerät schicken kannst. Er braucht keinen Login, gilt 7 Tage und erkennt das System: iPhone/Mac bekommen „Profil laden“, Android Hostname und Schritte, Windows ein PowerShell-Skript für DoH, Linux die Anleitung. Der Token ist verschlüsselt und beglaubigt (Serverschlüssel `data/setuplink.key`), Ostrich speichert den Geräteschlüssel dafür nicht. Neu Anmelden oder Löschen des Geräts entwertet den Link.
+
 ### Geändert
 - Oben rechts steht jetzt der angemeldete Nutzer mit Name und Foto in Graustufen (ohne Foto: Initialen). Ein Klick öffnet ein Menü mit „Einstellungen“ (bei Nutzern „Konto“) und „Abmelden“. „Einstellungen“ ist damit nicht mehr in der Hauptleiste; die zweite Leiste (Allgemein, Nutzer, SSO, Sicherung) bleibt. Das Menü braucht kein JavaScript.
 - Das Foto kommt aus dem SSO-Claim `picture`. Ostrich lädt es einmal beim Login selbst (nur https, max. 256 KiB, PNG/JPEG/GIF/WebP) und liefert es unter `/avatar` aus. Der Browser spricht nie mit dem Anmeldeserver.
