@@ -838,9 +838,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         (Method::GET, "/data/confirm") => {
             let all = query.get("action").map(String::as_str) == Some("all");
             let n = app.stats.summary(now_secs(), 365).total;
-            let (files, size) = log_files(&app.cfg.data_dir);
+            let (rows, size) = app.log.disk_stats();
             let what = if all {
-                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} im Speicher, {} Dateien mit {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(app.log.recent(usize::MAX).len() as u64), files, crate::views::bytes_text(size))
+                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} Einträge, {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(rows), crate::views::bytes_text(size))
             } else {
                 format!("Statistik ({} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte", crate::views::num(n))
             };
@@ -2090,18 +2090,46 @@ fn visible_event(st: &crate::state::State, who: Option<&str>, e: &Event) -> bool
     }
 }
 
+/// Was der Anfragende im Log durchsuchen darf (entspricht `visible_event`).
+fn log_scope(st: &crate::state::State, who: Option<&str>) -> crate::logdb::Scope {
+    use crate::logdb::Scope;
+    if who.is_some() {
+        Scope::Devices(st.devices.iter().map(|d| d.name.clone()).collect())
+    } else {
+        Scope::All {
+            hidden: st
+                .devices
+                .iter()
+                .filter(|d| !st.admin_sees_device(&d.name))
+                .map(|d| d.name.clone())
+                .collect(),
+        }
+    }
+}
+
 fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let ts: u64 = get("ts").parse().unwrap_or(0);
     let dev = get("d");
     let (who, vst) = (who(), view_state(app));
-    let found = app.log.recent(usize::MAX).into_iter().find(|e| {
-        visible_event(&vst, who.as_deref(), e)
-            && e.ts == ts
-            && e.qname == get("q")
-            && e.qtype == get("t")
-            && e.device.as_deref().unwrap_or("") == dev
-    });
+    let found = app
+        .log
+        .search(&crate::logdb::Query {
+            scope: log_scope(&vst, who.as_deref()),
+            text: get("q").to_string(),
+            since: ts,
+            limit: 5000,
+            ..Default::default()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, e)| e)
+        .find(|e| {
+            e.ts == ts
+                && e.qname == get("q")
+                && e.qtype == get("t")
+                && e.device.as_deref().unwrap_or("") == dev
+        });
     let Some(e) = found else {
         let body = "<div class=\"row\"><h1>Anfrage</h1></div><p class=\"notice\">Diese Anfrage ist nicht mehr im Log.</p><p><a class=\"btn\" href=\"/log\">[ Zurück zum Log ]</a></p>";
         return page("log", "Anfrage", body, true);
@@ -2195,26 +2223,51 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         .into_iter()
         .filter(|e| visible_event(&vst, who.as_deref(), e))
         .collect();
-    let mut devices: Vec<String> = all.iter().filter_map(|e| e.device.clone()).collect();
+    let mut devices: Vec<String> = vst.devices.iter().map(|d| d.name.clone()).collect();
+    devices.extend(all.iter().filter_map(|e| e.device.clone()));
     devices.sort();
     devices.dedup();
-    let rows: Vec<&Event> = all
-        .iter()
-        .filter(|e| match aktion {
-            "geblockt" => e.blocked,
-            "erlaubt" => !e.blocked,
-            _ => true,
-        })
-        .filter(|e| geraet.is_empty() || e.device.as_deref() == Some(geraet))
-        .filter(|e| {
-            suche.is_empty()
-                || e.qname.contains(&suche)
-                || e.device.as_deref().is_some_and(|d| {
-                    d.contains(&suche) || profs.device_label(d).to_lowercase().contains(&suche)
-                })
-        })
-        .take(200)
-        .collect();
+    let vor: i64 = q.get("vor").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let filtered = aktion != "alle" || !geraet.is_empty() || !suche.is_empty() || vor > 0;
+    // Ohne Filter zeigt die Seite den RAM-Ring (live, schnell). Mit Filter oder Seitenwechsel wird das ganze
+    // gespeicherte Log durchsucht (Datenbank), gleich begrenzt auf das, was der Anfragende sehen darf.
+    let mut next: Option<i64> = None;
+    let rows: Vec<Event> = if filtered {
+        let found = app
+            .log
+            .search(&crate::logdb::Query {
+                scope: log_scope(&vst, who.as_deref()),
+                text: suche.clone(),
+                device: geraet.to_string(),
+                device_like: if suche.is_empty() {
+                    vec![]
+                } else {
+                    vst.devices
+                        .iter()
+                        .filter(|d| vst.device_label(&d.name).to_lowercase().contains(&suche))
+                        .map(|d| d.name.clone())
+                        .collect()
+                },
+                blocked: match aktion {
+                    "geblockt" => Some(true),
+                    "erlaubt" => Some(false),
+                    _ => None,
+                },
+                before: vor,
+                limit: 200,
+                ..Default::default()
+            })
+            .unwrap_or_default();
+        if found.len() == 200 {
+            next = found.last().map(|r| r.0);
+        }
+        found.into_iter().map(|r| r.1).collect()
+    } else {
+        if all.len() > 200 {
+            next = Some(i64::MAX);
+        }
+        all.iter().take(200).cloned().collect()
+    };
     let mut c = app.stats.summary(now_secs(), 1);
     if who.is_some() {
         // Zähler nur aus den eigenen Einträgen im Log, nicht aus der Statistik des ganzen Servers.
@@ -2261,7 +2314,7 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         ));
     } else {
         inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
-        for e in rows {
+        for e in &rows {
             let d = esc(&e.qname);
             let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
@@ -2295,6 +2348,14 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
             ));
         }
         inner.push_str("</ul>");
+        if let Some(n) = next {
+            inner.push_str(&format!(
+                "<p><a class=\"btn\" href=\"/log?aktion={}&amp;geraet={}&amp;q={}&amp;vor={n}\">[ Ältere Anfragen ]</a></p>",
+                esc(aktion),
+                esc(geraet),
+                esc(&suche)
+            ));
+        }
     }
     if q.get("frag").map(String::as_str) == Some("1") {
         return resp(StatusCode::OK, "text/html; charset=utf-8", inner);
@@ -2706,20 +2767,6 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
 }
 
 /// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
-fn log_files(dir: &std::path::Path) -> (usize, u64) {
-    let (mut n, mut size) = (0, 0);
-    if let Ok(rd) = std::fs::read_dir(dir) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with("log-") && name.ends_with(".ndjson.gz") {
-                n += 1;
-                size += e.metadata().map(|m| m.len()).unwrap_or(0);
-            }
-        }
-    }
-    (n, size)
-}
-
 fn sync_keys(app: &App) {
     let st = app.store.snapshot();
     app.live.set_keys(
