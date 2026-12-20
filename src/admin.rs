@@ -211,7 +211,7 @@ fn nav_groups() -> Vec<Group> {
             g("Geräte", vec![("devices", "Geräte")]),
             Group {
                 menu: true,
-                ..g("Konto", vec![("account", "Konto")])
+                ..g("Einstellungen", vec![("account", "Einstellungen")])
             },
         ];
     }

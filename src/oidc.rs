@@ -672,6 +672,10 @@ pub fn identity(claims: &Value, set: &Settings, admin_user: &str) -> Result<Iden
         .get("sid")
         .and_then(Value::as_str)
         .map(str::to_string);
+    eprintln!(
+        "oidc: Anmeldung, Gruppen im Token {g:?}, Admin-Gruppe {:?}, Nutzer-Gruppe {:?}, Admin per Mail {mail_admin}",
+        set.admin_group, set.user_group
+    );
     if has(&set.admin_group) || mail_admin {
         if set.require_mfa && !has_mfa(claims) {
             return Err(

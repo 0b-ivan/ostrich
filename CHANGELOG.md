@@ -5,6 +5,10 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Nutzer ohne Admin-Rechte haben jetzt „Einstellungen“ im Menü oben rechts (vorher „Konto“): Log-Freigabe und, nur bei Passwort-Konten, Passwort ändern. SSO-Konten sehen statt des Passwortfelds einen Hinweis. Die Checkbox steht neben ihrem Text, der Text nicht mehr in Versalien.
+- Bei jeder SSO-Anmeldung schreibt Ostrich ins Log, welche Gruppen das Token trug und welche Admin- und Nutzer-Gruppe eingestellt sind (`docker compose logs ostrich | grep oidc`). Das hilft, wenn jemand unerwartet als Nutzer statt als Admin landet.
+
 ## [0.6.0] - 2026-12-20
 
 ### Wichtig beim Update
