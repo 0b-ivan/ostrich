@@ -27,6 +27,13 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
+  updater:
+    name: Updater (Erfolg, Rollback, Ablehnung)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/updater.sh
+
   docker:
     name: DoH und DoT im Container
     needs: check

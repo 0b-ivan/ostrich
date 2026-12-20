@@ -108,6 +108,8 @@ pub struct Notice {
     pub text: String,
     /// Knopf (Beschriftung, Pfad), der einen POST auslöst.
     pub action: Option<(&'static str, &'static str)>,
+    /// Zusätzliches HTML (bereits maskiert), z. B. der Update-Knopf.
+    pub extra: String,
 }
 
 /// `v0.3.0` oder `0.3.0` als Zahlen; Zusätze wie `-rc1` zählen nicht mit.
@@ -139,10 +141,11 @@ pub fn notices(app: &App) -> Vec<Notice> {
             id: format!("update-{n}"),
             title: format!("Neue Version {n} verfügbar"),
             text: format!(
-                "Du nutzt {}. Die Änderungen stehen im Änderungsprotokoll. Update in drei Schritten: 1. `data/ostrich.db` sichern. 2. Im Repository `git pull` (das setzt in `deploy/docker-compose.yml` die neue Image-Version). 3. Im Verzeichnis `deploy` `docker compose pull && docker compose up -d`.",
+                "Du nutzt {}. Die Änderungen stehen im Änderungsprotokoll.",
                 crate::VERSION
             ),
             action: None,
+            extra: crate::update::panel(&app.cfg.data_dir, Some(&latest), now_secs()),
         });
     }
     let shadow = &app.cfg.shadow_upstream;
@@ -162,6 +165,7 @@ pub fn notices(app: &App) -> Vec<Notice> {
                 vd.med_active.unwrap_or(0)
             ),
             action: Some(("Auf Unbound umschalten", "/notices/unbound")),
+            extra: String::new(),
         });
     }
     v.retain(|n| !st.dismissed.contains(&n.id));
@@ -184,9 +188,10 @@ pub fn notices_page(app: &App) -> crate::admin::Resp {
             )
         });
         b.push_str(&format!(
-            "<section class=\"meldung\"><h2>{}</h2><p>{}</p><div class=\"noticeact\">{act}<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">[ Ausblenden ]</button></form></div></section>",
+            "<section class=\"meldung\"><h2>{}</h2><p>{}</p>{}<div class=\"noticeact\">{act}<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">[ Ausblenden ]</button></form></div></section>",
             esc(&n.title),
             esc(&n.text),
+            n.extra,
             esc(&n.id)
         ));
     }
