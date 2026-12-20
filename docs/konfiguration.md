@@ -40,3 +40,15 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 - Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
 - Seiten: Log (mit Detailansicht und Live-Schalter), Karte, Regeln, Listen, Sicherheit, Geräte, Statistik, Einstellungen.
 
+
+## Zweiter Node
+
+Ein zweiter Ostrich (z. B. auf einem anderen Server) übernimmt die Einstellungen des ersten und springt ein, wenn der erste ausfällt:
+
+```toml
+sync_from = "https://dns.example.org"   # Haupt-Node
+sync_token = "<api_token des Haupt-Nodes>"
+sync_interval_secs = 60
+```
+
+Der Folge-Node übernimmt Profile, Geräte (Schlüssel), Regeln, Listen, Zeitpläne, Upstream und den Pfad-Schlüssel. Er behält sein eigenes Admin-Passwort, seine Statistik, sein Log und seinen Cache. Änderungen am Folge-Node werden beim nächsten Abgleich überschrieben, ändere also nur am Haupt-Node. Log-Modus, Aufbewahrung und Blockantwort gelten nach einem Neustart des Folge-Nodes. Für die Clients trägst du beide Adressen als DNS-Server ein (DoT: zwei Hosts, DoH: je Gerät nur eine URL, hier hilft ein DNS-Name mit zwei Adressen).

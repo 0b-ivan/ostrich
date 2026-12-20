@@ -207,6 +207,10 @@ pub async fn handle(
                 "commit": crate::COMMIT,
             }))
         }
+        (Method::GET, "/api/v1/sync") => match crate::sync::export(&app.store.snapshot()) {
+            Ok(t) => (StatusCode::OK, t),
+            Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "Export fehlgeschlagen"),
+        },
         (Method::GET, "/api/v1/profiles") => ok(profiles_json(app)),
         (Method::GET, "/api/v1/profile") => {
             let st = app.store.snapshot();

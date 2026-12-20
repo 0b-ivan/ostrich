@@ -38,6 +38,7 @@ pub mod safesearch;
 pub mod setup;
 pub mod state;
 pub mod stats;
+pub mod sync;
 pub mod sysinfo;
 pub mod tls;
 pub mod tz;

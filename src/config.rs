@@ -49,6 +49,11 @@ pub struct Config {
     pub metrics_token: String,
     /// Token für die REST-API (`/api/v1/`, Bearer). Mindestens 32 Zeichen, sonst ist die API aus.
     pub api_token: String,
+    /// Folge-Node: Adresse des Haupt-Nodes (z. B. `https://dns.example.org`). Leer = dies ist ein Haupt-Node.
+    pub sync_from: String,
+    /// `api_token` des Haupt-Nodes.
+    pub sync_token: String,
+    pub sync_interval_secs: u64,
     /// Admin-UI hinter Cloudflare Access (JWT-Prüfung statt Login). Leer = aus.
     pub access_listen: String,
     /// z. B. `meinteam.cloudflareaccess.com`
@@ -118,6 +123,9 @@ impl Default for Config {
             admin_user: "admin".into(),
             metrics_token: String::new(),
             api_token: String::new(),
+            sync_from: String::new(),
+            sync_token: String::new(),
+            sync_interval_secs: 60,
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),

@@ -6,6 +6,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Hinzugefügt
+- Zweiter Node: Mit `sync_from` und `sync_token` holt ein Folge-Node Profile, Geräte, Regeln, Zeitpläne und Upstream vom Haupt-Node (alle `sync_interval_secs`, Vorgabe 60 s). Admin-Passwort, Statistik, Log und Cache bleiben je Node.
 - API: Profile anlegen, umbenennen, löschen, Geräte zuordnen; Regeln, Listen, Kategorien, Dienste, Sichere Suche und Rebinding mit `?profile=`.
 - Profile: Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne gelten je Profil statt global. Jedes Gerät gehört zu genau einem Profil. Neue Seite „Profile“, Umschalter oben auf Regeln, Listen und Sicherheit, Spalte „Profil“ in der Geräte-Tabelle (Wechsel gilt sofort). Das bisherige Setup wird beim ersten Start zum Profil „Standard“, alte `state.toml`-Dateien werden ohne Verhaltensänderung übernommen. Die Blocklisten liegen weiterhin nur einmal im Speicher. Regeln, die aus dem Log heraus angelegt werden, gelten für das Profil des Geräts.
 - `GET /api/v1/profiles`. Regeln und Listen der API gelten für „Standard“.

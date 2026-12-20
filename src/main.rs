@@ -399,6 +399,13 @@ async fn run() -> Result<(), String> {
         eprintln!("Admin lokal auf http://{addr}");
         tasks.push(tokio::spawn(admin::serve(l, app.clone(), Mode::Local)));
     }
+    if !cfg.sync_from.is_empty() {
+        if cfg.sync_token.len() < 32 {
+            return Err("sync_from gesetzt, aber sync_token fehlt (mindestens 32 Zeichen)".into());
+        }
+        eprintln!("Folge-Node: Einstellungen von {}", cfg.sync_from);
+        tasks.push(tokio::spawn(ostrich::sync::run(app.clone())));
+    }
     if !cfg.access_listen.is_empty() {
         if cfg.access_team.is_empty() || cfg.access_aud.is_empty() {
             return Err("access_listen braucht access_team und access_aud".into());
