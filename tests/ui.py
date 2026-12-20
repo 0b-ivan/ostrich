@@ -261,8 +261,11 @@ def check(page, folder, admin, doh, password):
 
     page.get_by_role("link", name="Statistik").click()
     page.get_by_role("link", name="7 Tage").click()
-    expect(page.locator(".kpi .v").first).to_have_text("3")
-    expect(page.locator(".kpi .v").last).to_have_text("1")
+    top = page.locator(".kpis").first.locator(".kpi .v")
+    expect(top.first).to_have_text("3")
+    expect(top.last).to_have_text("1")
+    # Eingespart: nur Schätzung, hier ohne Werbe-Block also „–“
+    expect(page.locator("h2", has_text="Eingespart")).to_contain_text("Schätzung")
     expect(page.locator("svg.chart:visible")).to_have_count(3)
     screenshot(page, "statistik")
     page.get_by_role("link", name="Einstellungen").click()
