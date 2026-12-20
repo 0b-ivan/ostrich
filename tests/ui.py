@@ -356,6 +356,8 @@ def check(page, folder, admin, doh, password):
     expect(page.locator("h2", has_text="Eingespart")).to_contain_text("Schätzung")
     expect(page.locator("svg.chart:visible")).to_have_count(3)
     screenshot(page, "statistik")
+    page.locator("details.user summary").click()
+    screenshot(page, "nutzermenue")
     page.get_by_role("link", name="Einstellungen").click()
     page.get_by_label("Nur Geblocktes").check()
     page.locator('[name="up_url"]').fill("ungültig")
@@ -365,6 +367,7 @@ def check(page, folder, admin, doh, password):
     screenshot(page, "einstellungen")
     reset_stats(page)
     check_map(page, admin)
+    page.locator("details.user summary").click()
     page.get_by_role("button", name="Abmelden").click()
     expect(page.locator("h1")).to_have_text("Anmelden")
 

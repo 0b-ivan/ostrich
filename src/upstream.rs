@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 pub type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+/// Client mit festgelegten Zieladressen (siehe `avatar.rs`).
+pub type PinnedClient = Client<HttpsConnector<HttpConnector<crate::avatar::Pinned>>, Full<Bytes>>;
 
 #[allow(deprecated)]
 pub fn https_client() -> HttpsClient {
@@ -569,6 +571,17 @@ pub async fn request(
 
 /// Binärdatei laden (z. B. Standort-Datenbank), mit Größenlimit.
 pub async fn fetch_bytes(client: &HttpsClient, url: &str, max: usize) -> Result<Vec<u8>, String> {
+    fetch_bytes_with(client, url, max).await
+}
+
+pub async fn fetch_bytes_with<C>(
+    client: &Client<C, Full<Bytes>>,
+    url: &str,
+    max: usize,
+) -> Result<Vec<u8>, String>
+where
+    C: hyper_util::client::legacy::connect::Connect + Clone + Send + Sync + 'static,
+{
     let req = Request::builder()
         .uri(url)
         .header("user-agent", "ostrich/0.0.1")
