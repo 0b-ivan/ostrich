@@ -5,6 +5,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.7.1] - 2026-12-20
+
 ### Geändert
 - Karten-Zoom ruhiger: kleinere Stufen bei [+]/[−] (×1,25), Doppelklick ×1,5, Mausrad und Pinch weich und begrenzt. Das Mausrad zoomt nur nach einem Klick in die Karte oder mit Strg/Cmd, sonst scrollt die Seite.
 - Der Reiter „Übersicht“ heißt jetzt „Statistik“ und hat keine zweite Leiste mehr. Die Karte steht auf der Startseite (mit Zoom, Zeitraum, Live und allen Feldern), der Unterreiter „Karte“ entfällt. Die Seite `/map` bleibt für die Karte selbst erhalten.
