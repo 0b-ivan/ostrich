@@ -1,6 +1,6 @@
 //! Seite „SSO“ (Einstellungen): Werte eintragen, Verbindung testen und Anleitungen für gängige Anbieter.
 //! Das Client-Secret wird hier nur geschrieben, nie angezeigt (Umgebung `OSTRICH_OIDC_SECRET` oder `data/secrets.toml`).
-use crate::admin::{Mode, Resp, esc, page_head};
+use crate::admin::{Resp, esc, page_head};
 use crate::app::App;
 use std::collections::HashMap;
 
@@ -134,13 +134,7 @@ fn field(label: &str, name: &str, value: &str, hint: &str) -> String {
     )
 }
 
-pub fn sso_page(
-    app: &App,
-    base_url: &str,
-    q: &HashMap<String, String>,
-    via_sso: bool,
-    mode: Mode,
-) -> Resp {
+pub fn sso_page(app: &App, base_url: &str, q: &HashMap<String, String>, via_sso: bool) -> Resp {
     let set = crate::oidc::settings(app);
     let from_ui = app.store.snapshot().oidc.is_some();
     let src = crate::oidc::secret_source();
@@ -349,7 +343,6 @@ pub fn sso_page(
         "SSO",
         &o,
         true,
-        mode,
         "<script src=\"/static/copy.js\" defer></script>",
     )
 }

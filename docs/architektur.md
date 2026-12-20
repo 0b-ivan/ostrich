@@ -15,7 +15,7 @@ LAN ─── DNS (53) ──────┘                                  �
 Der Resolver (`src/resolver.rs`) kennt kein HTTP. Er bekommt Bytes und gibt Bytes zurück.
 
 1. **Gerät erkennen** (`src/ident.rs`, `src/net.rs`). Bei DoH steht der Schlüssel unter `/dns-query/<schlüssel>`, bei DoT im Servernamen `<schlüssel>.<dot_domain>`. Für den gemeinsamen Zugang gibt es zusätzlich `/<gerät>` am Ende des Pfads oder `<gerät>--` vor dem Schlüssel im Servernamen. Ein falscher oder fehlender Schlüssel ergibt bei DoH 404. Port 53 kennt keine Geräte und lässt nur erlaubte Netze zu (`dns_allow`).
-2. **Profil** (`src/profiles.rs`). Jedes Gerät gehört zu genau einem Profil. Das Profil liefert Filter, Sichere Suche und die Einstellungen der Antwortprüfung. Ein unbekanntes Gerät oder der Altzugang bekommt „Standard“. Die Profile werden bei jeder Änderung neu übersetzt und atomar getauscht.
+2. **Profil** (`src/profiles.rs`). Jedes Gerät gehört zu genau einem Profil. Das Profil liefert Filter, Sichere Suche und die Einstellungen der Antwortprüfung. Ein unbekanntes Gerät oder der Altzugang bekommt „Standard“ (beim Altzugang ist der Name aus der Adresse nur ein Etikett mit `~`). Die Profile werden bei jeder Änderung neu übersetzt und atomar getauscht.
 3. **Filter** (`src/filter.rs`) prüft den Namen und alle Elternnamen in der Reihenfolge Allow und Kategorieausnahmen, Deny, Blocklisten und aktive Zeitfenster. Ein Block liefert je nach Einstellung NXDOMAIN, eine Nulladresse oder REFUSED. Die Anfrage erreicht den Cache nicht. Jede Blockmenge trägt einen Anzeigenamen (`Timed.label`), der im Log als Blockquelle steht.
 4. **Sichere Suche** (`src/safesearch.rs`). Für ausgewählte Suchmaschinen liefert Ostrich bei A und AAAA einen CNAME samt Antworten für das Ziel. HTTPS-Anfragen erhalten eine leere Antwort. Dieser Zweig greift separat auf Cache und Upstream zu und überspringt die reguläre Antwortprüfung.
 5. **Cache** (`src/cache.rs`). Der Schlüssel besteht aus Name, Typ, Klasse und DO-Bit. Bei einem Treffer muss die Anfrage nicht auf den Upstream warten.
@@ -64,7 +64,7 @@ Geblockte Domains vorab einmal zu laden, um die Größe zu messen, taugt nicht: 
 ## Admin-Oberfläche, API
 
 - Serverseitig erzeugtes HTML (`src/views.rs`, `src/admin.rs`), CSS und Schrift sind eingebettet. Diagramme (`src/charts.rs`) sind serverseitiges SVG ohne Skript. Die Content-Security-Policy erlaubt kein Inline-CSS, deshalb nur SVG-Attribute.
-- Anmeldung: Passwort (PBKDF2-SHA256 gehasht in `ostrich.db`) für den Admin und für Nutzer, Sitzungs-Cookie, Sperre nach Fehlversuchen (die Gegenstelle kommt aus der Verbindung, `X-Forwarded-For` zählt nur von `trusted_proxies`), Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung (dann ist man Admin).
+- Anmeldung: Passwort (PBKDF2-SHA256, 600 000 Runden, gehasht in `ostrich.db`; ältere Hashes werden beim Login erneuert) für den Admin und für Nutzer, Sitzungs-Cookie, Sperre je Adresse nach 5 Fehlversuchen für 15 Minuten, bei vielen Fehlversuchen insgesamt nur stärkere Bremse, nie eine Sperre für alle (die Gegenstelle kommt aus der Verbindung, `X-Forwarded-For` zählt nur von `trusted_proxies`), Origin-Prüfung bei POST.
 - REST-API (`src/api.rs`): Bearer-Token, kein Cookie, daher kein CSRF-Thema. Die CLI (`src/ctl.rs`) ist ein dünner Client darauf.
 
 ## Karte

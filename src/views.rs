@@ -1,5 +1,5 @@
 //! Seiten Statistik, Karte und Einstellungen.
-use crate::admin::{Mode, Resp, esc, page, page_head};
+use crate::admin::{Resp, esc, page, page_head};
 use crate::app::App;
 use crate::querylog::{now_secs, time_string};
 use crate::stats::{quantile_us, top};
@@ -86,7 +86,7 @@ fn dual(f: impl Fn(f64) -> String) -> String {
     )
 }
 
-pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let days: u64 = match q.get("tage").map(String::as_str) {
         Some("7") => 7,
         Some("30") => 30,
@@ -220,7 +220,7 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         "<details class=\"meta hint\"><summary>Hinweise</summary><p>Zahlen nach Kalendertagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.</p></details>",
         tz = crate::admin::esc(&crate::tz::name())
     ));
-    page("stats", "Statistik", &body, true, mode)
+    page("stats", "Statistik", &body, true)
 }
 
 /// Abschnitt „Eingespart (Schätzung)“: insgesamt, je Profil und je Gerät. Immer als Schätzung gekennzeichnet.
@@ -531,7 +531,7 @@ pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
     )
 }
 
-pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
     use crate::worldmap::{Client, Scene, Target, View, render};
     let hours: u64 = if q.get("h").map(String::as_str) == Some("1") {
         1
@@ -889,7 +889,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     } else {
         ""
     };
-    page_head("map", "Karte", &body, true, mode, head)
+    page_head("map", "Karte", &body, true, head)
 }
 
 fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
@@ -1015,7 +1015,7 @@ pub fn mobileconfig(app: &App, key: &str, device: &str) -> Option<String> {
     ))
 }
 
-pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+pub fn settings_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let msg = match q.get("m").map(String::as_str) {
         Some("ok") => "Passwort geändert. Andere Sitzungen wurden abgemeldet.",
         Some("alt") => "Das alte Passwort stimmt nicht.",
@@ -1088,17 +1088,13 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
     b.push_str(&format!("<h2>Version</h2><p class=\"mute\">Ostrich v{} · Build {} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungsprotokoll</a></p>", crate::VERSION, crate::COMMIT));
     b.push_str("<h2 class=\"danger\">Daten</h2><p class=\"mute\">Statistik und Verlauf löschen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben. Das ist kein Werksreset.</p><div class=\"actions\"><a class=\"btn\" href=\"/data/confirm?action=stats\">[ Statistik zurücksetzen ]</a><a class=\"btn\" href=\"/data/confirm?action=all\">[ Alle meine Daten löschen ]</a></div>");
 
-    if mode == Mode::Local {
-        b.push_str("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
-    } else {
-        b.push_str("<p class=\"mute\">Die Anmeldung läuft über Cloudflare Access. Ein Passwort gibt es hier nicht.</p>");
-    }
+    b.push_str("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
     let c = &app.cfg;
     b.push_str(&format!(
         "<h2>Betrieb</h2><table><tr><td>Cache</td><td>{} Einträge max.</td></tr><tr><td>Veraltet liefern</td><td>{} Std.</td></tr><tr><td>Listen-Update</td><td>alle {} Std.</td></tr></table><p class=\"mute\">Cache und Listen-Update stehen in der Konfigurationsdatei und gelten nach einem Neustart.</p>",
         c.cache_size, c.serve_stale_hours, c.list_update_hours
     ));
-    page("settings", "Einstellungen", &b, true, mode)
+    page("settings", "Einstellungen", &b, true)
 }
 
 /// Voreinstellungen für den Upstream (DoH).

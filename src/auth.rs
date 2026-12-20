@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::Mutex;
 
-const ITER: u32 = 100_000;
+/// PBKDF2-Runden für neue Hashes (OWASP 2023: 600 000 für SHA-256). Ältere Hashes bleiben gültig und werden
+/// beim nächsten erfolgreichen Login neu gehasht (`needs_rehash`).
+const ITER: u32 = 600_000;
 
 pub fn random_hex(n: usize) -> String {
     let mut b = vec![0u8; n];
@@ -70,6 +72,41 @@ pub fn verify_password(pw: &str, stored: &str) -> bool {
         &hash,
     )
     .is_ok()
+}
+
+/// Ist der gespeicherte Hash mit weniger Runden gebildet als heute üblich?
+pub fn needs_rehash(stored: &str) -> bool {
+    stored
+        .split('$')
+        .nth(1)
+        .and_then(|i| i.parse::<u32>().ok())
+        .is_some_and(|i| i < ITER)
+}
+
+/// Hash, gegen den bei unbekanntem Benutzer gerechnet wird, damit Treffer und Fehlschlag gleich lange dauern.
+fn dummy_hash() -> &'static str {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DUMMY.get_or_init(|| hash_password(&random_hex(16)))
+}
+
+/// Wie `verify_password`, aber auf einem Blocking-Thread (PBKDF2 dauert Hunderte Millisekunden und darf die
+/// DNS-Threads nicht anhalten). `None` = unbekannter Benutzer: es wird trotzdem gerechnet und immer abgelehnt.
+pub async fn verify_blocking(pw: &str, stored: Option<&str>) -> bool {
+    let known = stored.is_some();
+    let stored = stored.unwrap_or_else(|| dummy_hash()).to_string();
+    let pw = pw.to_string();
+    let ok = tokio::task::spawn_blocking(move || verify_password(&pw, &stored))
+        .await
+        .unwrap_or(false);
+    known && ok
+}
+
+/// Passwort hashen auf einem Blocking-Thread.
+pub async fn hash_blocking(pw: &str) -> String {
+    let pw = pw.to_string();
+    tokio::task::spawn_blocking(move || hash_password(&pw))
+        .await
+        .expect("hash")
 }
 
 const SESSION_SECS: u64 = 12 * 3600;
@@ -163,6 +200,9 @@ mod tests {
     #[test]
     fn password_and_sessions() {
         let h = hash_password("geheim");
+        assert!(!needs_rehash(&h));
+        assert!(needs_rehash("pbkdf2$100000$00$00"));
+        assert!(!needs_rehash("müll"));
         assert!(verify_password("geheim", &h));
         assert!(!verify_password("falsch", &h));
         assert!(!verify_password("x", "müll"));
@@ -187,5 +227,28 @@ mod tests {
         assert_eq!(s.sub(&pw, 101), None);
         s.drop_password();
         assert!(!s.valid(&pw, 101) && s.valid(&c, 101), "SSO-Sitzung bleibt");
+    }
+
+    #[tokio::test]
+    async fn verify_blocking_lehnt_unbekannten_benutzer_ab() {
+        let h = hash_password("geheim");
+        assert!(verify_blocking("geheim", Some(&h)).await);
+        assert!(!verify_blocking("falsch", Some(&h)).await);
+        assert!(!verify_blocking("geheim", None).await, "unbekannt: nie ok");
+        assert!(verify_password("alt", &old_hash("alt")));
+        assert!(needs_rehash(&old_hash("alt")));
+    }
+
+    fn old_hash(pw: &str) -> String {
+        let salt = [7u8; 16];
+        let mut out = [0u8; 32];
+        pbkdf2::derive(
+            pbkdf2::PBKDF2_HMAC_SHA256,
+            NonZeroU32::new(100_000).unwrap(),
+            &salt,
+            pw.as_bytes(),
+            &mut out,
+        );
+        format!("pbkdf2$100000${}${}", hex(&salt), hex(&out))
     }
 }
