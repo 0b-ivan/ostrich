@@ -5,6 +5,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.3.0] - 2026-12-20
+
 ### Hinzugefügt
 - Statistik „Eingespart“: geschätzte Datenmenge durch geblockte Werbe- und Tracker-Anfragen, insgesamt, je Profil und je Gerät (auch in der Geräte-Tabelle und als `saved_bytes_estimate` in der API). Klar als Schätzung gekennzeichnet, mit Spanne.
 - Doku bleibt aktuell: API-Tabelle und `ostrich ctl`-Hilfe in `docs/api.md` entstehen aus dem Code, Tests werden rot, wenn sie oder die Config-Schlüssel-Doku nicht stimmen. Die Bilder in `docs/img` erzeugt `tests/shots.py` aus einer Testinstanz, der Workflow „Doku-Bilder“ öffnet nach jedem Release einen Pull Request nach staging.
@@ -78,6 +80,7 @@ Erster Stand, der in Betrieb ist (Hetzner, DoH und DoT).
 ### Behoben
 - Dashboard stürzte bei leerer Statistik ab.
 
-[Unveröffentlicht]: https://github.com/0b-ivan/ostrich/compare/v0.2.0...staging
+[Unveröffentlicht]: https://github.com/0b-ivan/ostrich/compare/v0.3.0...staging
+[0.3.0]: https://github.com/0b-ivan/ostrich/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/0b-ivan/ostrich/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0b-ivan/ostrich/commits/main
