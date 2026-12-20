@@ -884,9 +884,17 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
 }
 
 fn radios(name: &str, current: &str, opts: &[(&str, &str)]) -> String {
-    opts.iter()
-        .map(|(v, l)| format!("<label class=\"radio\"><input type=\"radio\" name=\"{name}\" value=\"{v}\"{}> {l}</label>", if *v == current { " checked" } else { "" }))
-        .collect()
+    let items: String = opts
+        .iter()
+        .map(|(v, l)| format!("<label class=\"radio\"><input type=\"radio\" name=\"{name}\" value=\"{v}\"{}><span>{l}</span></label>", if *v == current { " checked" } else { "" }))
+        .collect();
+    // Kurze Beschriftungen bleiben auch am Handy nebeneinander, lange stehen untereinander.
+    let short = if opts.iter().all(|(_, l)| l.chars().count() <= 10) {
+        " short"
+    } else {
+        ""
+    };
+    format!("<div class=\"seg{short}\" role=\"radiogroup\">{items}</div>")
 }
 
 /// Port-Teil (`:8443` oder leer) der öffentlichen DoH-Adresse. Standardports entfallen.
