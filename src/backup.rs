@@ -579,7 +579,7 @@ pub async fn plan(
             }
             next.oidc = Some(o);
             n += 1;
-            warn.push("SSO-Einstellungen übernommen. Das Client-Secret gehört nicht zum Export: `OSTRICH_OIDC_SECRET` auf dem neuen Server setzen".into());
+            warn.push("SSO-Einstellungen übernommen. Das Client-Secret gehört nicht zum Export: dort in `.env` (`OSTRICH_OIDC_SECRET`) oder unter Einstellungen → SSO setzen".into());
         }
         lines.push(format!("Einstellungen: {n} Werte übernommen"));
     }

@@ -995,6 +995,25 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 .is_ok();
             redirect(if ok { "/sso?m=ok" } else { "/sso?m=speichern" }, None)
         }
+        (Method::POST, "/sso/secret") => {
+            // Nur schreiben: Das Secret wird nie wieder ausgegeben. Leer lassen ändert nichts.
+            let r = if f("aktion") == "loeschen" {
+                crate::oidc::store_secret("").map(|()| "secret_del")
+            } else {
+                let v = f("secret").trim();
+                if v.is_empty() {
+                    return redirect("/sso?m=secret_leer", None);
+                }
+                if v.len() > 500 {
+                    return redirect("/sso?m=secret_lang", None);
+                }
+                crate::oidc::store_secret(v).map(|()| "secret_ok")
+            };
+            match r {
+                Ok(m) => redirect(&format!("/sso?m={m}"), None),
+                Err(_) => redirect("/sso?m=secret_fehler", None),
+            }
+        }
         (Method::POST, "/sso/reset") => {
             let _ = app.store.update(|s| s.oidc = None);
             redirect("/sso?m=reset", None)

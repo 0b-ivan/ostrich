@@ -9,6 +9,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Sicherheitsprüfung (`RustSec und Paketquellen`) läuft bei jedem Pull Request, damit sie als Pflicht-Check taugt.
 
 ### Hinzugefügt
+- SSO-Client-Secret über die Oberfläche setzbar (Einstellungen → SSO): Nur-Schreiben-Feld, danach nur „Gesetzt ✓“, ersetzen oder löschen. Ablage getrennt in `data/secrets.toml` (0600), nie im Export. `OSTRICH_OIDC_SECRET` in `.env` hat Vorrang und ist dann hier nicht änderbar.
 - Qualitätsprüfungen: `deny.toml` mit Lizenzprüfung (nur freizügige Lizenzen), CodeQL für Rust und Workflows, Abdeckung im PR mit Untergrenze gegen Rückschritt, nächtliches Fuzzing (10 Minuten je Ziel, Funde als Artefakt), ausgewählte Pedantic-Lints in Clippy.
 
 ### Geändert

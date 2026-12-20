@@ -1,5 +1,5 @@
 //! Anmeldung per OpenID Connect (Authorization-Code-Fluss mit PKCE), zum Beispiel über Authentik.
-//! Zusätzlich zum Passwort. Das Client-Secret kommt aus der Umgebung (`OSTRICH_OIDC_SECRET`), nie aus
+//! Zusätzlich zum Passwort. Das Client-Secret kommt aus der Umgebung (`OSTRICH_OIDC_SECRET`) oder aus `data/secrets.toml`, nie aus
 //! der Konfigurationsdatei. Die Rolle ergibt sich aus Gruppen im ID-Token.
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{digest, hmac};
@@ -68,10 +68,99 @@ pub fn settings(app: &crate::app::App) -> Settings {
         })
 }
 
-pub fn secret() -> Option<String> {
+/// Woher das Client-Secret kommt.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SecretSource {
+    /// `OSTRICH_OIDC_SECRET` (hat Vorrang, in der Oberfläche nicht änderbar).
+    Env,
+    /// `data/secrets.toml`, über die Oberfläche gesetzt.
+    File,
+    None,
+}
+
+static SECRET_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+static FILE_SECRET: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct SecretFile {
+    #[serde(default)]
+    oidc_client_secret: String,
+}
+
+fn env_secret() -> Option<String> {
     std::env::var("OSTRICH_OIDC_SECRET")
         .ok()
         .filter(|s| !s.trim().is_empty())
+}
+
+fn read_secret_file(path: &std::path::Path) -> Option<String> {
+    let t = std::fs::read_to_string(path).ok()?;
+    let f: SecretFile = toml::from_str(&t).ok()?;
+    Some(f.oidc_client_secret).filter(|s| !s.trim().is_empty())
+}
+
+/// Schreibt die Datei neu: erst mit 0600 in eine Nebendatei, dann umbenennen. Leer = Datei löschen.
+fn write_secret_file(path: &std::path::Path, secret: &str) -> Result<(), String> {
+    if secret.is_empty() {
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
+    }
+    let body = toml::to_string(&SecretFile {
+        oidc_client_secret: secret.to_string(),
+    })
+    .map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("toml.tmp");
+    {
+        use std::io::Write;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        let mut f = o.open(&tmp).map_err(|e| e.to_string())?;
+        f.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// Beim Start: Ablage im Datenverzeichnis festlegen und das Secret laden.
+pub fn init_secret(data_dir: &std::path::Path) {
+    let path = data_dir.join("secrets.toml");
+    *FILE_SECRET.lock().unwrap() = read_secret_file(&path);
+    let _ = SECRET_PATH.set(path);
+}
+
+/// Die Umgebung hat Vorrang vor der Datei.
+pub fn secret() -> Option<String> {
+    env_secret().or_else(|| FILE_SECRET.lock().unwrap().clone())
+}
+
+pub fn secret_source() -> SecretSource {
+    if env_secret().is_some() {
+        SecretSource::Env
+    } else if FILE_SECRET.lock().unwrap().is_some() {
+        SecretSource::File
+    } else {
+        SecretSource::None
+    }
+}
+
+/// Secret über die Oberfläche setzen (leer = löschen). Geht nicht, solange die Umgebung eines liefert.
+pub fn store_secret(new: &str) -> Result<(), String> {
+    if env_secret().is_some() {
+        return Err("Das Secret kommt aus der Umgebung (.env) und ist hier nicht änderbar.".into());
+    }
+    let new = new.trim();
+    let path = SECRET_PATH.get().ok_or("Datenverzeichnis unbekannt")?;
+    write_secret_file(path, new)?;
+    *FILE_SECRET.lock().unwrap() = Some(new.to_string()).filter(|s| !s.is_empty());
+    Ok(())
 }
 
 /// SSO ist an, wenn Aussteller, Client-ID und Secret gesetzt sind.
@@ -897,5 +986,32 @@ mod tests {
         let mut c = ok.clone();
         c.as_object_mut().unwrap().remove("sub");
         assert!(check_logout_claims(&c, iss, "cid", 1000).is_err());
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn secret_file_roundtrip_with_private_mode() {
+        let d = std::env::temp_dir().join(format!("ostrich-secret-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("secrets.toml");
+        assert_eq!(read_secret_file(&p), None);
+        write_secret_file(&p, "ge\"heim\\1").unwrap();
+        assert_eq!(read_secret_file(&p).as_deref(), Some("ge\"heim\\1"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let m = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(m, 0o600);
+        }
+        write_secret_file(&p, "neu").unwrap();
+        assert_eq!(read_secret_file(&p).as_deref(), Some("neu"));
+        write_secret_file(&p, "").unwrap();
+        assert!(!p.exists());
+        write_secret_file(&p, "").unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

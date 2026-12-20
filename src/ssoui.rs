@@ -1,5 +1,5 @@
 //! Seite „SSO“ (Einstellungen): Werte eintragen, Verbindung testen und Anleitungen für gängige Anbieter.
-//! Das Client-Secret steht nie hier, nur in der Umgebung (`OSTRICH_OIDC_SECRET`).
+//! Das Client-Secret wird hier nur geschrieben, nie angezeigt (Umgebung `OSTRICH_OIDC_SECRET` oder `data/secrets.toml`).
 use crate::admin::{Mode, Resp, esc, page_head};
 use crate::app::App;
 use std::collections::HashMap;
@@ -143,7 +143,8 @@ pub fn sso_page(
 ) -> Resp {
     let set = crate::oidc::settings(app);
     let from_ui = app.store.snapshot().oidc.is_some();
-    let secret = crate::oidc::secret().is_some();
+    let src = crate::oidc::secret_source();
+    let secret = src != crate::oidc::SecretSource::None;
     let on = crate::oidc::enabled(&set);
     let mut o = String::from("<div class=\"row\"><h1>SSO</h1></div>");
     if let Some(m) = q.get("m") {
@@ -159,6 +160,11 @@ pub fn sso_page(
                 "Verbindungstest fehlgeschlagen: ".to_string()
                     + q.get("e").map(String::as_str).unwrap_or(""),
             ),
+            "secret_ok" => (true, "Secret gespeichert.".into()),
+            "secret_del" => (true, "Secret gelöscht. SSO ist aus, bis wieder eines gesetzt ist.".into()),
+            "secret_leer" => (false, "Kein Secret eingegeben. Es wurde nichts geändert.".into()),
+            "secret_lang" => (false, "Das Secret ist zu lang (höchstens 500 Zeichen).".into()),
+            "secret_fehler" => (false, "Secret nicht gespeichert: Es kommt aus der Umgebung (.env) oder die Datei ist nicht schreibbar.".into()),
             "pwsperre" => (false, "Nicht abgeschaltet: Das geht nur, wenn SSO läuft und du gerade per SSO angemeldet bist.".into()),
             "eingabe" => (
                 false,
@@ -178,8 +184,24 @@ pub fn sso_page(
         if secret { "gesetzt" } else { "fehlt" },
         if from_ui { "dieser Seite" } else { "der Konfigurationsdatei" },
     ));
-    if !secret {
-        o.push_str("<p class=\"notice\">Das Secret gehört nicht in die Oberfläche. Trage es auf dem Server in <code>deploy/.env</code> ein: <code>OSTRICH_OIDC_SECRET=…</code>, dann <code>docker compose up -d</code>.</p>");
+    o.push_str("<h2>Client-Secret</h2>");
+    match src {
+        crate::oidc::SecretSource::Env => o.push_str("<p>Gesetzt ✓ <span class=\"mute\">aus <code>.env</code> (<code>OSTRICH_OIDC_SECRET</code>), hier nicht änderbar. Zum Ändern die Umgebung auf dem Server anpassen.</span></p>"),
+        _ => {
+            if src == crate::oidc::SecretSource::File {
+                o.push_str("<p>Gesetzt ✓ <span class=\"mute\">liegt in <code>data/secrets.toml</code> und wird nie wieder angezeigt.</span></p>");
+            } else {
+                o.push_str("<p class=\"notice\">Noch kein Secret. Füge es hier ein (aus der Anwendung beim Anmeldeserver) oder setze <code>OSTRICH_OIDC_SECRET</code> in <code>deploy/.env</code>.</p>");
+            }
+            o.push_str(&format!(
+                "<form method=\"post\" action=\"/sso/secret\" class=\"actions\"><label>{}<input type=\"password\" name=\"secret\" autocomplete=\"off\" spellcheck=\"false\" maxlength=\"500\" required></label> <button class=\"btn\">[ {} ]</button></form>",
+                if src == crate::oidc::SecretSource::File { "Neues Secret" } else { "Secret" },
+                if src == crate::oidc::SecretSource::File { "Ersetzen" } else { "Speichern" }
+            ));
+            if src == crate::oidc::SecretSource::File {
+                o.push_str("<form method=\"post\" action=\"/sso/secret\" class=\"actions\"><input type=\"hidden\" name=\"aktion\" value=\"loeschen\"><button class=\"btn small\">[ Secret löschen ]</button></form>");
+            }
+        }
     }
     let red = crate::oidc::redirect_url(&set, base_url);
     let back = format!("{base_url}/login/oidc/backchannel");
