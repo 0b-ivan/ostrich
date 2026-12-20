@@ -152,20 +152,39 @@ fn real_client(
         .or(Some(p))
 }
 
+/// Gleichzeitige DoH-Verbindungen insgesamt. Darüber wird die Verbindung ohne Antwort geschlossen.
+const DOH_MAX_CONNS: usize = 2048;
+/// Zeit für TLS-Aufbau und für die Kopfzeilen einer Anfrage (gegen Slowloris).
+const DOH_SETUP_SECS: u64 = 10;
+
 pub async fn serve(listener: TcpListener, tls: Option<Arc<TlsSet>>, res: Arc<Resolver>) {
+    let limit = Arc::new(tokio::sync::Semaphore::new(DOH_MAX_CONNS));
     loop {
         let Ok((tcp, peer)) = listener.accept().await else {
+            continue;
+        };
+        let Ok(permit) = limit.clone().try_acquire_owned() else {
             continue;
         };
         let res = res.clone();
         let tls = tls.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             let ip = Some(peer.ip());
             let svc = hyper::service::service_fn(move |r| handle_from(r, res.clone(), ip));
-            let builder = Builder::new(TokioExecutor::new());
+            let mut builder = Builder::new(TokioExecutor::new());
+            builder
+                .http1()
+                .timer(hyper_util::rt::TokioTimer::new())
+                .header_read_timeout(std::time::Duration::from_secs(DOH_SETUP_SECS));
             match tls {
                 Some(set) => {
-                    if let Ok(s) = TlsAcceptor::from(set.doh.load_full()).accept(tcp).await {
+                    let accepted = tokio::time::timeout(
+                        std::time::Duration::from_secs(DOH_SETUP_SECS),
+                        TlsAcceptor::from(set.doh.load_full()).accept(tcp),
+                    )
+                    .await;
+                    if let Ok(Ok(s)) = accepted {
                         let _ = builder.serve_connection(TokioIo::new(s), svc).await;
                     }
                 }
@@ -174,6 +193,52 @@ pub async fn serve(listener: TcpListener, tls: Option<Arc<TlsSet>>, res: Arc<Res
                 }
             }
         });
+    }
+}
+
+/// Gleichzeitige DoT-Verbindungen je Adresse. Ein einzelner Client belegt so nicht alle Plätze.
+const DOT_MAX_PER_IP: u32 = 16;
+
+/// Zählt offene Verbindungen je Adresse. `enter` gibt eine Marke zurück, die beim Verlassen zählt und freigibt.
+#[derive(Default)]
+pub(crate) struct PerIp(std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, u32>>);
+
+pub(crate) struct PerIpGuard {
+    map: Arc<PerIp>,
+    ip: std::net::IpAddr,
+}
+
+impl PerIp {
+    pub(crate) fn enter(self: &Arc<Self>, ip: std::net::IpAddr, max: u32) -> Option<PerIpGuard> {
+        let mut g = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let n = g.entry(ip).or_insert(0);
+        if *n >= max {
+            return None;
+        }
+        *n += 1;
+        Some(PerIpGuard {
+            map: self.clone(),
+            ip,
+        })
+    }
+}
+
+impl Drop for PerIpGuard {
+    fn drop(&mut self) {
+        let mut g = self
+            .map
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(n) = g.get_mut(&self.ip) {
+            *n -= 1;
+            if *n == 0 {
+                g.remove(&self.ip);
+            }
+        }
     }
 }
 
@@ -256,6 +321,7 @@ pub async fn serve_dot(
     domain: String,
 ) {
     let limit = Arc::new(tokio::sync::Semaphore::new(256));
+    let per_ip = Arc::new(PerIp::default());
     loop {
         let Ok((tcp, peer)) = listener.accept().await else {
             continue;
@@ -263,9 +329,13 @@ pub async fn serve_dot(
         let Ok(permit) = limit.clone().try_acquire_owned() else {
             continue;
         };
+        let Some(slot) = per_ip.enter(peer.ip(), DOT_MAX_PER_IP) else {
+            continue;
+        };
         let (res, tls, domain) = (res.clone(), tls.clone(), domain.clone());
         tokio::spawn(async move {
             let _permit = permit;
+            let _slot = slot;
             let acceptor = TlsAcceptor::from(tls.dot.load_full());
             let Ok(Ok(stream)) =
                 tokio::time::timeout(std::time::Duration::from_secs(10), acceptor.accept(tcp))
@@ -288,6 +358,28 @@ pub async fn serve_dot(
             };
             framed_conn(stream, res, device, Some(peer.ip()), Some((slug, access))).await;
         });
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::PerIp;
+    use std::sync::Arc;
+
+    #[test]
+    fn verbindungen_je_adresse_begrenzt_und_freigegeben() {
+        let m = Arc::new(PerIp::default());
+        let a: std::net::IpAddr = "203.0.113.5".parse().unwrap();
+        let b: std::net::IpAddr = "203.0.113.6".parse().unwrap();
+        let g1 = m.enter(a, 2).unwrap();
+        let _g2 = m.enter(a, 2).unwrap();
+        assert!(
+            m.enter(a, 2).is_none(),
+            "dritte Verbindung derselben Adresse"
+        );
+        assert!(m.enter(b, 2).is_some(), "andere Adresse bleibt frei");
+        drop(g1);
+        assert!(m.enter(a, 2).is_some(), "Platz wird frei");
     }
 }
 

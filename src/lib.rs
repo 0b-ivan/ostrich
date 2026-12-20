@@ -11,6 +11,7 @@ pub mod admin;
 pub mod api;
 pub mod app;
 pub mod auth;
+pub mod avatar;
 pub mod backup;
 pub mod backupui;
 pub mod cache;
