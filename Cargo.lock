@@ -815,7 +815,7 @@ name = "ostrich"
 version = "0.5.3"
 dependencies = [
  "arc-swap",
- "base64 0.22.1",
+ "base64 0.23.1",
  "flate2",
  "hickory-proto",
  "http-body-util",

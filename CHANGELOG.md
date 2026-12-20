@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Abhängigkeit `base64` 0.23.
+
 ## [0.5.3] - 2026-12-20
 
 ### Hinzugefügt
