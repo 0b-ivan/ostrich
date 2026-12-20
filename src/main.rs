@@ -193,11 +193,15 @@ async fn run() -> Result<(), String> {
         });
     }
 
-    let log = Arc::new(QueryLog::new(
-        log_mode,
-        cfg.log_ring,
-        cfg.data_dir.join("log"),
-    ));
+    let logdb = Arc::new(ostrich::logdb::LogDb::new(cfg.data_dir.join("log.db")));
+    match logdb.init(&cfg.data_dir.join("log")) {
+        Ok(0) => {}
+        Ok(n) => eprintln!(
+            "Log: {n} Einträge aus den alten Tagesdateien übernommen (data/log/*.imported, kann gelöscht werden)"
+        ),
+        Err(e) => return Err(e),
+    }
+    let log = Arc::new(QueryLog::with_store(log_mode, cfg.log_ring, logdb));
     log.prune(now, retention);
     {
         let (log, live) = (log.clone(), live.clone());
@@ -205,12 +209,15 @@ async fn run() -> Result<(), String> {
             let mut n = 0u32;
             loop {
                 tokio::time::sleep(Duration::from_secs(10)).await;
-                if let Err(e) = log.flush() {
+                // Schreiben blockiert kurz: nicht auf den Tokio-Threads, die DNS beantworten.
+                let l = log.clone();
+                if let Ok(Err(e)) = tokio::task::spawn_blocking(move || l.flush()).await {
                     eprintln!("log: {e}");
                 }
                 n += 1;
                 if n.is_multiple_of(8640) {
-                    log.prune(now_secs(), live.retention_days()); // täglich
+                    let (l, days) = (log.clone(), live.retention_days());
+                    let _ = tokio::task::spawn_blocking(move || l.prune(now_secs(), days)).await; // täglich
                 }
             }
         });

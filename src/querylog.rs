@@ -1,12 +1,11 @@
-//! Query-Log: RAM-Ringpuffer (für die UI) + Tagesdatei NDJSON+gzip (Retention) + Zähler.
-//! Dateien: `<dir>/log-YYYY-MM-DD.ndjson.gz`. Jeder Flush hängt ein gzip-Member an (gültig laut RFC 1952).
-use flate2::{Compression, write::GzEncoder};
+//! Query-Log: RAM-Ringpuffer (für die Live-Ansicht) + SQLite (`logdb`, durchsuchbar, Retention).
+//! `record` liegt im DNS-Pfad und tut nur Speicherarbeit; ein Hintergrundtask schreibt gebündelt (`flush`).
+use crate::logdb::{LogDb, LogStore, Query, Row};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -77,16 +76,21 @@ struct Inner {
 pub struct QueryLog {
     mode: AtomicU8,
     ring_cap: usize,
-    dir: PathBuf,
+    store: Arc<dyn LogStore>,
     inner: Mutex<Inner>,
 }
 
 impl QueryLog {
-    pub fn new(mode: LogMode, ring_cap: usize, dir: PathBuf) -> Self {
+    /// `db`: Pfad der Log-Datenbank (wird beim ersten Schreiben angelegt).
+    pub fn new(mode: LogMode, ring_cap: usize, db: PathBuf) -> Self {
+        Self::with_store(mode, ring_cap, Arc::new(LogDb::new(db)))
+    }
+
+    pub fn with_store(mode: LogMode, ring_cap: usize, store: Arc<dyn LogStore>) -> Self {
         Self {
             mode: AtomicU8::new(mode as u8),
             ring_cap,
-            dir,
+            store,
             inner: Mutex::new(Inner {
                 ring: VecDeque::with_capacity(ring_cap.min(4096)),
                 pending: vec![],
@@ -111,14 +115,14 @@ impl QueryLog {
             }
             g.ring.push_back(ev.clone());
         }
-        // Lässt sich nicht auf die Platte schreiben (voll, keine Rechte), darf der Rest nicht ewig wachsen.
+        // Lässt sich nicht schreiben (Platte voll, keine Rechte), darf der Rest nicht ewig wachsen.
         if g.pending.len() >= PENDING_MAX {
             g.pending.drain(..PENDING_MAX / 10);
         }
         g.pending.push(ev);
     }
 
-    /// Neueste zuerst.
+    /// Neueste zuerst, nur aus dem RAM-Ring.
     pub fn recent(&self, n: usize) -> Vec<Event> {
         self.inner
             .lock()
@@ -143,79 +147,55 @@ impl QueryLog {
         self.mode.store(m as u8, Ordering::Relaxed);
     }
 
-    /// Schreibt ausstehende Events als ein gzip-Member in die Datei des jeweiligen Tages.
-    pub fn flush(&self) -> std::io::Result<usize> {
+    /// Schreibt ausstehende Events in einer Transaktion in die Datenbank. Bei einem Fehler bleiben sie
+    /// ausstehend (begrenzt durch `PENDING_MAX`) und der nächste Flush versucht es erneut.
+    pub fn flush(&self) -> Result<usize, String> {
         let pending = std::mem::take(&mut self.inner.lock().unwrap().pending);
         if pending.is_empty() {
             return Ok(0);
         }
-        std::fs::create_dir_all(&self.dir)?;
-        let mut by_day: HashMap<String, Vec<&Event>> = HashMap::new();
-        for e in &pending {
-            by_day.entry(date_string(e.ts)).or_default().push(e);
-        }
-        for (day, evs) in by_day {
-            let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
-            for e in evs {
-                enc.write_all(to_json(e).as_bytes())?;
-                enc.write_all(b"\n")?;
+        if let Err(e) = self.store.append(&pending) {
+            let mut g = self.inner.lock().unwrap();
+            let newer = std::mem::take(&mut g.pending);
+            g.pending = pending;
+            g.pending.extend(newer);
+            if g.pending.len() > PENDING_MAX {
+                let cut = g.pending.len() - PENDING_MAX;
+                g.pending.drain(..cut);
             }
-            let bytes = enc.finish()?;
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(self.dir.join(format!("log-{day}.ndjson.gz")))?;
-            f.write_all(&bytes)?;
+            return Err(e);
         }
         Ok(pending.len())
     }
 
-    /// Alles löschen: RAM-Puffer, noch nicht geschriebene Einträge und alle Tagesdateien.
-    /// Gibt die Zahl der gelöschten Dateien zurück.
+    /// Sucht im gespeicherten Log (neueste zuerst). Schreibt vorher alles Ausstehende, damit nichts fehlt.
+    pub fn search(&self, q: &Query) -> Result<Vec<Row>, String> {
+        let _ = self.flush();
+        self.store.search(q)
+    }
+
+    /// Alles löschen: RAM-Puffer, noch nicht geschriebene Einträge und die Datenbank. Gibt die Zahl der
+    /// gelöschten Zeilen zurück.
     pub fn clear(&self) -> usize {
         {
             let mut g = self.inner.lock().unwrap();
             g.ring.clear();
             g.pending.clear();
         }
-        let mut n = 0;
-        if let Ok(rd) = std::fs::read_dir(&self.dir) {
-            for e in rd.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name.starts_with("log-")
-                    && name.ends_with(".ndjson.gz")
-                    && std::fs::remove_file(e.path()).is_ok()
-                {
-                    n += 1;
-                }
-            }
-        }
-        n
+        self.store.clear().unwrap_or(0)
     }
 
-    /// Löscht Tagesdateien, die älter als `days` Tage sind.
+    /// Löscht Einträge, die älter als `days` Tage sind.
     pub fn prune(&self, now: u64, days: u64) -> usize {
-        prune_dir(&self.dir, now, days)
+        self.store
+            .prune(now.saturating_sub(days.saturating_mul(86400)))
+            .unwrap_or(0)
     }
-}
 
-pub fn prune_dir(dir: &Path, now: u64, days: u64) -> usize {
-    let cutoff = date_string(now.saturating_sub(days * 86400));
-    let mut n = 0;
-    if let Ok(rd) = std::fs::read_dir(dir) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if let Some(day) = name
-                .strip_prefix("log-")
-                .and_then(|r| r.strip_suffix(".ndjson.gz"))
-                && day < cutoff.as_str()
-                && std::fs::remove_file(e.path()).is_ok()
-            {
-                n += 1;
-            }
-        }
+    /// (Zeilen, Bytes) der Log-Datenbank.
+    pub fn disk_stats(&self) -> (u64, u64) {
+        self.store.stats().unwrap_or((0, 0))
     }
-    n
 }
 
 pub fn now_secs() -> u64 {
@@ -265,7 +245,7 @@ fn esc(s: &str) -> String {
 
 pub fn to_json(e: &Event) -> String {
     format!(
-        "{{\"ts\":{},\"device\":{},\"qname\":\"{}\",\"qtype\":\"{}\",\"action\":\"{}\",\"reason\":\"{}\",\"proto\":\"{}\",\"src\":\"{}\",\"ms\":{},\"ttl\":{},\"rcode\":\"{}\",\"answer\":\"{}\",\"list\":\"{}\"}}",
+        "{{\"ts\":{},\"device\":{},\"qname\":\"{}\",\"qtype\":\"{}\",\"action\":\"{}\",\"reason\":\"{}\",\"proto\":\"{}\",\"src\":\"{}\",\"ms\":{},\"ttl\":{},\"rcode\":\"{}\",\"answer\":\"{}\",\"place\":\"{}\",\"list\":\"{}\"}}",
         e.ts,
         match &e.device {
             Some(d) => format!("\"{}\"", esc(d)),
@@ -281,6 +261,7 @@ pub fn to_json(e: &Event) -> String {
         e.detail.ttl,
         e.detail.rcode,
         esc(&e.detail.answer),
+        esc(&e.detail.place),
         esc(&e.detail.list)
     )
 }
@@ -288,7 +269,7 @@ pub fn to_json(e: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
+    use crate::logdb::Scope;
 
     fn ev(ts: u64, name: &str, blocked: bool) -> Event {
         Event {
@@ -340,28 +321,90 @@ mod tests {
     }
 
     #[test]
-    fn flush_gzip_members_and_prune() {
+    fn flush_schreibt_in_die_datenbank_prune_und_clear() {
         let dir = std::env::temp_dir().join(format!(
             "ostrich-ql-{}",
-            now_secs() ^ std::process::id() as u64
+            now_secs() ^ u64::from(std::process::id())
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let l = QueryLog::new(LogMode::Alles, 10, dir.clone());
+        let l = QueryLog::new(LogMode::Alles, 10, dir.join("log.db"));
         let t = 1_766_131_200;
         l.record(ev(t, "a.com", false));
         assert_eq!(l.flush().unwrap(), 1);
         l.record(ev(t + 1, "b\"x.com", true));
-        assert_eq!(l.flush().unwrap(), 1);
-        let f = dir.join("log-2025-12-19.ndjson.gz");
-        let mut s = String::new();
-        flate2::read::MultiGzDecoder::new(std::fs::File::open(&f).unwrap())
-            .read_to_string(&mut s)
+        // search schreibt Ausstehendes selbst
+        let all = l.search(&Query::default()).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].1.qname, "b\"x.com");
+        assert!(all[0].1.blocked && all[0].1.reason == "liste");
+        let blocked = l
+            .search(&Query {
+                blocked: Some(true),
+                ..Default::default()
+            })
             .unwrap();
-        assert_eq!(s.lines().count(), 2);
-        assert!(s.contains("b\\\"x.com") && s.contains("\"action\":\"block\""));
-        // Retention: 7 Tage später bleibt die Datei, 9 Tage später nicht
+        assert_eq!(blocked.len(), 1);
+        let by_text = l
+            .search(&Query {
+                text: "A.COM".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(by_text.len(), 1);
+        // Seitenwechsel
+        let page2 = l
+            .search(&Query {
+                before: all[0].0,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page2.len(), 1);
+        assert_eq!(page2[0].1.qname, "a.com");
+        // Retention: 7 Tage später bleibt der Eintrag, 9 Tage später nicht
         assert_eq!(l.prune(t + 7 * 86400, 7), 0);
-        assert_eq!(l.prune(t + 9 * 86400, 7), 1);
+        assert_eq!(l.prune(t + 9 * 86400, 7), 2);
+        l.record(ev(t, "c.com", false));
+        assert_eq!(l.flush().unwrap(), 1);
+        assert_eq!(l.clear(), 1);
+        assert!(l.search(&Query::default()).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn suche_beachtet_den_sichtbereich() {
+        let dir = std::env::temp_dir().join(format!(
+            "ostrich-ql2-{}",
+            now_secs() ^ u64::from(std::process::id())
+        ));
+        let l = QueryLog::new(LogMode::Alles, 0, dir.join("log.db"));
+        let mut a = ev(10, "a.com", false);
+        a.device = Some("anna1".into());
+        let mut b = ev(11, "b.com", false);
+        b.device = Some("bob1".into());
+        let mut n = ev(12, "n.com", false);
+        n.device = None;
+        for e in [a, b, n] {
+            l.record(e);
+        }
+        let names = |s: Scope| {
+            l.search(&Query {
+                scope: s,
+                ..Default::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|r| r.1.qname)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(names(Scope::All { hidden: vec![] }).len(), 3);
+        assert_eq!(
+            names(Scope::All {
+                hidden: vec!["bob1".into()]
+            }),
+            ["n.com", "a.com"]
+        );
+        assert_eq!(names(Scope::Devices(vec!["anna1".into()])), ["a.com"]);
+        assert!(names(Scope::Devices(vec![])).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

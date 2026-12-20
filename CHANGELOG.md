@@ -5,6 +5,10 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Leere Zustände zeigen den nächsten Schritt: Das Log ohne Gerät bietet „Erstes Gerät anlegen“, mit Geräten aber ohne Anfragen die Geräteliste mit Link zur Einrichtung, und bei aktivem Filter „Filter lockern“. Der Platzhalter mit `<schlüssel>` entfällt. Auch Regeln, Listen und Geräte erklären, was zu tun ist.
+
+- Admin ist eine Rolle, kein gemeinsamer Nutzer: Jeder Admin, der sich per SSO anmeldet, bekommt ein eigenes Konto (Kennung aus dem Benutzernamen, an die `sub` gebunden) mit eigenem Profil. Neue Profile und Geräte gehören ihm, so bleiben Gerätenamen getrennt. Ein Admin sieht weiter alle Geräte, Profile und Logs. Der Passwort-Admin bleibt der Notzugang. Die Nutzerseite zeigt „Admin“. Datenbank-Schema 2 (Spalte `is_admin`, wird beim Start angelegt).
 ### Entfernt
 - Cloudflare Access für die Admin-Oberfläche (`access_listen`, `access_team`, `access_aud`). Die Oberfläche läuft mit Passwort oder SSO. Die JWT-Signaturprüfung für SSO bleibt (`src/jwt.rs`). Die drei Schlüssel in `ostrich.toml` werden ignoriert.
 
@@ -22,6 +26,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [0.5.5] - 2026-12-20
 
 ### Geändert
+- Query-Log in SQLite (`data/log.db`) statt Tagesdateien. Die Log-Seite durchsucht mit Filter (Domain, Gerät, Aktion) das ganze gespeicherte Log, mit „Ältere Anfragen“; Nutzer sehen weiter nur ihre eigenen Geräte. Geschrieben wird gebündelt im Hintergrund, der DNS-Pfad bleibt unverändert. Alte Tagesdateien werden beim ersten Start übernommen (danach `log/*.ndjson.gz.imported`, löschbar). REST: `GET /api/v1/log` kennt `q`, `device`, `action`, `since`, `before` und liefert `next`.
 - Gerätenamen gelten pro Nutzer: Jedes Gerät eines Nutzers bekommt eine interne Zufalls-Kennung, der gewählte Name ist nur noch das Anzeige-Label (in Geräteliste, Log, Statistik, Karte, API). Zwei Nutzer können beide „handy“ nennen. Bestehende Geräte, Adressen und QR-Codes ändern sich nicht.
 
 ## [0.5.4] - 2026-12-20

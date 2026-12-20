@@ -57,7 +57,7 @@ Geblockte Domains vorab einmal zu laden, um die Größe zu messen, taugt nicht: 
 
 ## Log und Statistik
 
-- **Query-Log** (`src/querylog.rs`): RAM-Ringpuffer (`log_ring`) für die Oberfläche, dazu eine Tagesdatei `log/log-JJJJ-MM-TT.ndjson.gz`, alle 10 Sekunden geschrieben. Aufbewahrung `log_retention_days`, täglich bereinigt. Umfang: aus, nur Geblocktes, alles. Die Client-Adresse wird nie gespeichert.
+- **Query-Log** (`src/querylog.rs`): RAM-Ringpuffer (`log_ring`) für die Oberfläche, dazu die SQLite-Datenbank `log.db` (`src/logdb.rs`, Tabelle `log` mit Indizes auf Zeit, Gerät und Aktion), alle 10 Sekunden gebündelt in einer Transaktion geschrieben, nie im DNS-Pfad. Die Log-Seite durchsucht mit Filter die Datenbank, begrenzt auf die Geräte, die der Anfragende sehen darf (Admin: alle außer Geräten von Nutzern, die ihr Log nicht teilen; Nutzer: eigene Geräte). Aufbewahrung `log_retention_days`, täglich bereinigt. Der Speicher steckt hinter dem Trait `LogStore`. Umfang: aus, nur Geblocktes, alles. Die Client-Adresse wird nie gespeichert.
 - **Statistik** (`src/stats.rs`): Zähler und Top-Listen je Tag in der konfigurierten Zeitzone, 30 Tage, alle 5 Minuten als `data/stats.json` gesichert. Je Stunde zusätzlich Anfragen, Blocks, Fehler und **Antwortzeit-Eimer** (14 Bereiche von unter 0,1 ms bis über 1 s, getrennt nach Cache und Upstream). Einzelne Anfragen werden nicht gespeichert, deshalb bleibt die Datei klein. Median und p95 sind Schätzwerte aus den Eimern (Mitte des Bereichs).
 - Zeiten werden in UTC gespeichert, Datum und Stunde der Anzeige richten sich nach `timezone`.
 
@@ -79,7 +79,7 @@ Die Karte ist immer eingebaut und standardmäßig ausgeschaltet. Ist sie über `
 | `ostrich.db` (SQLite) | Profile mit Regeln und Listen, Geräte (Schlüssel als Hash), Nutzer (Passwort-Hash), Admin-Passwort-Hash, in der UI geänderte Einstellungen |
 | `stats.json` | Statistik, 30 Tage |
 | `cache.json` | Cache-Sicherung |
-| `log/` | Tagesdateien des Query-Logs |
+| `log.db` | Query-Log (SQLite). Alte `log/*.ndjson.gz` werden beim Start übernommen und zu `*.imported` |
 | `list-*.txt` | heruntergeladene Blocklisten |
 | `geo/` | Standort-Datenbank (nur mit Karte) |
 | Zertifikate | bei ACME |

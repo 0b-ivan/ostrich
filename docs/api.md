@@ -7,7 +7,7 @@
 |---|---|
 | `GET /api/v1/status` | Zähler von heute, Version |
 | `GET /api/v1/stats?days=1..30` | Zähler, Top-Domains und geschätzte Ersparnis (`saved_bytes_estimate`, nur Schätzung) |
-| `GET /api/v1/log?limit=n` | letzte Anfragen |
+| `GET /api/v1/log?limit=n` | Anfragen, neueste zuerst. Optional q (Teil der Domain oder des Geräts), device, action (block oder allow), since (Unix-Sekunden), before (Wert von next aus der letzten Antwort). Antwort: events und next (Zahl für die nächste Seite oder null) |
 | `GET /api/v1/notifications` | offene Meldungen (neue Version, Empfehlung für den lokalen Resolver) und dessen Zustand |
 | `GET /api/v1/sync` | geteilter Stand für Folge-Nodes (ohne Admin-Passwort) |
 | `GET /api/v1/profiles` | alle Profile mit Geräten und Einstellungen |
