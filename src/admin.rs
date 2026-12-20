@@ -1882,8 +1882,14 @@ fn note_fail(client: &str, now: u64) {
 mod lock_tests {
     use super::*;
 
+    /// Die Fehlversuche liegen in einer gemeinsamen Tabelle; die Tests laufen nacheinander, sonst räumen sie sich gegenseitig ab.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn globale_zaehlung_sperrt_niemanden() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // 30+ Fehlversuche verschiedener Adressen sperren eine unbeteiligte Adresse nicht (kein Aussperren des Admins).
         for i in 0..GLOBAL_SOFT_FAILS + 5 {
             note_fail(&format!("fremd-{i}"), 5000);
@@ -1896,6 +1902,9 @@ mod lock_tests {
 
     #[test]
     fn sperre_nach_fehlversuchen_und_ablauf() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let c = "test-client-lock";
         assert!(!locked(c, 1000));
         for _ in 0..MAX_FAILS {
