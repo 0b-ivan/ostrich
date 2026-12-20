@@ -3,7 +3,7 @@
 //! von selbst umgeschaltet.
 use crate::app::App;
 use crate::querylog::now_secs;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -15,6 +15,12 @@ const SAMPLE_MAX: usize = 100;
 pub const SAMPLE_MIN: usize = 50;
 /// So lange läuft der Vergleich mindestens, bevor „warm“ gelten kann (Sekunden).
 pub const WARM_AFTER: u64 = 30 * 60;
+/// Je Profil: so viele der eigenen meistgefragten Domains werden Unbound vorgelegt und verglichen.
+const PROFILE_DOMAINS: usize = 150;
+/// Weniger eigene Domains reichen nicht für eine Aussage.
+const PROFILE_MIN_DOMAINS: usize = 30;
+const PROFILE_SAMPLE_MIN: usize = 30;
+const PROFILE_SAMPLE_MAX: usize = 60;
 const RELEASES: &str = "https://api.github.com/repos/0b-ivan/ostrich/releases/latest";
 
 #[derive(Default)]
@@ -33,6 +39,28 @@ struct Inner {
     last_preheat: u64,
     /// (lokaler Resolver ms, aktiver Upstream ms); beide haben geantwortet.
     samples: VecDeque<(Option<u32>, u32)>,
+    /// Vergleich mit dem Verkehr einzelner Profile (Schlüssel: Profilkennung).
+    profiles: HashMap<String, ProfWatch>,
+}
+
+/// Beobachtung für ein Profil: wie gut Unbound dessen eigene Domains beantwortet.
+#[derive(Default)]
+struct ProfWatch {
+    samples: VecDeque<(Option<u32>, u32)>,
+    since: u64,
+    warmed: u64,
+    domains: usize,
+}
+
+/// Gleiches Urteil wie beim Server: fast alle beantwortet, Zeit höchstens ein Viertel plus 10 ms über dem Vergleich.
+fn faster_enough(samples: &VecDeque<(Option<u32>, u32)>) -> bool {
+    let n = samples.len();
+    let ok = samples.iter().filter(|s| s.0.is_some()).count();
+    let med_l = median(samples.iter().filter_map(|s| s.0).collect());
+    let med_a = median(samples.iter().map(|s| s.1).collect());
+    n > 0
+        && ok * 100 / n >= 98
+        && matches!((med_l, med_a), (Some(l), Some(a)) if l as u64 * 4 <= a as u64 * 5 + 40)
 }
 
 pub struct Verdict {
@@ -85,6 +113,19 @@ impl Inner {
 impl Watch {
     pub fn verdict(&self) -> Verdict {
         self.inner.lock().unwrap().verdict(now_secs())
+    }
+
+    /// Hat Unbound von den eigenen Domains dieses Profils genug gelernt, um es zu empfehlen?
+    pub fn profile_warm(&self, id: &str) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.up == Some(true)
+            && g.profiles.get(id).is_some_and(|p| {
+                p.domains >= PROFILE_MIN_DOMAINS
+                    && p.samples.len() >= PROFILE_SAMPLE_MIN
+                    && p.warmed > 0
+                    && now_secs().saturating_sub(p.since) >= WARM_AFTER
+                    && faster_enough(&p.samples)
+            })
     }
 
     pub fn latest(&self) -> Option<String> {
@@ -215,6 +256,35 @@ fn device_notices(app: &App, user: &str) -> Vec<Notice> {
     v
 }
 
+/// Empfehlung „auf Unbound umschalten“ für Profile des Nutzers, deren eigener Verkehr in Unbound warm ist.
+fn profile_notices(app: &App, user: &str) -> Vec<Notice> {
+    use crate::admin::esc;
+    if app.cfg.shadow_upstream.is_empty() {
+        return vec![];
+    }
+    let st = app.store.snapshot();
+    st.profiles
+        .iter()
+        .filter(|p| {
+            p.owner.as_deref() == Some(user)
+                && !p.kid
+                && p.upstream.as_deref() != Some("unbound")
+                && app.watch.profile_warm(&p.id)
+        })
+        .map(|p| Notice {
+            id: format!("unbound-profile-{}", p.id),
+            title: format!("Unbound ist für „{}“ warm, Umschalten empfohlen", p.name),
+            text: "Der lokale Resolver kennt genug von deinem eigenen Verkehr und antwortet fast so schnell wie dein bisheriger Upstream. Mit Unbound sieht kein Anbieter mehr deine Domains. Fällt Unbound aus, antwortet der Upstream des Servers.".into(),
+            action: None,
+            dismissable: false,
+            extra: format!(
+                "<form method=\"post\" action=\"/notices/unbound-profile\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn\">[ Profil auf Unbound umschalten ]</button></form>",
+                esc(&p.id)
+            ),
+        })
+        .collect()
+}
+
 /// Meldungen für den Admin (alles).
 pub fn notices(app: &App) -> Vec<Notice> {
     notices_for(app, None)
@@ -226,10 +296,15 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
     if let Some(u) = member {
         let mut v = server_notices(app, false);
         v.extend(device_notices(app, u));
+        v.extend(profile_notices(app, u));
         return v;
     }
     let mut v = server_notices(app, true);
     v.extend(admin_notices(app));
+    // Ein SSO-Admin hat eigene Profile: Die Empfehlung für sie gilt auch für ihn.
+    if let Some(me) = crate::admin::me() {
+        v.extend(profile_notices(app, &me));
+    }
     v
 }
 
@@ -451,8 +526,107 @@ async fn shadow_loop(app: Arc<App>) {
                 }
             }
         }
+        profile_round(&app).await;
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
+}
+
+/// Je Profil: eigene meistgefragte Domains aus dem Log (nur Geräte dieses Profils) holen, Unbound damit
+/// vorwärmen und stichprobenweise mit dem Upstream des Profils vergleichen. Hat das Log keine Einträge
+/// (Log aus), gibt es keine Aussage. Die Domains verlassen den Server nicht und stehen nirgends in der Oberfläche.
+async fn profile_round(app: &Arc<App>) {
+    let target = crate::views::preset_url("unbound")
+        .unwrap_or_default()
+        .to_string();
+    let st = app.store.snapshot();
+    let active = app.upstream.active_url();
+    let now = now_secs();
+    {
+        let mut g = app.watch.inner.lock().unwrap();
+        g.profiles
+            .retain(|id, _| st.profiles.iter().any(|p| p.id == *id && !p.kid));
+    }
+    for p in st.profiles.iter().filter(|p| !p.kid).take(50) {
+        let current = p
+            .upstream
+            .as_deref()
+            .and_then(crate::views::preset_choice)
+            .map(|(_, u)| u)
+            .or_else(|| active.clone());
+        let Some(current) = current.filter(|c| *c != target) else {
+            app.watch.inner.lock().unwrap().profiles.remove(&p.id);
+            continue;
+        };
+        let devs: Vec<String> = st
+            .devices
+            .iter()
+            .filter(|d| d.profile == p.id)
+            .map(|d| d.name.clone())
+            .collect();
+        let names = profile_names(app, devs, now);
+        let warm_due = {
+            let mut g = app.watch.inner.lock().unwrap();
+            let w = g.profiles.entry(p.id.clone()).or_default();
+            w.domains = names.len();
+            if names.len() < PROFILE_MIN_DOMAINS {
+                w.samples.clear();
+                w.since = 0;
+                continue;
+            }
+            if w.since == 0 {
+                w.since = now;
+            }
+            now.saturating_sub(w.warmed) >= PREHEAT_EVERY
+        };
+        if warm_due {
+            warm_names(app, &target, &names).await;
+            if let Some(w) = app.watch.inner.lock().unwrap().profiles.get_mut(&p.id) {
+                w.warmed = now_secs();
+            }
+        }
+        for k in 0..5usize {
+            let name = &names[(now as usize).wrapping_add(k * 7919) % names.len()];
+            let (l, a) = tokio::join!(
+                app.upstream.time_url(&target, name),
+                app.upstream.time_url(&current, name)
+            );
+            if let Ok(a) = a
+                && let Some(w) = app.watch.inner.lock().unwrap().profiles.get_mut(&p.id)
+            {
+                w.samples.push_back((l.ok(), a));
+                while w.samples.len() > PROFILE_SAMPLE_MAX {
+                    w.samples.pop_front();
+                }
+            }
+        }
+    }
+}
+
+/// Die meistgefragten, nicht geblockten Domains dieser Geräte aus den letzten 7 Tagen.
+fn profile_names(app: &App, devices: Vec<String>, now: u64) -> Vec<String> {
+    if devices.is_empty() {
+        return vec![];
+    }
+    let q = crate::logdb::Query {
+        scope: crate::logdb::Scope::Devices(devices),
+        blocked: Some(false),
+        since: now.saturating_sub(7 * 86_400),
+        limit: 3000,
+        ..Default::default()
+    };
+    let Ok(rows) = app.log.search(&q) else {
+        return vec![];
+    };
+    let mut count: HashMap<String, u64> = HashMap::new();
+    for (_, e) in rows {
+        if e.qname.contains('.') {
+            *count.entry(e.qname.to_ascii_lowercase()).or_default() += 1;
+        }
+    }
+    crate::stats::top(&count, PROFILE_DOMAINS)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect()
 }
 
 fn top_names(app: &App) -> Vec<String> {
@@ -470,6 +644,15 @@ fn top_names(app: &App) -> Vec<String> {
 
 /// Die meistgefragten Domains dem lokalen Resolver vorlegen, damit sein Cache warm ist.
 async fn preheat(app: &Arc<App>, shadow: &str, names: &[String]) {
+    let ok = warm_names(app, shadow, names).await;
+    let mut g = app.watch.inner.lock().unwrap();
+    g.preheated = ok;
+    g.preheat_total = names.len();
+    g.last_preheat = now_secs();
+}
+
+/// Namen dem lokalen Resolver vorlegen (höchstens 4 gleichzeitig). Gibt die Zahl der beantworteten zurück.
+async fn warm_names(app: &Arc<App>, shadow: &str, names: &[String]) -> usize {
     let sem = Arc::new(tokio::sync::Semaphore::new(4));
     let mut set = tokio::task::JoinSet::new();
     for n in names {
@@ -485,10 +668,7 @@ async fn preheat(app: &Arc<App>, shadow: &str, names: &[String]) {
             ok += 1;
         }
     }
-    let mut g = app.watch.inner.lock().unwrap();
-    g.preheated = ok;
-    g.preheat_total = names.len();
-    g.last_preheat = now_secs();
+    ok
 }
 
 #[cfg(test)]
@@ -552,5 +732,54 @@ mod tests {
         let w = Watch::default();
         w.push(Some(5), 5);
         assert_eq!(w.verdict().samples, 1);
+    }
+
+    #[test]
+    fn profil_empfehlung_braucht_eigene_domains_proben_und_zeit() {
+        let w = Watch::default();
+        {
+            let mut g = w.inner.lock().unwrap();
+            g.up = Some(true);
+            let mut p = ProfWatch {
+                domains: PROFILE_MIN_DOMAINS,
+                since: 1,
+                warmed: 1,
+                ..Default::default()
+            };
+            for _ in 0..PROFILE_SAMPLE_MIN {
+                p.samples.push_back((Some(20), 30));
+            }
+            g.profiles.insert("anna".into(), p);
+        }
+        assert!(w.profile_warm("anna"));
+        assert!(!w.profile_warm("unbekannt"));
+        // zu wenige eigene Domains
+        w.inner
+            .lock()
+            .unwrap()
+            .profiles
+            .get_mut("anna")
+            .unwrap()
+            .domains = PROFILE_MIN_DOMAINS - 1;
+        assert!(!w.profile_warm("anna"));
+        // Unbound deutlich langsamer
+        {
+            let mut g = w.inner.lock().unwrap();
+            let p = g.profiles.get_mut("anna").unwrap();
+            p.domains = PROFILE_MIN_DOMAINS;
+            for s in &mut p.samples {
+                *s = (Some(300), 30);
+            }
+        }
+        assert!(!w.profile_warm("anna"));
+        // zu viele unbeantwortete
+        {
+            let mut g = w.inner.lock().unwrap();
+            let p = g.profiles.get_mut("anna").unwrap();
+            for (i, s) in p.samples.iter_mut().enumerate() {
+                *s = (if i % 5 == 0 { None } else { Some(20) }, 30);
+            }
+        }
+        assert!(!w.profile_warm("anna"));
     }
 }
