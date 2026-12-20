@@ -5,8 +5,6 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
-## [0.5.7] - 2026-12-20
-
 ### Behoben
 - Sicherheit: Mit dem alten gemeinsamen Schlüssel konnte man über den Namen in der Adresse (`/dns-query/<schlüssel>/<name>` bzw. `<name>--<schlüssel>.dns…`) das Profil eines echten Geräts wählen, etwa ein Kinderprofil umgehen. Der Name ist bei diesem Schlüssel jetzt nur noch ein Etikett mit `~` davor (klein geschrieben, z. B. `~handy`) und trifft nie ein Gerät. Log und Statistik zeigen solche Anfragen unter `~name`. Die Abschaltung des Altschlüssels (Einstellungen) bleibt der eigentliche Fix.
 
