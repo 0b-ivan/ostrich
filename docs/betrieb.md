@@ -68,7 +68,8 @@ Wichtig:
 
 ## Updates und Sicherung
 
-- Update mit dem fertigen Image: `docker compose pull && docker compose up -d` im Ordner `deploy/`. Hat sich etwas in `deploy/` geändert (neue Dienste wie Unbound, Konfigurationsdateien), vorher im Checkout `git pull`, sonst fehlen sie. `data/` bleibt erhalten. Das Compose-File nutzt einen festen Versions-Tag (`ghcr.io/0b-ivan/ostrich:0.6.0`). Zum Aktualisieren den Tag ändern, dann `pull` und `up -d`. `:latest` zeigt auf das letzte geprüfte Release, `:main` auf den ungeprüften Stand der Entwicklung (nicht für den Betrieb).
+- Update per Knopf: Unter „Meldungen“ (Glocke) steht bei einer neuen Version „Auf X.Y.Z aktualisieren“. Siehe [Update-Knopf](#update-knopf).
+- Update von Hand mit dem fertigen Image: im Ordner `deploy/` zuerst `git pull` (sonst fehlen neue Dienste oder Konfigurationsdateien), dann in `.env` `OSTRICH_VERSION=X.Y.Z` setzen, dann `docker compose pull && docker compose up -d`. `data/` bleibt erhalten. Ohne `OSTRICH_VERSION` gilt der feste Tag in `docker-compose.yml` (`ghcr.io/0b-ivan/ostrich:0.6.0`). `:latest` zeigt auf das letzte geprüfte Release, `:main` auf den ungeprüften Stand der Entwicklung (nicht für den Betrieb).
 - Sicherung vor jedem Update: `data/ostrich.db` (Profile, Geräte, Nutzer, Passwörter als Hash, Einstellungen) und `ostrich.toml`, am besten bei beendetem Ostrich kopieren (SQLite im WAL-Modus: die Dateien `ostrich.db-wal` und `-shm` gehören dazu). Oder als Textdatei: `ostrich state-export data/ sicherung.toml`. Stats und Cache sind verzichtbar.
 - Beim ersten Start einer Version mit SQLite wird eine vorhandene `data/state.toml` in `data/ostrich.db` übernommen (ältere Stände zum Profil „Standard“, ohne Verhaltensänderung) und in `state.toml.migrated` umbenannt. Sie bleibt als Sicherung liegen. Das Query-Log wird ebenso übernommen: alte `data/log/*.ndjson.gz` werden in `data/log.db` eingelesen und zu `*.ndjson.gz.imported` umbenannt. `log.db` ist verzichtbar (nur Verlauf). Für einen Rückweg die `.imported`-Dateien zurückbenennen, neuere Einträge gehen dabei verloren.
 - Der Container muss in `data/` schreiben dürfen (`ostrich.db`, `ostrich.db-wal`, `-shm`, `log.db`). Nach einem Fehler beim Start zuerst die Rechte von `data/` prüfen.
@@ -76,6 +77,22 @@ Wichtig:
 - Rollback auf eine Version ohne SQLite: Ostrich beenden, `ostrich state-export data/ data/state.toml` ausführen (zeigt den aktuellen Stand) und das Image-Tag auf den vorherigen Stand setzen. Wer nur die Datei aus der Übernahme will, kopiert `state.toml.migrated` zurück, verliert dann aber Änderungen seit dem Update.
 - Sicherung einspielen (Datei aus `data/backup/` oder `state-export`): Ostrich beenden, `ostrich state-import data/ <Datei.toml>`, starten.
 - Versionen und Änderungen: [Releases](https://github.com/0b-ivan/ostrich/releases) und `CHANGELOG.md`. Die Fußzeile der Oberfläche zeigt Version und Commit.
+
+## Update-Knopf
+
+Ostrich kann sich nicht selbst austauschen und bekommt bewusst keinen Docker-Zugriff: Der Docker-Socket ist Root auf dem Host, hinter einer Weboberfläche im Internet wäre ein Login-Fehler damit eine Übernahme des Servers. Stattdessen gibt es zwei Teile:
+
+- **Ostrich** legt nach dem Klick nur die Datei `data/update/request.json` ab (nur Admin, Same-Origin-Prüfung). Die Version muss die neueste sein, die Ostrich von GitHub kennt, und neuer als die laufende.
+- **Updater** (Container `updater`, Quelltext in `deploy/updater/`, ein Shell-Skript) hat keinen Port. Er ist der einzige mit Docker-Socket und holt die Datei ab. Ablauf: Version prüfen (Form `X.Y.Z`, veröffentlichtes Release bei GitHub, kein Entwurf, keine Vorabversion, neuer als die laufende, Anfrage nicht älter als 10 Minuten) → Image laden (scheitert das, wurde nichts verändert) → Ostrich anhalten → `data/` nach `data/backup/update-<alt>-<Zeit>.tar.gz` sichern (die letzten drei bleiben) → `OSTRICH_VERSION` in `.env` setzen → starten → `/healthz` von innen prüfen (drei grüne Antworten, kein Neustart des Containers, bis 150 s). Sonst: Ostrich anhalten, `data/` aus der Sicherung zurückspielen, alten Tag setzen, starten. Das Ergebnis (`data/update/status.json`) zeigt die Oberfläche unter „Meldungen“.
+
+Einrichten (einmal, auf dem Server): `git pull`, in `deploy/.env` `OSTRICH_DEPLOY_DIR=<absoluter Pfad von deploy/>` setzen, dann `docker compose up -d` (baut den Updater). Der Knopf erscheint, sobald der Updater läuft.
+
+Grenzen:
+- Getauscht wird nur das Image. Ändert ein Release Dateien in `deploy/` (Compose, Unbound), steht das in den Release-Notizen: dann vorher `git pull`.
+- Der Updater läuft als Root mit Docker-Socket und hat Netz nach außen (GitHub-Abfrage; das Image zieht der Docker-Daemon). Wer das nicht will, löscht den Block `updater` aus `docker-compose.yml`. Der Knopf verschwindet dann, Updates gehen von Hand.
+- Er rollt auf die Version davor zurück, nicht weiter. Das Ergebnis bei Misslingen steht unter „Meldungen“ und in `docker compose logs updater`.
+- Kommt nach dem Zurückrollen auch die alte Version nicht hoch, bleibt der Zustand stehen (Status „Fehlgeschlagen“, Sicherung liegt in `data/backup/`).
+- Zum Ausprobieren ohne Docker: `tests/updater.sh` (Docker-Stellvertreter).
 
 ## Rauchtest nach einem Update
 

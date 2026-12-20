@@ -50,9 +50,9 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Log** | RAM-Puffer live, dazu SQLite (`data/log.db`): durchsuchbar nach Domain, Gerät und Aktion über die ganze Aufbewahrungszeit mit „Ältere Anfragen“, Aufbewahrung einstellbar oder aus. Ein Block nennt seine Quelle (Liste, Kategorie, Dienst), und jede Zeile hat „Erlauben“ oder „Blocken“ auch am Handy |
 | **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde, geschätzte eingesparte Datenmenge insgesamt, je Profil und je Gerät (Schätzung, keine Messung) |
 | **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
-| **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser |
+| **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser. Apple-Profile werden mit dem TLS-Zertifikat signiert („Verifiziert“ statt „Nicht signiert“) |
 | **Bedienung** | Web-Oberfläche (auch am Handy) mit Startseite und den Reitern Log, Übersicht, Filter, Geräte, Nutzer-Menü für Einstellungen und Abmelden, REST-API, `ostrich ctl`, Prometheus-Metriken |
-| **Meldungen** | Glocke im Kopf: neue Version, Empfehlung für den lokalen Resolver (Unbound) |
+| **Meldungen** | Glocke im Kopf: neue Version (mit Update-Knopf), Empfehlung für den lokalen Resolver (Unbound) |
 | **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
 
 Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Betrieb als Dienst für Fremde.
@@ -122,8 +122,10 @@ Unter „Filter“ › „Profile“ legst du weitere Profile an (zum Beispiel �
 **Aktualisieren**
 
 ```sh
-docker compose pull && docker compose up -d     # im Ordner deploy/, vorher data/ostrich.db sichern und `git pull`
+git pull && docker compose pull && docker compose up -d     # im Ordner deploy/; Tag steuert OSTRICH_VERSION in .env
 ```
+
+Oder per Knopf: Glocke › Meldungen › „Auf X.Y.Z aktualisieren“. Ein kleiner Updater-Container (einziger mit Docker-Socket) sichert `data/`, tauscht das Image und rollt zurück, wenn die neue Version nicht gesund wird. Mehr in [Betrieb](docs/betrieb.md#update-knopf).
 
 Fertige Binaries für amd64 und arm64 und das Changelog stehen unter [Releases](https://github.com/0b-ivan/ostrich/releases).
 
