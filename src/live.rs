@@ -1,8 +1,8 @@
 //! Zur Laufzeit änderbare Einstellungen, die der Resolver ohne Sperre liest.
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -169,9 +169,10 @@ mod tests {
     fn slugs_and_rotation() {
         let s = new_slug();
         assert_eq!(s.len(), 8);
-        assert!(s
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)));
+        assert!(
+            s.bytes()
+                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
+        );
         assert_ne!(new_slug(), new_slug());
         let l = Live::new(
             BlockResponse::Null,

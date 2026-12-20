@@ -73,7 +73,7 @@ fn push(d: &str, set: &mut DomainSet) {
 }
 
 use crate::state::ListSrc;
-use crate::upstream::{fetch_text, HttpsClient};
+use crate::upstream::{HttpsClient, fetch_text};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 

@@ -2,7 +2,7 @@
 use crate::ident::parse_doh_path;
 use crate::resolver::Resolver;
 use crate::tls::TlsSet;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode};
@@ -85,7 +85,7 @@ pub async fn handle_from(
                     StatusCode::BAD_REQUEST,
                     "text/plain",
                     "bad dns param\n",
-                ))
+                ));
             }
         },
         Method::POST => {
@@ -108,7 +108,7 @@ pub async fn handle_from(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "text/plain",
                         "too large\n",
-                    ))
+                    ));
                 }
             }
         }
@@ -117,7 +117,7 @@ pub async fn handle_from(
                 StatusCode::METHOD_NOT_ALLOWED,
                 "text/plain",
                 "method\n",
-            ))
+            ));
         }
     };
     Ok(
@@ -219,22 +219,21 @@ pub(crate) async fn framed_conn<S>(
         {
             return;
         }
-        if let Some((key, access)) = &grant {
-            if res
+        if let Some((key, access)) = &grant
+            && res
                 .live
                 .authorize(key, crate::querylog::now_secs())
                 .as_ref()
                 != Some(access)
-            {
-                return;
-            }
+        {
+            return;
         }
         let out = match res.handle_from(&buf, device.as_deref(), peer, "DoT").await {
             Ok(o) => o,
             Err(e)
                 if e.starts_with("bad query") || e.starts_with("no ") || e.starts_with("not a") =>
             {
-                return
+                return;
             }
             Err(e) => {
                 eprintln!("fehler: {e}");
@@ -295,7 +294,7 @@ pub async fn serve_dot(
 #[cfg(test)]
 mod client_tests {
     use super::real_client;
-    use crate::acl::{default_nets, Acl};
+    use crate::acl::{Acl, default_nets};
 
     #[test]
     fn xff_nur_von_vertrauten_proxys() {

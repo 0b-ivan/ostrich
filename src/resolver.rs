@@ -5,7 +5,7 @@ use crate::geo::GeoHandle;
 use crate::inspect::check_answer;
 use crate::live::{BlockResponse, Live};
 use crate::profiles::{Compiled, Profiles};
-use crate::querylog::{now_secs, Detail, Event, QueryLog};
+use crate::querylog::{Detail, Event, QueryLog, now_secs};
 use crate::stats::Stats;
 use crate::upstream::Upstream;
 use arc_swap::ArcSwap;
@@ -108,10 +108,10 @@ fn describe(wire: &[u8]) -> (&'static str, u32, String) {
 
 impl Resolver {
     fn geo_record(&self, now: u64, answer: &[u8], name: &str, device: Option<&str>, cached: bool) {
-        if self.geo.enabled() {
-            if let Some(loc) = first_ip(answer).and_then(|ip| self.geo.lookup(ip)) {
-                self.geo.record(now, loc, device, name, cached);
-            }
+        if self.geo.enabled()
+            && let Some(loc) = first_ip(answer).and_then(|ip| self.geo.lookup(ip))
+        {
+            self.geo.record(now, loc, device, name, cached);
         }
     }
 
@@ -231,19 +231,19 @@ impl Resolver {
             }
             return block_message(&msg, q, self.live.block_response());
         }
-        if matches!(qt, RecordType::A | RecordType::AAAA | RecordType::HTTPS) {
-            if let Some(target) = crate::safesearch::target(&name, &prof.safe) {
-                let out = self.safe_answer(&msg, q, target, qt).await;
-                let detail = Detail {
-                    proto,
-                    src: "sichere suche",
-                    answer: format!("→ {target}"),
-                    ..Default::default()
-                };
-                self.log_event(now, device, &name, qt, false, "sichere-suche", detail);
-                self.stats.record(now, device, proto, &name, false, true);
-                return out;
-            }
+        if matches!(qt, RecordType::A | RecordType::AAAA | RecordType::HTTPS)
+            && let Some(target) = crate::safesearch::target(&name, &prof.safe)
+        {
+            let out = self.safe_answer(&msg, q, target, qt).await;
+            let detail = Detail {
+                proto,
+                src: "sichere suche",
+                answer: format!("→ {target}"),
+                ..Default::default()
+            };
+            self.log_event(now, device, &name, qt, false, "sichere-suche", detail);
+            self.stats.record(now, device, proto, &name, false, true);
+            return out;
         }
         let ok_reason = if verdict == Verdict::Allowed {
             "regel-allow"

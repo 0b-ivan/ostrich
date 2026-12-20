@@ -3,7 +3,7 @@
 //! (Rebinding) werden verworfen. Steht der Name der Anfrage auf Allow, wird nichts geprüft.
 use crate::filter::{Filter, Verdict};
 use hickory_proto::op::Message;
-use hickory_proto::rr::rdata::svcb::{SvcParamValue, SVCB};
+use hickory_proto::rr::rdata::svcb::{SVCB, SvcParamValue};
 use hickory_proto::rr::{Name, RData};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -142,7 +142,7 @@ mod tests {
     use crate::filter::DomainSet;
     use hickory_proto::op::{OpCode, Query, ResponseCode};
     use hickory_proto::rr::rdata::svcb::{SvcParamKey, SvcParamValue};
-    use hickory_proto::rr::rdata::{svcb::IpHint, A, AAAA, CNAME, HTTPS};
+    use hickory_proto::rr::rdata::{A, AAAA, CNAME, HTTPS, svcb::IpHint};
     use hickory_proto::rr::{Record, RecordType};
     use std::str::FromStr;
 

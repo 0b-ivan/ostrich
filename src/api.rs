@@ -2,10 +2,10 @@
 //! (Config `api_token`, mindestens 32 Zeichen, sonst aus). Kein Cookie, daher kein CSRF-Thema.
 use crate::app::App;
 use crate::querylog::{now_secs, to_json};
-use crate::state::{normalize_pattern, ListSrc, Rule, RuleKind};
+use crate::state::{ListSrc, Rule, RuleKind, normalize_pattern};
 use hyper::{Method, StatusCode};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 pub const MIN_TOKEN: usize = 32;
@@ -50,32 +50,100 @@ struct Url {
 /// (`UPDATE_DOCS=1 cargo test --test docs`); ein Test stellt sicher, dass jeder Pfad hier steht.
 pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/v1/status", "Zähler von heute, Version"),
-    ("GET", "/api/v1/stats?days=1..30", "Zähler, Top-Domains und geschätzte Ersparnis (`saved_bytes_estimate`, nur Schätzung)"),
+    (
+        "GET",
+        "/api/v1/stats?days=1..30",
+        "Zähler, Top-Domains und geschätzte Ersparnis (`saved_bytes_estimate`, nur Schätzung)",
+    ),
     ("GET", "/api/v1/log?limit=n", "letzte Anfragen"),
-    ("GET", "/api/v1/sync", "geteilter Stand für Folge-Nodes (ohne Admin-Passwort)"),
-    ("GET", "/api/v1/profiles", "alle Profile mit Geräten und Einstellungen"),
-    ("POST", "/api/v1/profiles", "`{\"name\":\"Kinder\",\"from\":\"standard\"}` (`from` optional, kopiert ein Profil)"),
-    ("POST", "/api/v1/profiles/rename", "`{\"id\":\"kinder\",\"name\":\"Kids\"}`"),
-    ("DELETE", "/api/v1/profiles?id=kinder", "Profil löschen, seine Geräte wechseln zu „standard“"),
-    ("GET", "/api/v1/profile?profile=kinder", "ein Profil im Detail"),
+    (
+        "GET",
+        "/api/v1/sync",
+        "geteilter Stand für Folge-Nodes (ohne Admin-Passwort)",
+    ),
+    (
+        "GET",
+        "/api/v1/profiles",
+        "alle Profile mit Geräten und Einstellungen",
+    ),
+    (
+        "POST",
+        "/api/v1/profiles",
+        "`{\"name\":\"Kinder\",\"from\":\"standard\"}` (`from` optional, kopiert ein Profil)",
+    ),
+    (
+        "POST",
+        "/api/v1/profiles/rename",
+        "`{\"id\":\"kinder\",\"name\":\"Kids\"}`",
+    ),
+    (
+        "DELETE",
+        "/api/v1/profiles?id=kinder",
+        "Profil löschen, seine Geräte wechseln zu „standard“",
+    ),
+    (
+        "GET",
+        "/api/v1/profile?profile=kinder",
+        "ein Profil im Detail",
+    ),
     ("GET", "/api/v1/users", "Nutzer mit Profilen"),
-    ("POST", "/api/v1/users", "`{\"id\":\"anna\",\"password\":\"…(mind. 10 Zeichen)\",\"kid\":false}`"),
-    ("POST", "/api/v1/users/password", "`{\"id\":\"anna\",\"password\":\"…\"}`"),
-    ("DELETE", "/api/v1/users?id=anna", "Nutzer löschen, Profile gehen an den Admin"),
+    (
+        "POST",
+        "/api/v1/users",
+        "`{\"id\":\"anna\",\"password\":\"…(mind. 10 Zeichen)\",\"kid\":false}`",
+    ),
+    (
+        "POST",
+        "/api/v1/users/password",
+        "`{\"id\":\"anna\",\"password\":\"…\"}`",
+    ),
+    (
+        "DELETE",
+        "/api/v1/users?id=anna",
+        "Nutzer löschen, Profile gehen an den Admin",
+    ),
     ("GET", "/api/v1/devices", "Geräte mit Profil"),
-    ("POST", "/api/v1/devices/profile", "`{\"name\":\"handy\",\"profile\":\"kinder\"}`"),
+    (
+        "POST",
+        "/api/v1/devices/profile",
+        "`{\"name\":\"handy\",\"profile\":\"kinder\"}`",
+    ),
     ("GET", "/api/v1/rules", "Regeln"),
-    ("POST", "/api/v1/rules", "`{\"kind\":\"allow|deny\",\"pattern\":\"x.com\"}`"),
+    (
+        "POST",
+        "/api/v1/rules",
+        "`{\"kind\":\"allow|deny\",\"pattern\":\"x.com\"}`",
+    ),
     ("DELETE", "/api/v1/rules?pattern=x.com", "Regel löschen"),
     ("GET", "/api/v1/lists", "Listen mit Status"),
-    ("POST", "/api/v1/lists", "`{\"name\":\"…\",\"url\":\"https://…\"}`"),
+    (
+        "POST",
+        "/api/v1/lists",
+        "`{\"name\":\"…\",\"url\":\"https://…\"}`",
+    ),
     ("DELETE", "/api/v1/lists?url=…", "Liste entfernen"),
     ("POST", "/api/v1/lists/toggle", "`{\"url\":\"…\"}`"),
     ("POST", "/api/v1/lists/reload", "Listen neu laden"),
-    ("POST", "/api/v1/categories", "`{\"id\":\"werbung\",\"enabled\":true}`"),
-    ("POST", "/api/v1/services", "`{\"id\":\"tiktok\",\"enabled\":true}`"),
-    ("POST", "/api/v1/safesearch", "`{\"google\":true,\"bing\":true,\"duckduckgo\":true,\"youtube\":0|1|2}`, alle Felder optional"),
-    ("POST", "/api/v1/rebinding", "`{\"enabled\":true|false|null}` (`null` = Wert aus der Konfiguration)"),
+    (
+        "POST",
+        "/api/v1/categories",
+        "`{\"id\":\"werbung\",\"enabled\":true}`",
+    ),
+    (
+        "POST",
+        "/api/v1/services",
+        "`{\"id\":\"tiktok\",\"enabled\":true}`",
+    ),
+    (
+        "POST",
+        "/api/v1/safesearch",
+        "`{\"google\":true,\"bing\":true,\"duckduckgo\":true,\"youtube\":0|1|2}`, alle Felder optional",
+    ),
+    (
+        "POST",
+        "/api/v1/rebinding",
+        "`{\"enabled\":true|false|null}` (`null` = Wert aus der Konfiguration)",
+    ),
 ];
 
 /// Profil aus `?profile=` (Vorgabe: Standard). `None` = unbekannt.
@@ -542,7 +610,9 @@ pub async fn handle(
         }
         (Method::POST, "/api/v1/safesearch") => {
             let Ok(n) = serde_json::from_slice::<SafeSearchSet>(body) else {
-                return bad("erwartet {\"google\":true,\"bing\":false,\"duckduckgo\":false,\"youtube\":0|1|2} (alle optional)");
+                return bad(
+                    "erwartet {\"google\":true,\"bing\":false,\"duckduckgo\":false,\"youtube\":0|1|2} (alle optional)",
+                );
             };
             if n.youtube.is_some_and(|y| y > 2) {
                 return bad("youtube: 0 (aus), 1 (moderat) oder 2 (streng)");

@@ -114,8 +114,10 @@ mod tests {
         }
         assert!(Cidr::parse("1.2.3.4/33").is_err());
         assert!(Acl::parse(&["x".into()]).is_err());
-        assert!(Cidr::parse("203.0.113.7")
-            .unwrap()
-            .contains("203.0.113.7".parse().unwrap()));
+        assert!(
+            Cidr::parse("203.0.113.7")
+                .unwrap()
+                .contains("203.0.113.7".parse().unwrap())
+        );
     }
 }

@@ -3,8 +3,8 @@
 //! Der Admin (Config `admin_user`) darf alles. Ein Mitglied sieht und ändert nur Profile, die ihm gehören,
 //! und die Geräte dieser Profile. Kinderprofile ändert nur der Admin.
 
-use crate::admin::{esc, page, Mode, Resp};
-use crate::state::{State, STANDARD};
+use crate::admin::{Mode, Resp, esc, page};
+use crate::state::{STANDARD, State};
 use std::collections::HashMap;
 
 /// Höchstzahl Profile und Geräte je Mitglied.
@@ -125,10 +125,10 @@ pub fn check(
             if own_profiles >= MAX_PROFILES {
                 return Err("Zu viele Profile");
             }
-            if let Some(src) = get("from").strip_prefix("copy:") {
-                if mine(st, user, src).is_none() {
-                    return Err("Fremdes Profil");
-                }
+            if let Some(src) = get("from").strip_prefix("copy:")
+                && mine(st, user, src).is_none()
+            {
+                return Err("Fremdes Profil");
             }
         }
         "/profiles/rename" | "/profiles/delete" | "/profiles/confirm" => {

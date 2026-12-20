@@ -1,5 +1,5 @@
 //! Seiten Statistik, Karte und Einstellungen.
-use crate::admin::{esc, page, page_head, Mode, Resp};
+use crate::admin::{Mode, Resp, esc, page, page_head};
 use crate::app::App;
 use crate::querylog::{now_secs, time_string};
 use crate::stats::{quantile_us, top};
@@ -59,11 +59,7 @@ fn ms_parts(us: Option<u64>) -> (String, &'static str) {
 
 pub(crate) fn ms_text(us: Option<u64>) -> String {
     let (n, u) = ms_parts(us);
-    if u.is_empty() {
-        n
-    } else {
-        format!("{n} {u}")
-    }
+    if u.is_empty() { n } else { format!("{n} {u}") }
 }
 
 /// Große Kennzahl: Zahl, kleine Einheit dahinter (nie umbrochen), Beschriftung, optionaler Zusatz.
@@ -71,7 +67,11 @@ fn kpi(value: &str, unit: &str, label: &str, sub: &str) -> String {
     format!(
         "<div class=\"kpi\"><div class=\"v\">{}<span class=\"u\">{}</span></div><div class=\"l\">{}</div><div class=\"s\">{}</div></div>",
         esc(value),
-        if unit.is_empty() { String::new() } else { format!(" {}", esc(unit)) },
+        if unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", esc(unit))
+        },
         esc(label),
         esc(sub)
     )
@@ -180,12 +180,14 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let st = app.upstream.status_full();
     body.push_str("<h2>Upstream</h2><table>");
     for (i, t) in st.iter().enumerate() {
-        let mut state = vec![match (t.ok, t.active) {
-            (true, true) => "aktiv",
-            (true, false) => "bereit",
-            _ => "ausgefallen",
-        }
-        .to_string()];
+        let mut state = vec![
+            match (t.ok, t.active) {
+                (true, true) => "aktiv",
+                (true, false) => "bereit",
+                _ => "ausgefallen",
+            }
+            .to_string(),
+        ];
         if let Some(m) = t.ms {
             state.push(format!("{m} ms"));
         }
@@ -407,12 +409,14 @@ fn server_panel(app: &App, now: u64, close: &str) -> String {
     ]));
     let mut rows: Vec<(String, String)> = vec![];
     for (i, t) in app.upstream.status_full().iter().enumerate() {
-        let mut state = vec![match (t.ok, t.active) {
-            (true, true) => "aktiv",
-            (true, false) => "bereit",
-            _ => "ausgefallen",
-        }
-        .to_string()];
+        let mut state = vec![
+            match (t.ok, t.active) {
+                (true, true) => "aktiv",
+                (true, false) => "bereit",
+                _ => "ausgefallen",
+            }
+            .to_string(),
+        ];
         if let Some(m) = t.ms {
             state.push(format!("{m} ms"));
         }
@@ -523,7 +527,7 @@ pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
 }
 
 pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
-    use crate::worldmap::{render, Client, Scene, Target, View};
+    use crate::worldmap::{Client, Scene, Target, View, render};
     let hours: u64 = if q.get("h").map(String::as_str) == Some("1") {
         1
     } else {
@@ -724,19 +728,19 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             .map(|e| ago(now.saturating_sub(e.ts)))
             .unwrap_or_else(|| "–".into());
         body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{}</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div>", esc(dev), mk(view, false)));
-        if let Some(c) = clients.iter().find(|c| c.names.iter().any(|n| n == dev)) {
-            if c.names.len() > 1 {
-                body.push_str("<p class=\"zoombar\">");
-                for n in &c.names {
-                    body.push_str(&format!(
-                        "<a class=\"btn sm\" href=\"{}&amp;dev={}\">[ {} ]</a>",
-                        mk(view, false),
-                        crate::worldmap::urlenc(n),
-                        esc(n)
-                    ));
-                }
-                body.push_str("</p>");
+        if let Some(c) = clients.iter().find(|c| c.names.iter().any(|n| n == dev))
+            && c.names.len() > 1
+        {
+            body.push_str("<p class=\"zoombar\">");
+            for n in &c.names {
+                body.push_str(&format!(
+                    "<a class=\"btn sm\" href=\"{}&amp;dev={}\">[ {} ]</a>",
+                    mk(view, false),
+                    crate::worldmap::urlenc(n),
+                    esc(n)
+                ));
             }
+            body.push_str("</p>");
         }
         body.push_str(&counters(&[
             (num(log_ev.len() as u64), "Anfragen im Log"),
@@ -1004,9 +1008,15 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("eingabe") => "Ungültige Eingabe.",
         Some("gespeichert") => "Gespeichert.",
         Some("geloescht") => "Gelöscht.",
-        Some("up_url") => "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host).",
-        Some("up_test") => "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen.",
-        Some("up_test_fb") => "Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.",
+        Some("up_url") => {
+            "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host)."
+        }
+        Some("up_test") => {
+            "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen."
+        }
+        Some("up_test_fb") => {
+            "Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen."
+        }
         Some("rotiert") => "Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage.",
         _ => "",
     };
@@ -1131,12 +1141,14 @@ fn upstream_fields(app: &App) -> String {
         let state = match cur {
             None => "<span class=\"mute\">kein Ausweichziel</span>".to_string(),
             Some(c) => {
-                let mut t = vec![if c.ok {
-                    "erreichbar"
-                } else {
-                    "zuletzt ausgefallen"
-                }
-                .to_string()];
+                let mut t = vec![
+                    if c.ok {
+                        "erreichbar"
+                    } else {
+                        "zuletzt ausgefallen"
+                    }
+                    .to_string(),
+                ];
                 if let Some(ms) = c.ms {
                     t.push(format!("{ms} ms"));
                 }

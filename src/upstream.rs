@@ -4,10 +4,10 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::client::legacy::{connect::HttpConnector, Client};
+use hyper_util::client::legacy::{Client, connect::HttpConnector};
 use hyper_util::rt::TokioExecutor;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 pub type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
@@ -340,10 +340,10 @@ fn validate_with(s: &str, max_len: usize) -> Result<String, String> {
     if host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
         return Err("lokaler Host nicht erlaubt".into());
     }
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        if private_ip(ip) {
-            return Err("private oder lokale Adresse nicht erlaubt".into());
-        }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>()
+        && private_ip(ip)
+    {
+        return Err("private oder lokale Adresse nicht erlaubt".into());
     }
     Ok(s.to_string())
 }

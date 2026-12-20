@@ -69,10 +69,8 @@ impl Tz {
             && name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "/_-+".contains(c));
-        if safe {
-            if let Ok(b) = std::fs::read(format!("/usr/share/zoneinfo/{name}")) {
-                return Tz::from_tzif(name, &b);
-            }
+        if safe && let Ok(b) = std::fs::read(format!("/usr/share/zoneinfo/{name}")) {
+            return Tz::from_tzif(name, &b);
         }
         // Kein Dateiname: als POSIX-TZ-String versuchen.
         match parse_posix(name) {
@@ -225,11 +223,7 @@ impl Rule {
         } else {
             ts >= start || ts < end
         };
-        if dst {
-            self.dst
-        } else {
-            self.std
-        }
+        if dst { self.dst } else { self.std }
     }
 }
 
@@ -321,7 +315,7 @@ mod tests {
         let tz = Tz::load(BERLIN).unwrap();
         assert_eq!(off(&tz, 1_766_155_980), 1); // 2025-12-19 14:33 UTC
         assert_eq!(off(&tz, 1_783_000_000), 2); // Juli 2026
-                                                // 2026: Umstellung am 29.3. um 01:00 UTC und am 25.10. um 01:00 UTC
+        // 2026: Umstellung am 29.3. um 01:00 UTC und am 25.10. um 01:00 UTC
         assert_eq!(off(&tz, 1_774_746_000 - 1), 1);
         assert_eq!(off(&tz, 1_774_746_000), 2);
         assert_eq!(off(&tz, 1_792_890_000 - 1), 2);

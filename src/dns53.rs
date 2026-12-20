@@ -59,7 +59,7 @@ pub async fn serve_udp(sock: UdpSocket, res: Arc<Resolver>, acl: Acl) {
                         || e.starts_with("no ")
                         || e.starts_with("not a") =>
                 {
-                    return
+                    return;
                 }
                 Err(e) => {
                     eprintln!("fehler: {e}");

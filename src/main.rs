@@ -1,11 +1,11 @@
 use arc_swap::ArcSwap;
 use ostrich::{
     admin::{self, Mode},
-    app::{compile_profiles, App},
-    auth::{hash_password, random_hex, Sessions},
+    app::{App, compile_profiles},
+    auth::{Sessions, hash_password, random_hex},
     config::Config,
     net,
-    querylog::{now_secs, QueryLog},
+    querylog::{QueryLog, now_secs},
     resolver::Resolver,
     state::{ListSrc, Rule, RuleKind, State, Store},
     upstream,
@@ -324,7 +324,9 @@ async fn run() -> Result<(), String> {
         cfg.listen,
         if tls.is_some() { "https" } else { "http" }
     );
-    eprintln!("DoH-Pfad: /dns-query/<schlüssel> (Schlüssel je Gerät unter „Geräte“, der gemeinsame Schlüssel unter „Einstellungen“)");
+    eprintln!(
+        "DoH-Pfad: /dns-query/<schlüssel> (Schlüssel je Gerät unter „Geräte“, der gemeinsame Schlüssel unter „Einstellungen“)"
+    );
     let mut tasks = vec![tokio::spawn(net::serve(doh, tls.clone(), resolver.clone()))];
     if let Some(t) = &tls {
         tasks.push(tokio::spawn(ostrich::acme::renew_loop(

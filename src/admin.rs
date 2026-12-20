@@ -1,8 +1,8 @@
 //! Admin-Oberfläche: serverseitiges HTML, kein JavaScript. Seiten: Log, Regeln, Listen, Geräte.
 use crate::app::App;
 use crate::auth::verify_password;
-use crate::querylog::{now_secs, time_string, Event};
-use crate::state::{normalize_pattern, ListSrc, Rule, RuleKind};
+use crate::querylog::{Event, now_secs, time_string};
+use crate::state::{ListSrc, Rule, RuleKind, normalize_pattern};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode};
@@ -528,19 +528,20 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
     if mode == Mode::Local && path == "/login" {
         return login(&app, &method, &form, &login_ctx).await;
     }
-    if mode == Mode::Local && method == Method::GET {
-        if let Some(tok) = path.strip_prefix("/s/") {
-            return match crate::setup::take(tok, now_secs()).and_then(|(dev, key)| {
-                crate::views::mobileconfig(&app, &key, &dev).map(|x| (dev, x))
-            }) {
-                Some((dev, xml)) => profile_response(&dev, xml),
-                None => resp(
-                    StatusCode::NOT_FOUND,
-                    "text/plain",
-                    "Link abgelaufen oder schon benutzt\n",
-                ),
-            };
-        }
+    if mode == Mode::Local
+        && method == Method::GET
+        && let Some(tok) = path.strip_prefix("/s/")
+    {
+        return match crate::setup::take(tok, now_secs())
+            .and_then(|(dev, key)| crate::views::mobileconfig(&app, &key, &dev).map(|x| (dev, x)))
+        {
+            Some((dev, xml)) => profile_response(&dev, xml),
+            None => resp(
+                StatusCode::NOT_FOUND,
+                "text/plain",
+                "Link abgelaufen oder schon benutzt\n",
+            ),
+        };
     }
     if !authed {
         return redirect("/login", None);
@@ -1787,7 +1788,10 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
 <form method=\"get\" action=\"/log\" class=\"logfilter\" id=\"logfilter\"><select name=\"aktion\" aria-label=\"Aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select>\
 <select name=\"geraet\" aria-label=\"Gerät\"><option value=\"\">Alle Geräte</option>{dev_opts}</select>\
 <input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\" aria-label=\"Suche\" autocomplete=\"off\"><button class=\"btn small jsoff\">[ Filtern ]</button></form>",
-        a1 = sel("alle", aktion), a2 = sel("geblockt", aktion), a3 = sel("erlaubt", aktion), qv = esc(&suche)
+        a1 = sel("alle", aktion),
+        a2 = sel("geblockt", aktion),
+        a3 = sel("erlaubt", aktion),
+        qv = esc(&suche)
     );
     let mut inner = format!(
         "<p class=\"mute logcount\">{} heute · {} geblockt ({} %)</p>",
@@ -1848,7 +1852,9 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
 fn rules_page(app: &App, pid: &str, fehler: Option<&str>, mode: Mode) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
-    let mut body = String::from("<div class=\"row\"><h1>Regeln</h1></div><p class=\"mute\">Erlauben gewinnt vor Blocken, Blocken vor den Listen. Gilt auch für Subdomains.</p>");
+    let mut body = String::from(
+        "<div class=\"row\"><h1>Regeln</h1></div><p class=\"mute\">Erlauben gewinnt vor Blocken, Blocken vor den Listen. Gilt auch für Subdomains.</p>",
+    );
     if fehler.is_some() {
         body.push_str(
             "<p class=\"notice\">Das ist keine gültige Domain (Beispiel: ads.example.com).</p>",
@@ -1909,13 +1915,12 @@ fn timing_select(st: &crate::state::State, p: &crate::state::Profile, id: &str) 
             (Some(t), Some((m, sid))) => t.schedule == sid && (m == "out") == t.invert,
             _ => false,
         };
-        if on {
-            " selected"
-        } else {
-            ""
-        }
+        if on { " selected" } else { "" }
     };
-    let mut o = format!("<form method=\"post\" action=\"/lists/timing\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><select name=\"value\" data-auto aria-label=\"Zeitplan\"><option value=\"\"{}>immer gesperrt</option>", sel(""));
+    let mut o = format!(
+        "<form method=\"post\" action=\"/lists/timing\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><select name=\"value\" data-auto aria-label=\"Zeitplan\"><option value=\"\"{}>immer gesperrt</option>",
+        sel("")
+    );
     for s in &st.schedules {
         let (a, b) = (format!("in:{}", s.id), format!("out:{}", s.id));
         o.push_str(&format!(
@@ -2015,7 +2020,9 @@ fn categories_html(
 
 /// Dienste sperren: ein Schalter je Dienst, mit optionalem Zeitplan.
 fn services_html(st: &crate::state::State, p: &crate::state::Profile) -> String {
-    let mut o = String::from("<h2>Dienste sperren</h2><p class=\"mute\">Sperrt die bekannten Adressen eines Dienstes samt Unteradressen. Die Listen pflege ich von Hand, sie sind nicht vollständig. Apps mit eigenen Servern oder fest eingebauten Adressen kann DNS nicht aufhalten.</p>");
+    let mut o = String::from(
+        "<h2>Dienste sperren</h2><p class=\"mute\">Sperrt die bekannten Adressen eines Dienstes samt Unteradressen. Die Listen pflege ich von Hand, sie sind nicht vollständig. Apps mit eigenen Servern oder fest eingebauten Adressen kann DNS nicht aufhalten.</p>",
+    );
     let mut group = "";
     for sv in crate::catalog::SERVICES
         .iter()
@@ -2104,7 +2111,9 @@ fn security_page(app: &App, pid: &str, mode: Mode) -> Resp {
 /// Sichere Suche: ein Schalter je Suchmaschine, YouTube dreistufig.
 fn safesearch_html(p: &crate::state::Profile) -> String {
     let ss = p.safesearch;
-    let mut o = String::from("<h2>Sichere Suche</h2><p class=\"mute\">Erzwingt die gefilterte Suche bei der Suchmaschine, für alle Geräte. Ostrich schreibt dazu die Adresse der Suche auf deren Filteradresse um. Browser mit eigenem DNS-über-HTTPS umgehen das.</p><ul class=\"cats\">");
+    let mut o = String::from(
+        "<h2>Sichere Suche</h2><p class=\"mute\">Erzwingt die gefilterte Suche bei der Suchmaschine, für alle Geräte. Ostrich schreibt dazu die Adresse der Suche auf deren Filteradresse um. Browser mit eigenem DNS-über-HTTPS umgehen das.</p><ul class=\"cats\">",
+    );
     for (id, name, on) in [
         ("google", "Google", ss.google),
         ("bing", "Bing", ss.bing),
@@ -2134,7 +2143,9 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
 
 /// Zeitpläne anlegen und löschen.
 fn schedules_html(st: &crate::state::State, bad: bool) -> String {
-    let mut o = String::from("<h2>Zeitpläne</h2><p class=\"mute\">Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.</p>");
+    let mut o = String::from(
+        "<h2>Zeitpläne</h2><p class=\"mute\">Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.</p>",
+    );
     if bad {
         o.push_str("<p class=\"notice\">Zeitplan nicht angelegt: Name, mindestens ein Tag und zwei verschiedene Uhrzeiten nötig.</p>");
     }
