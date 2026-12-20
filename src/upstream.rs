@@ -237,7 +237,8 @@ async fn plain_dns(addr: &str, wire: &[u8], secs: u64) -> Result<Vec<u8>, String
         sock.send(wire)
             .await
             .map_err(|e| format!("upstream: {e}"))?;
-        let mut buf = vec![0u8; 65_535];
+        // Die Anfrage nennt höchstens 1232 Byte (EDNS); mehr schickt ein Resolver per UDP nicht, sonst kommt TC und TCP.
+        let mut buf = vec![0u8; 4096];
         let n = sock
             .recv(&mut buf)
             .await
