@@ -64,7 +64,7 @@ Geblockte Domains vorab einmal zu laden, um die Größe zu messen, taugt nicht: 
 ## Admin-Oberfläche, API
 
 - Serverseitig erzeugtes HTML (`src/views.rs`, `src/admin.rs`), CSS und Schrift sind eingebettet. Diagramme (`src/charts.rs`) sind serverseitiges SVG ohne Skript. Die Content-Security-Policy erlaubt kein Inline-CSS, deshalb nur SVG-Attribute.
-- Anmeldung: Passwort (PBKDF2-SHA256 gehasht im `state.toml`) für den Admin und für Nutzer, Sitzungs-Cookie, Sperre nach Fehlversuchen (die Gegenstelle kommt aus der Verbindung, `X-Forwarded-For` zählt nur von `trusted_proxies`), Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung (dann ist man Admin).
+- Anmeldung: Passwort (PBKDF2-SHA256, 600 000 Runden, gehasht im `state.toml`; ältere Hashes werden beim Login erneuert) für den Admin und für Nutzer, Sitzungs-Cookie, Sperre je Adresse nach 5 Fehlversuchen für 15 Minuten, bei vielen Fehlversuchen insgesamt nur stärkere Bremse, nie eine Sperre für alle (die Gegenstelle kommt aus der Verbindung, `X-Forwarded-For` zählt nur von `trusted_proxies`), Origin-Prüfung bei POST. Alternativ Cloudflare Access mit JWT-Prüfung (dann ist man Admin).
 - REST-API (`src/api.rs`): Bearer-Token, kein Cookie, daher kein CSRF-Thema. Die CLI (`src/ctl.rs`) ist ein dünner Client darauf.
 
 ## Karte

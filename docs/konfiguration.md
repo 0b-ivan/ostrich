@@ -38,7 +38,7 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 
 ## Admin-Oberfläche
 
-- Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre nach mehreren Fehlversuchen, Secure-Cookie hinter HTTPS-Proxy.
+- Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre je Adresse nach 5 Fehlversuchen (15 Minuten), Secure-Cookie hinter HTTPS-Proxy.
 - Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
 - Fünf Reiter mit zweiter Leiste: Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte, Einstellungen (Allgemein, Nutzer). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
 
