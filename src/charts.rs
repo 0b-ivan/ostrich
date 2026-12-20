@@ -1,6 +1,6 @@
 //! Diagramme als SVG, serverseitig gezeichnet (kein Skript). Nur Attribute, kein `style` (die CSP erlaubt
 //! kein Inline-CSS). Farben wie die Oberfläche: Weiß, Grautöne, kein Akzent.
-use crate::stats::{quantile_us, Point, BOUNDS_US, BUCKETS};
+use crate::stats::{BOUNDS_US, BUCKETS, Point, quantile_us};
 use std::fmt::Write;
 
 const LEFT: f64 = 38.0;

@@ -6,7 +6,7 @@ use crate::geo::GeoHandle;
 use crate::live::Live;
 use crate::profiles::{Compiled, Profiles};
 use crate::querylog::QueryLog;
-use crate::state::{normalize_pattern, ListSrc, Profile, RuleKind, State, Store};
+use crate::state::{ListSrc, Profile, RuleKind, State, Store, normalize_pattern};
 use crate::stats::Stats;
 use crate::upstream::HttpsClient;
 use arc_swap::ArcSwap;

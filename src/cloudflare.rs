@@ -1,6 +1,6 @@
 //! Minimaler Cloudflare-DNS-Client: TXT-Records für ACME DNS-01 anlegen und löschen.
-use crate::upstream::{request, HttpsClient};
-use serde_json::{json, Value};
+use crate::upstream::{HttpsClient, request};
+use serde_json::{Value, json};
 
 const API: &str = "https://api.cloudflare.com/client/v4";
 

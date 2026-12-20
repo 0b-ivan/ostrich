@@ -1,6 +1,6 @@
 //! Oberfläche für Profile: Umschalter auf den Seiten Regeln, Listen und Sicherheit sowie die Seite „Profile“.
-use crate::admin::{esc, page, with_profile_forms, with_profile_url, Mode, Resp};
-use crate::state::{Profile, State, STANDARD};
+use crate::admin::{Mode, Resp, esc, page, with_profile_forms, with_profile_url};
+use crate::state::{Profile, STANDARD, State};
 
 /// Höchstzahl der Profile. Jedes kostet nur Einstellungen, die Listen werden geteilt, aber die Bedienung soll übersichtlich bleiben.
 pub const MAX_PROFILES: usize = 12;
@@ -45,7 +45,9 @@ pub fn devices_of<'a>(st: &'a State, id: &str) -> Vec<&'a str> {
 
 /// Umschalter oben auf Regeln, Listen und Sicherheit.
 pub fn bar(st: &State, pid: &str, base: &str) -> String {
-    let mut o = String::from("<div class=\"pbar\"><span class=\"lbl\">Profil</span><nav class=\"tabs\" aria-label=\"Profil\">");
+    let mut o = String::from(
+        "<div class=\"pbar\"><span class=\"lbl\">Profil</span><nav class=\"tabs\" aria-label=\"Profil\">",
+    );
     for p in &st.profiles {
         o.push_str(&format!(
             "<a href=\"{}\"{}>{}</a>",
@@ -120,7 +122,9 @@ fn summary(p: &Profile) -> String {
 }
 
 pub fn profiles_page(st: &State, error: Option<&str>, mode: Mode) -> Resp {
-    let mut body = String::from("<div class=\"row\"><h1>Profile</h1></div><p class=\"mute\">Ein Profil bündelt Regeln, Listen, Dienste, Sicherheit, Sichere Suche und Zeitpläne. Jedes Gerät gehört zu genau einem Profil. Geräte ordnest du unter „Geräte“ zu.</p>");
+    let mut body = String::from(
+        "<div class=\"row\"><h1>Profile</h1></div><p class=\"mute\">Ein Profil bündelt Regeln, Listen, Dienste, Sicherheit, Sichere Suche und Zeitpläne. Jedes Gerät gehört zu genau einem Profil. Geräte ordnest du unter „Geräte“ zu.</p>",
+    );
     match error {
         Some("name") => {
             body.push_str("<p class=\"notice\">Gib dem Profil einen Namen (bis 30 Zeichen).</p>")

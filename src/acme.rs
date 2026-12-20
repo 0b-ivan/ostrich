@@ -2,8 +2,8 @@
 use crate::cloudflare::Cloudflare;
 use crate::config::Config;
 use crate::querylog::now_secs;
-use crate::tls::{cert_not_after, TlsSet};
-use crate::upstream::{request, HttpsClient};
+use crate::tls::{TlsSet, cert_not_after};
+use crate::upstream::{HttpsClient, request};
 use instant_acme::{
     Account, AuthorizationStatus, ChallengeType, Identifier, LetsEncrypt, NewAccount, NewOrder,
     OrderStatus, RetryPolicy,
@@ -62,10 +62,9 @@ async fn wait_visible(client: &HttpsClient, name: &str, value: &str) {
             None,
         )
         .await
+            && body.contains(value)
         {
-            if body.contains(value) {
-                return;
-            }
+            return;
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
@@ -215,10 +214,8 @@ pub async fn renew_loop(cfg: Config, client: HttpsClient, tls: Arc<TlsSet>) {
     let acme = !cfg.acme_domain.is_empty();
     loop {
         tokio::time::sleep(Duration::from_secs(12 * 3600)).await;
-        if acme {
-            if let Err(e) = ensure(&cfg, &client).await {
-                eprintln!("acme: Erneuerung fehlgeschlagen: {e}");
-            }
+        if acme && let Err(e) = ensure(&cfg, &client).await {
+            eprintln!("acme: Erneuerung fehlgeschlagen: {e}");
         }
         match tls.reload() {
             Ok(()) => {}

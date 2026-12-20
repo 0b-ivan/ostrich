@@ -164,7 +164,7 @@ async fn blocks_and_passes() {
     assert_eq!(b[3] & 0x0f, 0);
 
     // GET mit ?dns=
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     let d = URL_SAFE_NO_PAD.encode(query("ads.example.com"));
     let (s, b) = c.get(&format!("{base}/dns-query/{slug}/tv?dns={d}")).await;
     assert_eq!(s, 200);
@@ -179,9 +179,10 @@ async fn blocks_and_passes() {
     let r = log.recent(10);
     assert_eq!(r.len(), 3);
     assert_eq!(r.iter().filter(|e| e.blocked).count(), 2);
-    assert!(r
-        .iter()
-        .any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked));
+    assert!(
+        r.iter()
+            .any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked)
+    );
 }
 
 fn tls() -> (Arc<ostrich::tls::TlsSet>, tokio_rustls::TlsConnector) {
@@ -215,7 +216,7 @@ fn tls() -> (Arc<ostrich::tls::TlsSet>, tokio_rustls::TlsConnector) {
 
 #[tokio::test]
 async fn doh_und_dot_nutzen_denselben_geraetezugang() {
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use hickory_proto::rr::RData;
     use ostrich::live::{hash_key, new_device_key};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -370,7 +371,7 @@ async fn ausweichziel_uebernimmt_die_anfrage() {
 
 #[tokio::test]
 async fn doh_prueft_parameter_und_groesse() {
-    use base64::{engine::general_purpose::URL_SAFE, Engine};
+    use base64::{Engine, engine::general_purpose::URL_SAFE};
 
     let mut f = Filter::default();
     f.deny.insert("block.test");

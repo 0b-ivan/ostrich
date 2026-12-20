@@ -76,6 +76,13 @@ Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnit
 
 Der PR braucht in den Repository-Einstellungen unter Actions den Haken „Allow GitHub Actions to create and approve pull requests“. Ohne den bleiben die Bilder als Artefakt am Lauf, der Branch ist gepusht.
 
+## Branches und Commits
+
+- `main` ist Produktion, `staging` ist der Testzweig. Neue Arbeit geht zuerst nach `staging`.
+- Nach `main` kommt jedes Feature als **ein** Squash-Commit. Die Zwischenschritte bleiben auf `staging`.
+- Die bestehende Historie von `main` wird nicht umgeschrieben, sonst gehen Tags und Releases kaputt.
+- Commits und Pull Requests tragen nur den Namen des Maintainers, ohne Zusatzzeilen von Werkzeugen.
+
 ## CI und Release
 
 - Bei jedem PR und auf main laufen Format, Clippy und Tests. Danach laufen Compose, Playwright, Fuzzing und Abdeckung parallel. Der Docker-Build nutzt den Cache des Image-Workflows. Die CI hält die Bilder sieben Tage vor.

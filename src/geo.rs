@@ -516,7 +516,9 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
         .into_iter()
         .find(|h| !h.is_empty())
     else {
-        eprintln!("karte: Server-Standort unbekannt. Setze public_host oder server_lat/server_lon in der Config.");
+        eprintln!(
+            "karte: Server-Standort unbekannt. Setze public_host oder server_lat/server_lon in der Config."
+        );
         return;
     };
     let host = host.trim_start_matches("*.").to_string();

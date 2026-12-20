@@ -1,7 +1,7 @@
 //! Gemeinsamer Antwort-Cache mit fester Obergrenze. Der Filter läuft davor: Geblocktes erreicht den Cache nie.
 //! Serve-Stale (RFC 8767): abgelaufene Antworten werden noch eine Weile ausgeliefert (TTL 30 s) und im
 //! Hintergrund erneuert. Prefetch: oft gefragte Einträge werden im letzten Zehntel ihrer Lebenszeit erneuert.
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::RecordType;
 use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
@@ -339,7 +339,7 @@ fn set_ttls(rs: &mut [hickory_proto::rr::Record], age: u32, stale: bool) {
 mod tests {
     use super::*;
     use hickory_proto::op::Query;
-    use hickory_proto::rr::{rdata::A, Name, RData, Record, RecordType};
+    use hickory_proto::rr::{Name, RData, Record, RecordType, rdata::A};
     use std::str::FromStr;
 
     fn answer(ttl: u32, rcode: ResponseCode) -> Vec<u8> {

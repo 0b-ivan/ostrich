@@ -1,12 +1,12 @@
 //! Query-Log: RAM-Ringpuffer (für die UI) + Tagesdatei NDJSON+gzip (Retention) + Zähler.
 //! Dateien: `<dir>/log-YYYY-MM-DD.ndjson.gz`. Jeder Flush hängt ein gzip-Member an (gültig laut RFC 1952).
-use flate2::{write::GzEncoder, Compression};
+use flate2::{Compression, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -206,10 +206,10 @@ pub fn prune_dir(dir: &Path, now: u64, days: u64) -> usize {
             if let Some(day) = name
                 .strip_prefix("log-")
                 .and_then(|r| r.strip_suffix(".ndjson.gz"))
+                && day < cutoff.as_str()
+                && std::fs::remove_file(e.path()).is_ok()
             {
-                if day < cutoff.as_str() && std::fs::remove_file(e.path()).is_ok() {
-                    n += 1;
-                }
+                n += 1;
             }
         }
     }

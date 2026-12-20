@@ -1,6 +1,6 @@
 //! Kommandozeile für die REST-API: `ostrich ctl <befehl>`. Adresse aus `OSTRICH_URL`
 //! (Standard `http://127.0.0.1:8080`), Token aus `OSTRICH_TOKEN`.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub const HELP: &str = "ostrich ctl <befehl>
 

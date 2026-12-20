@@ -357,7 +357,11 @@ pub fn render(sc: &Scene) -> String {
             2.0 * h,
             if sel { " sel" } else { "" },
             esc(&c.names.join(", ")),
-            esc(&if c.city.is_empty() { "Land".to_string() } else { c.city.clone() }),
+            esc(&if c.city.is_empty() {
+                "Land".to_string()
+            } else {
+                c.city.clone()
+            }),
             if c.coarse { ", nur grob" } else { "" }
         );
         if wide {

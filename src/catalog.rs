@@ -81,7 +81,9 @@ pub const CATEGORIES: [Category; 9] = [
         name: "Hochrisiko-Domainendungen",
         desc: "Ganze Endungen mit überwiegend Missbrauch (.icu, .cfd, .top und viele mehr), mit Ausnahmeliste für bekannte gute Seiten. HaGeZi Most Abused TLDs. Kann legitime Seiten treffen.",
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/spam-tlds-onlydomains.txt",
-        allow_url: Some("https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/spam-tlds-allow-onlydomains.txt"),
+        allow_url: Some(
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/spam-tlds-allow-onlydomains.txt",
+        ),
         group: Group::Sicherheit,
     },
     Category {

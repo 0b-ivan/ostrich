@@ -1,7 +1,7 @@
 //! Antwortprüfung im Resolver: HTTPS/SVCB-Alias, TargetName und Hints, in jedem Blockmodus.
 use arc_swap::ArcSwap;
 use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
-use hickory_proto::rr::rdata::svcb::{IpHint, SvcParamKey, SvcParamValue, SVCB};
+use hickory_proto::rr::rdata::svcb::{IpHint, SVCB, SvcParamKey, SvcParamValue};
 use hickory_proto::rr::rdata::{A, HTTPS};
 use hickory_proto::rr::{Name, RData, Record, RecordType};
 use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
@@ -16,8 +16,8 @@ use ostrich::querylog::{LogMode, QueryLog};
 use ostrich::resolver::Resolver;
 use ostrich::upstream;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::net::TcpListener;
 
 fn n(s: &str) -> Name {
@@ -174,12 +174,14 @@ async fn blocked_https_answers_in_every_mode() {
         assert_eq!(calls.load(Ordering::SeqCst), before + 1);
         // Log führt den Grund der Antwortprüfung
         let rec = r.log.recent(50);
-        assert!(rec
-            .iter()
-            .any(|e| e.qname == "alias.org" && e.blocked && e.reason == "https-ziel"));
-        assert!(rec
-            .iter()
-            .any(|e| e.qname == "hint.org" && e.blocked && e.reason == "rebinding"));
+        assert!(
+            rec.iter()
+                .any(|e| e.qname == "alias.org" && e.blocked && e.reason == "https-ziel")
+        );
+        assert!(
+            rec.iter()
+                .any(|e| e.qname == "hint.org" && e.blocked && e.reason == "rebinding")
+        );
     }
 }
 
@@ -303,10 +305,11 @@ async fn profil_wirkt_im_resolver_je_geraet() {
         hickory_proto::rr::RData::CNAME(c) if c.0.to_ascii() == "forcesafesearch.google.com."
     ));
     let g2 = ask_as(&r, Some("handy"), "www.google.com.", RecordType::A).await;
-    assert!(g2
-        .answers
-        .iter()
-        .all(|a| !matches!(&a.data, hickory_proto::rr::RData::CNAME(_))));
+    assert!(
+        g2.answers
+            .iter()
+            .all(|a| !matches!(&a.data, hickory_proto::rr::RData::CNAME(_)))
+    );
 }
 
 #[tokio::test]

@@ -10,8 +10,9 @@ Dein eigener DNS-Filter: DoH und DoT, ein Binary, null Fremdanbieter dazwischen.
 
 [![CI](https://github.com/0b-ivan/ostrich/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0b-ivan/ostrich/actions/workflows/ci.yml)
 [![Image](https://github.com/0b-ivan/ostrich/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/0b-ivan/ostrich/actions/workflows/image.yml)
+[![Version](https://img.shields.io/github/v/release/0b-ivan/ostrich?label=Version)](https://github.com/0b-ivan/ostrich/releases/latest)
 [![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue)](#lizenz)
-[![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/Rust-2024-orange?logo=rust)](https://www.rust-lang.org)
 [![Container](https://img.shields.io/badge/ghcr.io-0b--ivan%2Fostrich-2496ed?logo=docker&logoColor=white)](https://github.com/0b-ivan/ostrich/pkgs/container/ostrich)
 [![Plattformen](https://img.shields.io/badge/amd64%20%C2%B7%20arm64-lightgrey)](docs/entwicklung.md)
 
