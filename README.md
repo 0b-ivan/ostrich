@@ -111,7 +111,7 @@ Unter „Profile“ legst du weitere Profile an (zum Beispiel „Kinder“ als K
 **Aktualisieren**
 
 ```sh
-docker compose pull && docker compose up -d     # im Ordner deploy/, vorher data/state.toml sichern
+docker compose pull && docker compose up -d     # im Ordner deploy/, vorher data/state.toml sichern und `git pull`
 ```
 
 Fertige Binaries für amd64 und arm64 und das Changelog stehen unter [Releases](https://github.com/0b-ivan/ostrich/releases).
