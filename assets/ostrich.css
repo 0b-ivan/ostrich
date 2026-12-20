@@ -187,3 +187,21 @@ details.guide{border:1px solid var(--line);padding:0 12px;margin:8px 0}details.g
 .fields .checks{flex:1 1 100%}.fields label.chk{display:flex;flex-direction:row;align-items:flex-start;gap:10px;margin:2px 0;min-height:32px;text-transform:none;letter-spacing:0;font-size:1rem;color:var(--ink)}.chk input{width:auto;margin:5px 0 0}.chk small{display:block;font-size:.8rem}.fields textarea{min-width:min(100%,520px)}
 .bklist{padding-left:20px;margin:8px 0}.bklist li{margin:4px 0}textarea{width:100%;font:inherit;background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:8px}
 .fields.stack{flex-direction:column;align-items:stretch;gap:8px}.fields.stack .btn,.fields.stack>select{align-self:flex-start}.fields.stack textarea{min-width:0}
+
+/* Abschnitte: dezente Trennlinie über jeder Überschrift (nicht über der ersten Seitenüberschrift und nicht in Karten) */
+main h2{margin-top:40px;padding-top:24px;border-top:1px solid var(--line)}
+main>.row+h2,main>.row+.notice+h2,.saveform>h2:first-child,.pr h2,.meldung h2,.fold>summary h2,main>h2:first-child{margin-top:32px;padding-top:0;border-top:0}
+main>.row+.saveform>h2:first-child{margin-top:32px;padding-top:0;border-top:0}
+.pr h2{margin:0 0 4px}.fold>summary h2{margin:0}
+/* Segment-Schalter: echte Radiobuttons, nebeneinander als zusammenhängende Leiste */
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line)}
+.seg label.radio{position:relative;margin:0;gap:0;cursor:pointer;min-height:44px;align-items:stretch}
+.seg label.radio+label.radio{border-left:1px solid var(--line)}
+.seg label.radio input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label.radio span{display:flex;align-items:center;padding:8px 16px;color:var(--mute)}
+.seg label.radio:hover span{color:var(--ink)}
+.seg label.radio:has(input:checked) span{background:var(--ink);color:var(--bg);font-weight:600}
+.seg label.radio:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+@media(max-width:700px){.seg:not(.short){display:flex;flex-direction:column;width:100%}.seg:not(.short) label.radio+label.radio{border-left:0;border-top:1px solid var(--line)}}
+ul.cats>:last-child,ul.cats>:last-child>.cat{border-bottom:0}
+main table:has(+h2) tr:last-child>td{border-bottom:0}
