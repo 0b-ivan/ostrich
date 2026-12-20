@@ -6,6 +6,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Hinzugefügt
+- `ostrich ctl` kennt Profile, Geräte, Kategorien, Dienste und Nutzer (`--profile <id>` für Regeln und Listen). Die API hat Nutzer-Aufrufe.
+- Geräte-Tabelle am Handy als gestapelte Blöcke statt breiter Tabelle.
 - Mehrere Nutzer: Der Admin legt unter „Nutzer“ weitere Nutzer mit eigenem Passwort an. Jeder bekommt ein eigenes Profil, sieht und ändert nur seine Profile und Geräte (höchstens 5 Profile, 10 Geräte) und hat eine Seite „Konto“ für Passwort und Log-Freigabe. Standardmäßig sieht der Admin von einem Nutzer nur Zähler, keine Domains. Kinderprofile ändert nur der Admin, und er sieht deren Log immer. Anmeldung per OIDC (Authentik) folgt.
 - Zweiter Node: Mit `sync_from` und `sync_token` holt ein Folge-Node Profile, Geräte, Regeln, Zeitpläne und Upstream vom Haupt-Node (alle `sync_interval_secs`, Vorgabe 60 s). Admin-Passwort, Statistik, Log und Cache bleiben je Node.
 - API: Profile anlegen, umbenennen, löschen, Geräte zuordnen; Regeln, Listen, Kategorien, Dienste, Sichere Suche und Rebinding mit `?profile=`.
@@ -13,6 +15,11 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - `GET /api/v1/profiles`. Regeln und Listen der API gelten für „Standard“.
 
 ### Sicherheit
+- Listen-Downloads sind auf 256 MiB und fünf Minuten begrenzt (zwischen zwei Stücken 60 Sekunden), ebenso Dateien auf der Platte. Antworten der Cloudflare-API und des Haupt-Nodes auf 16 MiB.
+- SSRF-Schutz: Upstream-Adressen und Listen-Adressen von Nutzern müssen auf öffentliche Adressen zeigen (auch 100.64.0.0/10, IPv4-in-IPv6, Link-Local). Nutzer dürfen nur https-Listen eintragen, keine Dateipfade.
+- `log_ring = 0` hält keinen Puffer mehr im RAM (er wuchs vorher ohne Grenze). Noch nicht geschriebene Log-Einträge sind auf 100 000 begrenzt.
+- Login-Sperre: `X-Forwarded-For` zählt nur noch von vertrauten Proxys (`trusted_proxies`), sonst gilt die Verbindungsadresse.
+- Das Image-Tag `latest` und `X.Y.Z` gibt es nur noch für Releases, die Tests und Rauchtest bestanden haben. Der Release-Workflow wird jetzt auch bei automatisch angelegten Tags gestartet.
 - DoT: Der Zugang wird vor jeder Nachricht erneut geprüft. Ein entzogener Schlüssel funktioniert auf einer offenen Verbindung nicht weiter.
 - Upstream-Antworten werden geprüft (ID, Antwort-Bit, Opcode, Frage, Größe). Eine unpassende Antwort gilt als Ausfall des Ziels.
 - Das erste Admin-Passwort steht nicht mehr im Betriebslog, sondern in `data/erststart-passwort.txt` (nur für den Besitzer lesbar). Der gemeinsame Schlüssel steht nicht mehr im Startlog.

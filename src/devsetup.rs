@@ -174,7 +174,7 @@ fn table(app: &App) -> String {
                 sel
             };
             o.push_str(&format!(
-                "<tr><td><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td>{profile_cell}</td><td>{last}</td><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
+                "<tr><td class=\"nm\"><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td class=\"pr\">{profile_cell}</td><td class=\"la\">{last}</td><td class=\"to\">{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
                 a.today,
                 a.q,
                 if a.q == 0 { "–".to_string() } else { pct(a.blocked, a.q) },

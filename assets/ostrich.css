@@ -132,6 +132,13 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .qr.small svg{width:180px;height:180px}
 .devtab td.ac{white-space:nowrap;text-align:right}.devtab td{word-break:normal}.devtab .mini{text-decoration:none;display:inline-block;margin-left:4px}
 @media(max-width:700px){.devtab .w{display:none}.devtab td.ac{white-space:normal}}
+/* Geräte am Handy: je Gerät ein gestapelter Block statt breiter Tabelle */
+@media(max-width:700px){.devtab,.devtab tbody{display:block}.devtab tr:first-child{display:none}
+.devtab tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.devtab td{display:block;padding:0;border:0}
+.devtab td.nm{grid-column:1;grid-row:1;font-weight:600;word-break:break-all}.devtab td.pr{grid-column:2;grid-row:1}
+.devtab td.la{grid-column:1;grid-row:2;color:var(--mute)}.devtab td.to{grid-column:2;grid-row:2;color:var(--mute)}.devtab td.to::after{content:" heute"}
+.devtab td.ac{grid-column:1/-1;grid-row:3;text-align:left}.devtab td.ac .mini{margin:0 12px 0 0;padding:6px 0}}
 @media(max-width:700px){.bar{gap:0 12px}.bar>.brand{order:1;margin-right:auto}.bar>form{order:2}.bar>nav{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;gap:0 16px;scrollbar-width:none;margin:0 -16px;padding:0 16px}.bar>nav::-webkit-scrollbar{display:none}.bar>nav a{white-space:nowrap;min-height:40px}}
 .cats{list-style:none;margin:12px 0 28px;padding:0;border-top:1px solid var(--line)}
 .cat{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
