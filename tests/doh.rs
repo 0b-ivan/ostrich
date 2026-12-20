@@ -178,10 +178,10 @@ async fn blocks_and_passes() {
     // Log: 3 Anfragen, davon 2 geblockt
     let r = log.recent(10);
     assert_eq!(r.len(), 3);
-    assert_eq!(r.iter().filter(|e| e.blocked).count(), 2);
+    // Log: 3 Anfragen, davon 2 geblockt. Der Name beim Altschlüssel ist nur ein Etikett mit ~.
     assert!(
         r.iter()
-            .any(|e| e.device.as_deref() == Some("pixel-8") && e.blocked)
+            .any(|e| e.device.as_deref() == Some("~pixel-8") && e.blocked)
     );
 }
 

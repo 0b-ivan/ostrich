@@ -44,6 +44,8 @@ pub struct Identity {
     pub sub: String,
     pub sid: Option<String>,
     pub role: Role,
+    /// Kennung des eigenen Kontos (bei Admins und Nutzern).
+    pub account: String,
     pub extras: Extras,
 }
 
@@ -676,10 +678,24 @@ pub fn identity(claims: &Value, set: &Settings, admin_user: &str) -> Result<Iden
                 "Admin nur mit zweitem Faktor (der Anmeldeserver meldet keinen in amr)".into(),
             );
         }
+        // Auch Admins bekommen ein eigenes Konto (Kennung wie bei Nutzern); Admin ist nur die Rolle.
+        let name = ["preferred_username", "nickname", "email"]
+            .iter()
+            .find_map(|k| claims.get(*k).and_then(Value::as_str))
+            .map(|n| n.split('@').next().unwrap_or(n))
+            .unwrap_or("");
+        let mut id = derive_id(name);
+        if !crate::users::valid_id(&id, admin_user) {
+            id = derive_id(&format!("a-{sub}"));
+            if !crate::users::valid_id(&id, admin_user) {
+                return Err("Kennung für das Admin-Konto nicht ableitbar".into());
+            }
+        }
         return Ok(Identity {
             sub,
             sid,
             role: Role::Admin,
+            account: id,
             extras: extras(claims),
         });
     }
@@ -696,7 +712,8 @@ pub fn identity(claims: &Value, set: &Settings, admin_user: &str) -> Result<Iden
         return Ok(Identity {
             sub,
             sid,
-            role: Role::Member(id),
+            role: Role::Member(id.clone()),
+            account: id,
             extras: extras(claims),
         });
     }
@@ -706,6 +723,7 @@ pub fn identity(claims: &Value, set: &Settings, admin_user: &str) -> Result<Iden
 /// Nutzer zum Anmelden bereitstellen: bestehenden finden, neu anlegen (mit eigenem Profil) und die Angaben
 /// aus dem Anmeldeserver übernehmen. Liefert die Kennung.
 pub async fn provision(app: &crate::app::App, id: &Identity, name: &str) -> Result<String, String> {
+    let is_admin = id.role == Role::Admin;
     let st = app.store.snapshot();
     let ex = &id.extras;
     let existing = st
@@ -736,13 +754,14 @@ pub async fn provision(app: &crate::app::App, id: &Identity, name: &str) -> Resu
             prof.id = crate::profui::new_id(&st, name);
             prof.name = name.to_string();
             prof.owner = Some(name.to_string());
-            prof.kid = ex.locked.unwrap_or(false);
+            prof.kid = !is_admin && ex.locked.unwrap_or(false);
             let (uid, sub) = (name.to_string(), id.sub.clone());
             app.store
                 .update(|s| {
                     s.users.push(crate::state::User {
                         id: uid,
                         oidc: sub,
+                        is_admin,
                         ..Default::default()
                     });
                     s.profiles.push(prof);
@@ -756,6 +775,8 @@ pub async fn provision(app: &crate::app::App, id: &Identity, name: &str) -> Resu
     let u2 = uid.clone();
     let _ = app.store.update(|s| {
         if let Some(u) = s.users.iter_mut().find(|u| u.id == u2) {
+            // Rolle bei jedem Login nachziehen (befördert oder zurückgestuft).
+            u.is_admin = is_admin;
             if !ex.name.is_empty() {
                 u.name = ex.name.clone();
             }
@@ -772,7 +793,7 @@ pub async fn provision(app: &crate::app::App, id: &Identity, name: &str) -> Resu
                 u.share_log = l;
             }
         }
-        if let Some(k) = ex.locked {
+        if let (Some(k), false) = (ex.locked, is_admin) {
             for p in s
                 .profiles
                 .iter_mut()
@@ -782,7 +803,7 @@ pub async fn provision(app: &crate::app::App, id: &Identity, name: &str) -> Resu
             }
         }
     });
-    if ex.locked.is_some() {
+    if ex.locked.is_some() && !is_admin {
         app.reload_lists().await;
     }
     Ok(uid)

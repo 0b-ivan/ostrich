@@ -153,15 +153,21 @@ fn safe_back(s: &str) -> &str {
 
 /// Wer oben rechts im Menü steht: Anzeigename und ob ein Foto da ist.
 #[derive(Clone, Default)]
-pub(crate) struct Me {
+pub(crate) struct Face {
     pub label: String,
     pub photo: bool,
 }
 
 tokio::task_local! {
-    static ME: Me;
+    static FACE: Face;
     /// Angemeldeter Nutzer der laufenden Anfrage (`None` = Admin).
     static WHO: Option<String>;
+    /// Eigenes Konto der Anfrage: Mitglied oder SSO-Admin (`None` = Passwort-Admin).
+    static ME: Option<String>;
+}
+
+pub(crate) fn me() -> Option<String> {
+    ME.try_with(std::clone::Clone::clone).unwrap_or(None)
 }
 
 /// Mitglied, das gerade anfragt (`None` = Admin).
@@ -291,7 +297,7 @@ pub(crate) fn page_head(
                 format!("<nav class=\"sub\" aria-label=\"Unterseiten\">{l}</nav>")
             })
             .unwrap_or_default();
-        let me = ME.try_with(Clone::clone).unwrap_or_default();
+        let me = FACE.try_with(Clone::clone).unwrap_or_default();
         let initials: String = {
             let w: Vec<&str> = me
                 .label
@@ -705,29 +711,38 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     }
     let go = |to: &str| redirect(&with_profile_url(to, &pid), None);
 
-    let me = {
+    let me_now = token
+        .as_deref()
+        .and_then(|t| app.sessions.me(t, now_secs()));
+    let face = {
         let st = app.store.snapshot();
-        match who.as_deref() {
-            None => Me {
+        // Konto, dessen Name und Foto oben stehen: Mitglied oder Admin mit eigenem SSO-Konto.
+        let acct = who.clone().or_else(|| me_now.clone());
+        match acct
+            .as_deref()
+            .and_then(|u| st.users.iter().find(|x| x.id == u))
+        {
+            None => Face {
                 label: app.cfg.admin_user.clone(),
                 photo: false,
             },
-            Some(u) => {
-                let user = st.users.iter().find(|x| x.id == u);
-                Me {
-                    label: user
-                        .map(|x| x.name.as_str())
-                        .filter(|n| !n.is_empty())
-                        .unwrap_or(u)
-                        .to_string(),
-                    photo: user.is_some() && crate::avatar::exists(&app, u),
-                }
-            }
+            Some(user) => Face {
+                label: if user.name.is_empty() {
+                    user.id.clone()
+                } else {
+                    user.name.clone()
+                },
+                photo: crate::avatar::exists(&app, &user.id),
+            },
         }
     };
-    ME.scope(me, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
+    FACE.scope(face, ME.scope(me_now, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
         (Method::GET, "/") => redirect("/log", None),
-        (Method::GET, "/avatar") => match who.as_deref().and_then(|u| crate::avatar::read(&app, u)) {
+        (Method::GET, "/avatar") => match who
+            .clone()
+            .or_else(me)
+            .and_then(|u| crate::avatar::read(&app, &u))
+        {
             Some((ct, bytes)) => {
                 let mut r = resp(StatusCode::OK, ct, bytes);
                 r.headers_mut()
@@ -862,7 +877,14 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 let profile_choice = if st.profiles.iter().any(|p| p.id == f("profile")) {
                     f("profile").to_string()
                 } else {
-                    crate::state::STANDARD.into()
+                    // Ohne Angabe: das eigene Profil (SSO-Admin), sonst Standard.
+                    me().and_then(|m| {
+                        st.profiles
+                            .iter()
+                            .find(|p| p.owner.as_deref() == Some(m.as_str()))
+                            .map(|p| p.id.clone())
+                    })
+                    .unwrap_or_else(|| crate::state::STANDARD.into())
                 };
                 let owner = st
                     .find_profile(&profile_choice)
@@ -932,9 +954,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         (Method::GET, "/data/confirm") => {
             let all = query.get("action").map(String::as_str) == Some("all");
             let n = app.stats.summary(now_secs(), 365).total;
-            let (files, size) = log_files(&app.cfg.data_dir);
+            let (rows, size) = app.log.disk_stats();
             let what = if all {
-                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} im Speicher, {} Dateien mit {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(app.log.recent(usize::MAX).len() as u64), files, crate::views::bytes_text(size))
+                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} Einträge, {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(rows), crate::views::bytes_text(size))
             } else {
                 format!("Statistik ({} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte", crate::views::num(n))
             };
@@ -1518,7 +1540,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             };
             new.id = id.clone();
             new.name = name;
-            new.owner = who.clone();
+            let me = token
+                .as_deref()
+                .and_then(|t| app.sessions.me(t, now_secs()))
+                .or_else(|| who.clone());
+            new.owner = me.clone();
             let saved = app.store.update(|s| {
                 if let Some(t) = &tmpl
                     && let Some(mut b) = crate::templates::build(s, t)
@@ -1526,7 +1552,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                     b.id = new.id.clone();
                     b.name = new.name.clone();
                     new = b;
-                    new.owner = who.clone();
+                    new.owner = me.clone();
                     // Kinderprofil nur, wenn es der Admin für sich anlegt.
                     new.kid = new.kid && who.is_none();
                 } else {
@@ -1796,7 +1822,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             go("/lists")
         }
         _ => resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
-    } })).await
+    } }))).await
 }
 
 /// Ausgewählte Teile aus Formular- oder Query-Feldern `p_<teil>`.
@@ -1922,20 +1948,40 @@ impl LoginCtx {
 
 const MAX_FAILS: u32 = 5;
 const LOCK_SECS: u64 = 900;
-const GLOBAL_MAX_FAILS: u32 = 30;
+const GLOBAL_SOFT_FAILS: u32 = 30;
 
 static FAILS: std::sync::Mutex<Option<HashMap<String, (u32, u64)>>> = std::sync::Mutex::new(None);
 
-/// Fehlversuche je Gegenstelle (und insgesamt unter "*"): nach MAX_FAILS gesperrt, bis LOCK_SECS
-/// nach dem letzten Fehlversuch vergangen sind. Wert: (Anzahl, Zeit des letzten Versuchs).
+/// Fehlversuche je Gegenstelle: nach MAX_FAILS gesperrt, bis LOCK_SECS nach dem letzten Fehlversuch vergangen
+/// sind. Wert: (Anzahl, Zeit des letzten Versuchs). Unter "*" zählen alle Fehlversuche zusammen, das sperrt
+/// aber niemanden (sonst könnte ein Fremder den Admin aussperren), sondern bremst nur (`under_attack`).
 fn locked(client: &str, now: u64) -> bool {
     let mut g = FAILS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.get_or_insert_with(HashMap::new);
     m.retain(|_, (_, last)| *last + LOCK_SECS > now);
-    let over = |k: &str, max: u32| m.get(k).is_some_and(|(n, _)| *n >= max);
-    over(client, MAX_FAILS) || over("*", GLOBAL_MAX_FAILS)
+    m.get(client).is_some_and(|(n, _)| *n >= MAX_FAILS)
+}
+
+/// Viele Fehlversuche von vielen Adressen: jeder weitere Fehlversuch wird zusätzlich gebremst.
+fn under_attack(now: u64) -> bool {
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.get_or_insert_with(HashMap::new);
+    m.retain(|_, (_, last)| *last + LOCK_SECS > now);
+    m.get("*").is_some_and(|(n, _)| *n >= GLOBAL_SOFT_FAILS)
+}
+
+/// Nach einer erfolgreichen Anmeldung beginnt die Zählung dieser Gegenstelle neu.
+fn clear_fails(client: &str) {
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(m) = g.as_mut() {
+        m.remove(client);
+    }
 }
 
 fn note_fail(client: &str, now: u64) {
@@ -1957,8 +2003,29 @@ fn note_fail(client: &str, now: u64) {
 mod lock_tests {
     use super::*;
 
+    /// Die Fehlversuche liegen in einer gemeinsamen Tabelle; die Tests laufen nacheinander, sonst räumen sie sich gegenseitig ab.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn globale_zaehlung_sperrt_niemanden() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // 30+ Fehlversuche verschiedener Adressen sperren eine unbeteiligte Adresse nicht (kein Aussperren des Admins).
+        for i in 0..GLOBAL_SOFT_FAILS + 5 {
+            note_fail(&format!("fremd-{i}"), 5000);
+        }
+        assert!(under_attack(5001));
+        assert!(!locked("admin-zuhause", 5001));
+        clear_fails("fremd-0");
+        assert!(!locked("fremd-0", 5001));
+    }
+
     #[test]
     fn sperre_nach_fehlversuchen_und_ablauf() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let c = "test-client-lock";
         assert!(!locked(c, 1000));
         for _ in 0..MAX_FAILS {
@@ -1968,6 +2035,35 @@ mod lock_tests {
         assert!(!locked("anderer-client", 1001));
         assert!(!locked(c, 1000 + LOCK_SECS + 1));
     }
+}
+
+/// Passwort prüfen. `Some(None)` = Admin, `Some(Some(id))` = Mitglied, `None` = abgelehnt. Bei unbekanntem
+/// Benutzer wird gegen einen Dummy-Hash gerechnet, damit die Antwortzeit nicht verrät, ob es ihn gibt.
+/// Ein Hash mit weniger Runden als heute üblich wird nach dem Login neu gespeichert.
+async fn authenticate(app: &App, name: &str, pw: &str) -> Option<Option<String>> {
+    let st = app.store.snapshot();
+    let id = name.trim().to_lowercase();
+    let (who, stored) = if name == app.cfg.admin_user {
+        (None, st.admin_hash.clone().filter(|h| !h.is_empty()))
+    } else {
+        let u = st.users.iter().find(|u| u.id == id);
+        (Some(id.clone()), u.map(|u| u.hash.clone()))
+    };
+    if !crate::auth::verify_blocking(pw, stored.as_deref()).await {
+        return None;
+    }
+    if stored.as_deref().is_some_and(crate::auth::needs_rehash) {
+        let h = crate::auth::hash_blocking(pw).await;
+        let _ = app.store.update(|s| match &who {
+            None => s.admin_hash = Some(h),
+            Some(id) => {
+                if let Some(u) = s.users.iter_mut().find(|u| &u.id == id) {
+                    u.hash = h;
+                }
+            }
+        });
+    }
+    Some(who)
 }
 
 async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
@@ -2009,16 +2105,8 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         }
         let name = form.get("user").map(String::as_str).unwrap_or("");
         let pw = form.get("password").map(String::as_str).unwrap_or("");
-        let st = app.store.snapshot();
-        let admin = name == app.cfg.admin_user
-            && verify_password(pw, &st.admin_hash.clone().unwrap_or_default());
-        let member = st
-            .users
-            .iter()
-            .find(|u| u.id == name.trim().to_lowercase())
-            .is_some_and(|u| verify_password(pw, &u.hash));
-        if admin || member {
-            let who = (!admin).then(|| name.trim().to_lowercase());
+        if let Some(who) = authenticate(app, name, pw).await {
+            clear_fails(&ctx.client);
             let t = app.sessions.create(now_secs(), who);
             return redirect(
                 "/log",
@@ -2029,7 +2117,9 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
             );
         }
         note_fail(&ctx.client, now_secs());
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
+        // Bremst Raten, bei vielen Fehlversuchen von vielen Adressen stärker.
+        let wait = if under_attack(now_secs()) { 4 } else { 1 };
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
     }
     let sso = if crate::oidc::enabled(&crate::oidc::settings(app)) {
@@ -2121,18 +2211,46 @@ fn visible_event(st: &crate::state::State, who: Option<&str>, e: &Event) -> bool
     }
 }
 
+/// Was der Anfragende im Log durchsuchen darf (entspricht `visible_event`).
+fn log_scope(st: &crate::state::State, who: Option<&str>) -> crate::logdb::Scope {
+    use crate::logdb::Scope;
+    if who.is_some() {
+        Scope::Devices(st.devices.iter().map(|d| d.name.clone()).collect())
+    } else {
+        Scope::All {
+            hidden: st
+                .devices
+                .iter()
+                .filter(|d| !st.admin_sees_device(&d.name))
+                .map(|d| d.name.clone())
+                .collect(),
+        }
+    }
+}
+
 fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let ts: u64 = get("ts").parse().unwrap_or(0);
     let dev = get("d");
     let (who, vst) = (who(), view_state(app));
-    let found = app.log.recent(usize::MAX).into_iter().find(|e| {
-        visible_event(&vst, who.as_deref(), e)
-            && e.ts == ts
-            && e.qname == get("q")
-            && e.qtype == get("t")
-            && e.device.as_deref().unwrap_or("") == dev
-    });
+    let found = app
+        .log
+        .search(&crate::logdb::Query {
+            scope: log_scope(&vst, who.as_deref()),
+            text: get("q").to_string(),
+            since: ts,
+            limit: 5000,
+            ..Default::default()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, e)| e)
+        .find(|e| {
+            e.ts == ts
+                && e.qname == get("q")
+                && e.qtype == get("t")
+                && e.device.as_deref().unwrap_or("") == dev
+        });
     let Some(e) = found else {
         let body = "<div class=\"row\"><h1>Anfrage</h1></div><p class=\"notice\">Diese Anfrage ist nicht mehr im Log.</p><p><a class=\"btn\" href=\"/log\">[ Zurück zum Log ]</a></p>";
         return page("log", "Anfrage", body, true);
@@ -2226,26 +2344,51 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         .into_iter()
         .filter(|e| visible_event(&vst, who.as_deref(), e))
         .collect();
-    let mut devices: Vec<String> = all.iter().filter_map(|e| e.device.clone()).collect();
+    let mut devices: Vec<String> = vst.devices.iter().map(|d| d.name.clone()).collect();
+    devices.extend(all.iter().filter_map(|e| e.device.clone()));
     devices.sort();
     devices.dedup();
-    let rows: Vec<&Event> = all
-        .iter()
-        .filter(|e| match aktion {
-            "geblockt" => e.blocked,
-            "erlaubt" => !e.blocked,
-            _ => true,
-        })
-        .filter(|e| geraet.is_empty() || e.device.as_deref() == Some(geraet))
-        .filter(|e| {
-            suche.is_empty()
-                || e.qname.contains(&suche)
-                || e.device.as_deref().is_some_and(|d| {
-                    d.contains(&suche) || profs.device_label(d).to_lowercase().contains(&suche)
-                })
-        })
-        .take(200)
-        .collect();
+    let vor: i64 = q.get("vor").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let filtered = aktion != "alle" || !geraet.is_empty() || !suche.is_empty() || vor > 0;
+    // Ohne Filter zeigt die Seite den RAM-Ring (live, schnell). Mit Filter oder Seitenwechsel wird das ganze
+    // gespeicherte Log durchsucht (Datenbank), gleich begrenzt auf das, was der Anfragende sehen darf.
+    let mut next: Option<i64> = None;
+    let rows: Vec<Event> = if filtered {
+        let found = app
+            .log
+            .search(&crate::logdb::Query {
+                scope: log_scope(&vst, who.as_deref()),
+                text: suche.clone(),
+                device: geraet.to_string(),
+                device_like: if suche.is_empty() {
+                    vec![]
+                } else {
+                    vst.devices
+                        .iter()
+                        .filter(|d| vst.device_label(&d.name).to_lowercase().contains(&suche))
+                        .map(|d| d.name.clone())
+                        .collect()
+                },
+                blocked: match aktion {
+                    "geblockt" => Some(true),
+                    "erlaubt" => Some(false),
+                    _ => None,
+                },
+                before: vor,
+                limit: 200,
+                ..Default::default()
+            })
+            .unwrap_or_default();
+        if found.len() == 200 {
+            next = found.last().map(|r| r.0);
+        }
+        found.into_iter().map(|r| r.1).collect()
+    } else {
+        if all.len() > 200 {
+            next = Some(i64::MAX);
+        }
+        all.iter().take(200).cloned().collect()
+    };
     let mut c = app.stats.summary(now_secs(), 1);
     if who.is_some() {
         // Zähler nur aus den eigenen Einträgen im Log, nicht aus der Statistik des ganzen Servers.
@@ -2286,13 +2429,34 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         format!("{pct:.1}").replace('.', ",")
     );
     if rows.is_empty() {
-        inner.push_str(&format!(
-            "<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>{}</code> um oder lockere den Filter.</p>",
-            esc(&crate::views::doh_address(app, "<schlüssel>", "gerätename"))
-        ));
+        let filtered = aktion != "alle" || !geraet.is_empty() || !suche.is_empty();
+        if filtered {
+            inner.push_str(
+                "<p class=\"notice\">Keine Treffer für diesen Filter.</p><p><a class=\"btn small\" href=\"/log\">[ Filter lockern ]</a></p>",
+            );
+        } else if profs.devices.is_empty() && who.is_none() {
+            inner.push_str(
+                "<p class=\"notice\">Noch kein Gerät. Ohne Gerät kommen keine Anfragen an.</p><p><a class=\"btn\" href=\"/setup#neu\">[ Erstes Gerät anlegen ]</a></p>",
+            );
+        } else {
+            let mut list = String::new();
+            if who.is_none() {
+                list.push_str("<ul class=\"plain\">");
+                for d in &profs.devices {
+                    list.push_str(&format!(
+                        "<li>{} · <a href=\"/setup\">Einrichtung</a></li>",
+                        esc(&profs.device_label(&d.name))
+                    ));
+                }
+                list.push_str("</ul>");
+            }
+            inner.push_str(&format!(
+                "<p class=\"notice\">Noch keine Anfragen. Ein Gerät muss auf Ostrich umgestellt sein.</p>{list}<p><a class=\"btn\" href=\"/setup\">[ Gerät einrichten ]</a></p>"
+            ));
+        }
     } else {
         inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
-        for e in rows {
+        for e in &rows {
             let d = esc(&e.qname);
             let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
@@ -2326,6 +2490,14 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
             ));
         }
         inner.push_str("</ul>");
+        if let Some(n) = next {
+            inner.push_str(&format!(
+                "<p><a class=\"btn\" href=\"/log?aktion={}&amp;geraet={}&amp;q={}&amp;vor={n}\">[ Ältere Anfragen ]</a></p>",
+                esc(aktion),
+                esc(geraet),
+                esc(&suche)
+            ));
+        }
     }
     if q.get("frag").map(String::as_str) == Some("1") {
         return resp(StatusCode::OK, "text/html; charset=utf-8", inner);
@@ -2348,7 +2520,7 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
     }
     body.push_str("<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><label>Art<select name=\"kind\"><option value=\"allow\">Erlauben</option><option value=\"deny\">Blocken</option></select></label><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if p.rules.is_empty() {
-        body.push_str("<p class=\"notice\">Noch keine Regeln.</p>");
+        body.push_str("<p class=\"notice\">Noch keine Regeln. Trage oben eine Domain ein, um sie zu erlauben oder zu blocken.</p>");
     } else {
         body.push_str("<table><tr><th>Domain</th><th>Art</th><th></th></tr>");
         for r in &p.rules {
@@ -2703,7 +2875,7 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
     own.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if p.lists.is_empty() {
         own.push_str(
-            "<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>",
+            "<p class=\"notice\">Noch keine eigenen Listen. Füge oben eine Listen-Adresse hinzu, sonst blocken nur Kategorien und deine Regeln.</p>",
         );
     } else {
         own.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
@@ -2737,20 +2909,6 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
 }
 
 /// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
-fn log_files(dir: &std::path::Path) -> (usize, u64) {
-    let (mut n, mut size) = (0, 0);
-    if let Ok(rd) = std::fs::read_dir(dir) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with("log-") && name.ends_with(".ndjson.gz") {
-                n += 1;
-                size += e.metadata().map(|m| m.len()).unwrap_or(0);
-            }
-        }
-    }
-    (n, size)
-}
-
 fn sync_keys(app: &App) {
     let st = app.store.snapshot();
     app.live.set_keys(
@@ -2876,23 +3034,23 @@ async fn oidc_route(
             return fail(&e);
         }
     };
-    let who = match &id.role {
-        crate::oidc::Role::Admin => None,
-        crate::oidc::Role::Member(name) => match crate::oidc::provision(app, &id, name).await {
-            Ok(u) => {
-                if !id.extras.picture.is_empty() {
-                    tokio::spawn(crate::avatar::refresh(
-                        app.clone(),
-                        u.clone(),
-                        id.extras.picture.clone(),
-                    ));
-                }
-                Some(u)
-            }
-            Err(e) => return fail(&e),
-        },
+    let account = match crate::oidc::provision(app, &id, &id.account).await {
+        Ok(u) => u,
+        Err(e) => return fail(&e),
     };
-    let t = app.sessions.create_for(now_secs(), who, &id.sub);
+    if !id.extras.picture.is_empty() {
+        tokio::spawn(crate::avatar::refresh(
+            app.clone(),
+            account.clone(),
+            id.extras.picture.clone(),
+        ));
+    }
+    // Admin: sieht weiter alles (`who` = None), hat aber ein eigenes Konto für eigene Profile und Geräte.
+    let (who, me) = match &id.role {
+        crate::oidc::Role::Admin => (None, Some(account)),
+        crate::oidc::Role::Member(_) => (Some(account), None),
+    };
+    let t = app.sessions.create_as(now_secs(), who, &id.sub, me);
     // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
     // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
     let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/log\">[ Weiter ]</a></p></div>";

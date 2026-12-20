@@ -106,6 +106,8 @@ pub struct User {
     /// Eigene Grenzen aus dem Anmeldeserver (`ostrich_max_profiles`, `ostrich_max_devices`); 0 = Vorgabe.
     pub max_profiles: u32,
     pub max_devices: u32,
+    /// Konto eines Admins, der sich per SSO anmeldet (Rolle, kein eigener Nutzertyp). Sein Log sieht jeder Admin.
+    pub is_admin: bool,
 }
 
 /// SSO-Einstellungen aus der Oberfläche. Sind sie gesetzt, gelten sie statt der Werte in der Konfigurationsdatei.
@@ -289,7 +291,7 @@ impl State {
                         .users
                         .iter()
                         .find(|x| x.id == u)
-                        .is_none_or(|x| x.share_log)
+                        .is_none_or(|x| x.share_log || x.is_admin)
             }
         }
     }
