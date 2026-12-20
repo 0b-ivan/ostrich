@@ -20,7 +20,7 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `cache_size` | 4096 | Einträge im Antwort-Cache (0 = aus) |
 | `serve_stale_hours` | 24 | abgelaufene Antworten so lange noch liefern (0 = aus) |
 | `shadow_upstream` | `dns://127.0.0.1:5335` | lokaler Resolver (Unbound), der vorgewärmt und mit dem aktiven Upstream verglichen wird; leer = aus. Ostrich empfiehlt nur, schaltet nie selbst um |
-| `update_check` | an | alle 6 Std. bei GitHub nach einer neuen Version fragen (auch unter „Meldungen“ abschaltbar) |
+| `update_check` | an | alle 6 Std. bei GitHub nach einer neuen Version fragen (auch auf der Meldungsseite abschaltbar, erreichbar über die Glocke) |
 | `preheat_top` | 500 | nach dem Start so viele der meistgefragten Domains vorab auflösen (0 = aus) |
 | `prefetch_max` | 4 | gleichzeitige Erneuerungen im Hintergrund (0 = aus) |
 | `rebinding_protection`, `local_zones` | an, lokale Zonen | private Adressen für öffentliche Namen verwerfen, Ausnahmen |
@@ -40,7 +40,7 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 
 - Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre nach mehreren Fehlversuchen, Secure-Cookie hinter HTTPS-Proxy.
 - Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
-- Seiten: Log (mit Detailansicht und Live-Schalter), Karte, Regeln, Listen, Sicherheit, Geräte, Statistik, Einstellungen.
+- Fünf Reiter mit zweiter Leiste: Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte, Einstellungen (Allgemein, Nutzer). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
 
 
 ## Zweiter Node

@@ -223,7 +223,7 @@ def seed_and_shoot(admin, doh, password, ads_file):
                            ("listen", "/lists")]:
             p.goto(admin + path)
             p.wait_for_timeout(1500)
-            p.screenshot(path=str(OUT / f"{name}-handy.png"), full_page=(name == "listen"))
+            p.screenshot(path=str(OUT / f"{name}-handy.png"))
         browser.close()
 
 

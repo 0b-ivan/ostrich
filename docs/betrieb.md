@@ -101,9 +101,9 @@ Genutzt wird er erst, wenn du es willst:
 
 1. Ostrich legt ihm die meistgefragten Domains aus deiner Statistik vor (alle 30 Minuten) und vergleicht ihn laufend mit dem Upstream, der gerade aktiv ist.
 2. „Warm“ heißt: mindestens 50 Proben und 30 Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms.
-3. Dann erscheint unter „Meldungen“ die Empfehlung mit dem Knopf „Auf Unbound umschalten“. Der bisherige Upstream bleibt Ausweichziel. Von selbst schaltet Ostrich nie um.
+3. Dann erscheint über die Glocke unter „Meldungen“ die Empfehlung mit dem Knopf „Auf Unbound umschalten“. Der bisherige Upstream bleibt Ausweichziel. Von selbst schaltet Ostrich nie um.
 
-Den Stand (erreichbar, vorgewärmt, Proben, Mediane) zeigt die Seite „Meldungen“, auch ohne Empfehlung. Er steht ebenfalls in `GET /api/v1/notifications`.
+Den Stand (erreichbar, vorgewärmt, Proben, Mediane) zeigt die Meldungsseite (Glocke), auch ohne Empfehlung. Er steht ebenfalls in `GET /api/v1/notifications`.
 
 - Unbound fragt die Root- und Domain-Server direkt, unverschlüsselt. Dein Hoster sieht diese Anfragen, Quad9 nicht mehr. Quad9s Filter für Schadseiten entfällt, Listen wie HaGeZi TIF fangen das meiste davon ab.
 - Arbeitsspeicher: etwa 60 bis 100 MB mehr (Schätzung aus den Cache-Größen in der Konfiguration, nicht gemessen).

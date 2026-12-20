@@ -65,16 +65,14 @@ Ziel auf Linux x86_64 bei freier CPU sind p50 unter 25 µs und p95 unter 80 µs.
 
 ## Doku pflegen
 
-Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnitt „Unveröffentlicht“ im `CHANGELOG.md` mit.** Was sich aus dem Code ableiten lässt, entsteht automatisch, der Rest ist Handarbeit.
+Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnitt „Unveröffentlicht“ im `CHANGELOG.md` mit.**
 
-| Was | Wie | Prüfung |
+| Was | Befehl | Prüfung |
 |---|---|---|
-| API-Tabelle und `ostrich ctl`-Hilfe in `docs/api.md` | aus `api::ROUTES` und `ctl::HELP`, Marken `<!-- api:start -->` und `<!-- ctl:start -->`. Neu erzeugen mit `UPDATE_DOCS=1 cargo test --test docs` | `cargo test` wird rot, wenn sie nicht stimmen. Ein Test stellt außerdem sicher, dass jeder Pfad in `api.rs` in `ROUTES` steht |
-| Config-Schlüssel | stehen von Hand in `docs/konfiguration.md` | `cargo test` wird rot, wenn ein Schlüssel der Config dort fehlt |
+| API-Tabelle und `ostrich ctl`-Hilfe in `docs/api.md` | `UPDATE_DOCS=1 cargo test --test docs` (Marken `<!-- api:start -->` und `<!-- ctl:start -->`, Quelle `api::ROUTES` und `ctl::HELP`) | `cargo test` wird rot, wenn sie nicht stimmen. Ein Test stellt außerdem sicher, dass jeder Pfad in `api.rs` in `ROUTES` steht |
+| Config-Schlüssel | von Hand in `docs/konfiguration.md` | `cargo test` wird rot, wenn ein Schlüssel der Config dort fehlt |
 | Version | `Cargo.toml`, Fußzeile, `--version`, Release-Tag, Badges | `cargo test` wird rot, wenn der Changelog keinen Abschnitt für die Version hat |
-| Bilder in `docs/img` | `python3 tests/shots.py` startet eine frische Instanz mit Testdaten und macht Desktop- und Handy-Bilder | Der Workflow „Doku-Bilder“ erzeugt sie nach jedem Release neu und öffnet einen Pull Request nach staging, nie einen Commit auf main. Die Bilder haben Uhrzeiten und sind nie byteweise gleich, deshalb prüft sie die CI nicht |
-
-Der PR braucht in den Repository-Einstellungen unter Actions den Haken „Allow GitHub Actions to create and approve pull requests“. Ohne den bleiben die Bilder als Artefakt am Lauf, der Branch ist gepusht.
+| Bilder in `docs/img` | `python3 tests/shots.py` (Testinstanz mit Demodaten, Desktop 1280 px und Handy 390 px; Playwright, Chromium über `CHROMIUM_PATH`) | keine, die Bilder enthalten Uhrzeiten |
 
 ## Branches und Commits
 
