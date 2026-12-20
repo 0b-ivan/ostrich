@@ -139,7 +139,7 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .devtab td.nm{grid-column:1;grid-row:1;font-weight:600;word-break:break-all}.devtab td.pr{grid-column:2;grid-row:1}
 .devtab td.la{grid-column:1;grid-row:2;color:var(--mute)}.devtab td.to{grid-column:2;grid-row:2;color:var(--mute)}.devtab td.to::after{content:" heute"}
 .devtab td.ac{grid-column:1/-1;grid-row:3;text-align:left}.devtab td.ac .mini{margin:0 12px 0 0;padding:6px 0}}
-@media(max-width:700px){.bar{gap:0 12px}.bar>.brand{order:1;margin-right:auto}.bar>form{order:2}.bar>nav{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;gap:0 16px;scrollbar-width:none;margin:0 -16px;padding:0 16px}.bar>nav::-webkit-scrollbar{display:none}.bar>nav a{white-space:nowrap;min-height:40px}}
+@media(max-width:700px){.bar{gap:0 12px}.bar>.brand{order:1;margin-right:auto}.bar>.tools{order:2}.bar>nav{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;gap:0 16px;scrollbar-width:none;margin:0 -16px;padding:0 16px}.bar>nav::-webkit-scrollbar{display:none}.bar>nav a{white-space:nowrap;min-height:40px}}
 .cats{list-style:none;margin:12px 0 28px;padding:0;border-top:1px solid var(--line)}
 .cat{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .cat .ct{display:flex;flex-direction:column;gap:2px}.cat .ct .mute{font-size:.85rem}
@@ -172,3 +172,4 @@ footer.ver a{color:inherit}
 .pf select{max-width:140px}
 
 .notice{border:1px solid var(--ink);padding:12px 16px;margin:12px 0}.notice h2{margin-top:0}.noticeact{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.tools{display:flex;align-items:center;gap:8px}.bell{position:relative;display:inline-flex;align-items:center;gap:4px;min-height:44px;min-width:44px;justify-content:center;color:var(--mute);text-decoration:none}.bell:hover,.bell[aria-current]{color:var(--ink)}.bell .cnt{font-size:.7rem;font-weight:600;background:var(--ink);color:var(--bg);min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 4px}

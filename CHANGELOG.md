@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Meldungen: Glocke im Kopf neben „Abmelden“, immer sichtbar, mit Zähler bei offenen Meldungen (statt eines Menüpunkts, der nur bei offenen Meldungen erschien). Unbound ohne das Modul subnetcache.
+
 ## [0.4.0] - 2026-12-20
 ### Hinzugefügt
 - Unbound läuft als Sidecar in der Compose-Datei mit (nur 127.0.0.1:5335, DNSSEC). Ostrich wärmt ihn mit den meistgefragten Domains vor und vergleicht ihn mit dem aktiven Upstream. Ist er warm, erscheint die Empfehlung zum Umschalten. Umgeschaltet wird nur auf Knopfdruck. Dafür versteht Ostrich Klartext-DNS als Upstream (`dns://host:port`).

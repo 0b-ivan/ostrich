@@ -214,22 +214,7 @@ pub(crate) fn page_head(
     head: &str,
 ) -> Resp {
     let nav = if show_nav {
-        let mut nav_list: Vec<(&str, String)> = nav_items()
-            .into_iter()
-            .map(|(k, n)| (k, n.into()))
-            .collect();
-        let open = crate::watch::COUNT.load(std::sync::atomic::Ordering::Relaxed);
-        if who().is_none() && (open > 0 || current == "notices") {
-            nav_list.push((
-                "notices",
-                if open > 0 {
-                    format!("Meldungen · {open}")
-                } else {
-                    "Meldungen".into()
-                },
-            ));
-        }
-        let items: String = nav_list
+        let items: String = nav_items()
             .iter()
             .map(|(k, n)| {
                 format!(
@@ -242,11 +227,34 @@ pub(crate) fn page_head(
                 )
             })
             .collect();
-        let out = if mode == Mode::Local {
+        let logout = if mode == Mode::Local {
             "<form method=\"post\" action=\"/logout\"><button class=\"btn small\">Abmelden</button></form>"
         } else {
             ""
         };
+        // Glocke für die Meldungen (nur Admin), immer sichtbar, Zähler bei offenen Meldungen.
+        let bell = if who().is_none() {
+            let open = crate::watch::COUNT.load(std::sync::atomic::Ordering::Relaxed);
+            let (label, count) = if open > 0 {
+                (
+                    format!("Meldungen, {open} offen"),
+                    format!("<span class=\"cnt\">{open}</span>"),
+                )
+            } else {
+                ("Meldungen, keine offen".to_string(), String::new())
+            };
+            format!(
+                "<a class=\"bell\" href=\"/notices\" title=\"Meldungen\" aria-label=\"{label}\"{}><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><path d=\"M6 16V11a6 6 0 0 1 12 0v5l2 2H4z\"/><path d=\"M10 21a2 2 0 0 0 4 0\"/></svg>{count}</a>",
+                if current == "notices" {
+                    " aria-current=\"page\""
+                } else {
+                    ""
+                }
+            )
+        } else {
+            String::new()
+        };
+        let out = format!("<div class=\"tools\">{bell}{logout}</div>");
         format!("<nav aria-label=\"Hauptmenü\">{items}</nav>{out}")
     } else {
         String::new()

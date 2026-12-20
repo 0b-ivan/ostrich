@@ -112,4 +112,4 @@ Den Stand (erreichbar, vorgewärmt, Proben, Mediane) zeigt die Seite „Meldunge
 
 ## Meldungen
 
-Der Menüpunkt „Meldungen“ erscheint, sobald etwas offen ist: neue Version verfügbar, Unbound ist warm. Jede Meldung lässt sich ausblenden. Die Versionsprüfung fragt alle 6 Stunden bei GitHub nach dem neuesten Release und lässt sich auf der Seite abschalten.
+Die Glocke im Kopf neben „Abmelden“ zeigt einen Zähler, sobald etwas offen ist: neue Version verfügbar, Unbound ist warm. Jede Meldung lässt sich ausblenden. Die Versionsprüfung fragt alle 6 Stunden bei GitHub nach dem neuesten Release und lässt sich auf der Seite abschalten.

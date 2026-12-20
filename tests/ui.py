@@ -112,7 +112,9 @@ def security(page):
 
 
 def notices(page, admin):
-    page.goto(admin + "/notices")
+    bell = page.locator("header a.bell")
+    expect(bell).to_be_visible()
+    bell.click()
     expect(page.locator("h1")).to_have_text("Meldungen")
     expect(page.get_by_text("Keine offenen Meldungen")).to_be_visible()
     expect(page.get_by_role("heading", name="Lokaler Resolver")).to_be_visible()
