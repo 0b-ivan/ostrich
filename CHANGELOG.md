@@ -16,12 +16,20 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Einmalig von Hand: `git pull`, dann `docker compose up -d` im Ordner `deploy/` (baut und startet den Updater). In `deploy/.env` zusätzlich `OSTRICH_DEPLOY_DIR=<absoluter Pfad von deploy/>` setzen. Danach geht es per Knopf. Der Updater-Container ist Root auf dem Host (Docker-Socket). Wer das nicht will, löscht den Block `updater` aus `docker-compose.yml`, der Knopf erscheint dann nicht.
 
 ### Geändert
+- Nutzer ohne Admin-Rechte haben jetzt „Einstellungen“ im Menü oben rechts (vorher „Konto“): Log-Freigabe und, nur bei Passwort-Konten, Passwort ändern. SSO-Konten sehen statt des Passwortfelds einen Hinweis. Die Checkbox steht neben ihrem Text, der Text nicht mehr in Versalien.
+- Bei jeder SSO-Anmeldung schreibt Ostrich ins Log, welche Gruppen das Token trug und welche Admin- und Nutzer-Gruppe eingestellt sind (`docker compose logs ostrich | grep oidc`). Das hilft, wenn jemand unerwartet als Nutzer statt als Admin landet.
 - `deploy/docker-compose.yml`: Image-Tag kommt aus `OSTRICH_VERSION` (Standard `0.6.0`). Von Hand aktualisierst du, indem du `OSTRICH_VERSION` in `.env` änderst, statt die Compose-Datei zu bearbeiten. So kollidiert `git pull` nicht mit deiner Version.
 - Der Hinweis in der Meldung „Neue Version“ nannte nur `compose pull`. Mit dem festen Tag reicht das nicht: Zuerst `git pull`, dann `OSTRICH_VERSION` setzen, dann `pull` und `up -d`.
 
 ### Behoben
 - Geräteseite ruhiger: weniger Spalten, Protokoll, Antwortzeit und 7-Tage-Wert stehen klein unter dem Gerätenamen, die Spanne der Ersparnis steht nur noch als Hinweis, nichts bricht mehr um. „Neu anmelden“ und „Löschen“ haben den [ ]-Stil. Der graue Kasten um die Profilauswahl (Namenskollision der CSS-Klasse `pr`) ist weg.
 - Startseite: Die Kachel „Gespart“ lief über den Rand. Sie zeigt jetzt wie die Statistik den Wert mit Einheit und die Spanne in der Unterzeile.
+
+### Geändert
+- Nutzer sehen jetzt auch Statistik und Karte, beschränkt auf ihre eigenen Geräte. Die Statistik zeigt Anfragen, Blocks, geschätzte Ersparnis und das Geräteranking. Die Karte hat alle bisherigen Funktionen (Zeitraum, Zoom, Live, Geräte- und Zielfelder), beim Server nur den Standort ohne Technik. Reiter „Übersicht“ für Nutzer.
+- Die Karte zeigt dem Admin keine Anfragen von Geräten, deren Nutzer das Log nicht freigegeben hat (Kinderprofile bleiben sichtbar), wie schon im Log.
+- Ist die Karte zentral aktiv, steht sie auch auf der Startseite (für Admin alle Geräte, für Nutzer nur die eigenen).
+- Nutzer sehen bei den Listen keine Knöpfe mehr, die nur der Admin benutzen darf (Zeitpläne anlegen oder löschen, Listen neu laden). Ein Browser-Test prüft das für alle Seiten der Nutzer-Rolle.
 
 ## [0.6.0] - 2026-12-20
 

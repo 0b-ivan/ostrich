@@ -294,6 +294,7 @@ def check_map(page, admin):
     expect(page.locator("#mapc svg").first).to_be_visible()
     expect(page.locator(".notice")).to_have_text("Noch keine Anfragen mit Standort.")
     screenshot(page, "karte")
+    karte_nutzer(page, admin)
     set_map("aus")
     page.get_by_role("link", name="Übersicht").click()
     expect(link).to_have_count(0)
@@ -330,6 +331,66 @@ def meldungen_nutzer(page, admin):
     expect(m.locator("body")).not_to_contain_text("Ausblenden")
     expect(m.locator("body")).not_to_contain_text("Lokaler Resolver")
     assert m.request.post(admin + "/notices/dismiss", headers={"Origin": admin}, form={"id": "x"}, max_redirects=0).status in (303, 403)
+    ctx.close()
+
+
+def karte_nutzer(page, admin):
+    """Nutzer sehen die Karte nur mit eigenen Geräten und ohne Server-Interna."""
+    res = page.request.post(
+        admin + "/users/new",
+        headers={"Origin": admin},
+        form={"id": "kartenuser", "password": "passwort-12345"},
+        max_redirects=0,
+    )
+    assert res.status == 303, (res.status, res.headers.get("location"))
+    ctx = page.context.browser.new_context()
+    m = ctx.new_page()
+    m.goto(admin + "/login")
+    m.get_by_label("Benutzer").fill("kartenuser")
+    m.get_by_label("Passwort").fill("passwort-12345")
+    m.keyboard.press("Enter")
+    expect(m.locator("h1")).to_have_text("Start")
+    # Karte steht auch auf der Startseite, mit allen Funktionen.
+    expect(m.locator("#mapc")).to_have_count(1)
+    expect(m.locator("h2", has_text="Karte")).to_have_count(1)
+    m.get_by_role("link", name="Übersicht", exact=True).click()
+    expect(m.locator("h1")).to_have_text("Statistik")
+    expect(m.locator("body")).not_to_contain_text("Upstream")
+    expect(m.locator("body")).not_to_contain_text("Cache-Quote")
+    expect(m.locator("body")).to_contain_text("Noch kein Gerät")
+    for p in ("/settings", "/users", "/backup", "/sso"):
+        r = m.request.get(admin + p, max_redirects=0)
+        assert r.status in (303, 403, 404), (p, r.status)
+    m.goto(admin + "/stats")
+    m.get_by_role("link", name="Karte", exact=True).click()
+    expect(m.locator("h1")).to_have_text("Karte")
+    expect(m.locator(".notice")).to_have_text("Noch keine Anfragen mit Standort.")
+    m.goto(admin + "/map?server=1")
+    expect(m.locator(".panel")).to_contain_text("Ostrich-Server")
+    expect(m.locator("body")).not_to_contain_text("Ressourcen")
+    expect(m.locator("body")).not_to_contain_text("Threads")
+    assert m.request.get(admin + "/map/events", max_redirects=0).status == 200
+    # Rollen-Audit: Jede Seite, die ein Nutzer sieht, bietet nur Links und Formulare an, die er auch benutzen darf.
+    import pathlib
+    import re
+
+    src = (pathlib.Path(__file__).parent.parent / "src" / "users.rs").read_text()
+    allowed = set(re.findall(r'"(/[^"]*)",', src.split("const ALLOWED")[1].split("];")[0]))
+    for path in sorted(allowed - {"/", "/avatar", "/logout", "/map/events", "/log/entry", "/setup/iphone/qr"}):
+        if path.count("/") > 1 and path.rsplit("/", 1)[0] in allowed and path not in ("/setup/iphone",):
+            continue
+        r = m.request.get(admin + path, max_redirects=0)
+        if r.status != 200:
+            continue
+        m.goto(admin + path)
+        for f in m.locator("form[action]").all():
+            act = f.get_attribute("action").split("?")[0]
+            assert act in allowed, (path, "Formular", act)
+        for a in m.locator("main a[href^='/'], nav a[href^='/']").all():
+            h = a.get_attribute("href").split("?")[0].split("#")[0]
+            if h.startswith("/static") or h in ("", "/"):
+                continue
+            assert h in allowed, (path, "Link", h)
     ctx.close()
 
 

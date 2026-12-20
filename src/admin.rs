@@ -198,7 +198,7 @@ fn nav_groups() -> Vec<Group> {
         pages,
     };
     if who().is_some() {
-        return vec![
+        let mut v = vec![
             g("Start", vec![("start", "Start")]),
             g("Log", vec![("log", "Log")]),
             g(
@@ -211,11 +211,17 @@ fn nav_groups() -> Vec<Group> {
                 ],
             ),
             g("Geräte", vec![("devices", "Geräte")]),
-            Group {
-                menu: true,
-                ..g("Konto", vec![("account", "Konto")])
-            },
         ];
+        let mut overview = vec![("stats", "Statistik")];
+        if crate::geo::map_visible() {
+            overview.push(("map", "Karte"));
+        }
+        v.insert(2, g("Übersicht", overview));
+        v.push(Group {
+            menu: true,
+            ..g("Einstellungen", vec![("account", "Einstellungen")])
+        });
+        return v;
     }
     let mut overview = vec![("stats", "Statistik")];
     if crate::geo::map_visible() {
@@ -815,7 +821,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     };
     FACE.scope(face, ME.scope(me_now, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
         (Method::GET, "/") => redirect("/start", None),
-        (Method::GET, "/start") => crate::start::start_page(&app),
+        (Method::GET, "/start") => crate::start::start_page(&app, &query),
         (Method::GET, "/avatar") => match who
             .clone()
             .or_else(me)
@@ -2873,6 +2879,8 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
 
 /// Zeitpläne anlegen und löschen.
 fn schedules_html(st: &crate::state::State, bad: bool) -> String {
+    // Zeitpläne gelten für alle Nutzer des Servers: Nur der Admin legt sie an oder löscht sie.
+    let admin = who().is_none();
     let mut o = String::from(
         "<h2>Zeitpläne</h2><p class=\"mute\">Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.</p>",
     );
@@ -2883,11 +2891,22 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
         o.push_str("<table><tr><th>Name</th><th>Tage</th><th>Zeit</th><th></th></tr>");
         for sc in &st.schedules {
             o.push_str(&format!(
-                "<tr><td>{}</td><td>{}</td><td>{}–{}</td><td><form method=\"post\" action=\"/schedules/del\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
-                esc(&sc.name), days_text(sc.days), hm(sc.from), hm(sc.to), sc.id
+                "<tr><td>{}</td><td>{}</td><td>{}–{}</td><td>{}</td></tr>",
+                esc(&sc.name),
+                days_text(sc.days),
+                hm(sc.from),
+                hm(sc.to),
+                if admin {
+                    format!("<form method=\"post\" action=\"/schedules/del\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">Löschen</button></form>", sc.id)
+                } else {
+                    String::new()
+                }
             ));
         }
         o.push_str("</table>");
+    }
+    if !admin {
+        return o;
     }
     o.push_str("<form method=\"post\" action=\"/schedules/add\" class=\"fields sched\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"Abends\"></label><label>Von<input type=\"time\" name=\"from\" required value=\"18:00\"></label><label>Bis<input type=\"time\" name=\"to\" required value=\"20:00\"></label><fieldset class=\"days\"><legend>Tage</legend>");
     for (i, n) in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
@@ -2971,7 +2990,10 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
                 if l.enabled { "Aus" } else { "An" }
             ));
         }
-        own.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+        own.push_str("</table>");
+        if who().is_none() {
+            own.push_str("<form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+        }
     }
     body.push_str(&fold("eigene", true, &own));
     body.push_str("<script src=\"/static/fold.js\" defer></script>");
