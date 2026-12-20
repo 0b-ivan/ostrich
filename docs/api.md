@@ -4,10 +4,11 @@
 
 | Aufruf | Zweck |
 |---|---|
-| `GET /api/v1/status` | Zähler von heute |
+| `GET /api/v1/status` | Zähler von heute, Version |
 | `GET /api/v1/stats?days=1..30` | Zähler und Top-Domains |
 | `GET /api/v1/log?limit=n` | letzte Anfragen |
-| `GET /api/v1/rules` | Regeln |
+| `GET /api/v1/profiles` | Profile mit Geräten und Kurzfassung |
+| `GET /api/v1/rules` | Regeln (des Profils „Standard“) |
 | `POST /api/v1/rules` | `{"kind":"allow\|deny","pattern":"x.com"}` |
 | `DELETE /api/v1/rules?pattern=x.com` | Regel löschen |
 | `GET /api/v1/lists` | Listen mit Status |

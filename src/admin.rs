@@ -651,6 +651,17 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             {
                 return redirect("/setup?m=name", None);
             }
+            let profile_choice = if rotate {
+                st.devices
+                    .iter()
+                    .find(|d| d.name == name)
+                    .map(|d| d.profile.clone())
+                    .unwrap_or_else(|| crate::state::STANDARD.into())
+            } else if st.profiles.iter().any(|p| p.id == f("profile")) {
+                f("profile").to_string()
+            } else {
+                crate::state::STANDARD.into()
+            };
             let key = crate::live::new_device_key();
             let (hash, n2, now) = (crate::live::hash_key(&key), name.clone(), now_secs());
             if app
@@ -661,7 +672,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                         name: n2,
                         hash,
                         created: now,
-                        profile: crate::state::STANDARD.into(),
+                        profile: profile_choice,
                     });
                 })
                 .is_err()
@@ -1385,6 +1396,13 @@ fn src_text(s: &str) -> &'static str {
     }
 }
 
+/// Profil des Geräts (für Regeln, die aus dem Log heraus angelegt werden: sie gelten für das Profil des Geräts).
+fn device_profile(st: &crate::state::State, dev: Option<&str>) -> String {
+    dev.and_then(|d| st.devices.iter().find(|x| x.name == d))
+        .filter(|d| st.profiles.iter().any(|p| p.id == d.profile))
+        .map_or_else(|| crate::state::STANDARD.to_string(), |d| d.profile.clone())
+}
+
 fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let ts: u64 = get("ts").parse().unwrap_or(0);
@@ -1453,10 +1471,12 @@ fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     body.push_str(
         "<h2>Regel anlegen</h2><p class=\"mute\">Eine Regel gilt auch für alle Subdomains.</p>",
     );
+    let pf = device_profile(&app.store.snapshot(), e.device.as_deref());
     for dom in targets {
         body.push_str(&format!(
-            "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><input type=\"hidden\" name=\"domain\" value=\"{0}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn\">[ {label}: {0} ]</button></form>",
-            esc(&dom)
+            "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><input type=\"hidden\" name=\"domain\" value=\"{0}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"btn\">[ {label}: {0} ]</button></form>",
+            esc(&dom),
+            pf = esc(&pf)
         ));
     }
     body.push_str("<p class=\"mute\">Nicht erfasst: welche Liste genau geblockt hat.</p>");
@@ -1464,6 +1484,7 @@ fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
 }
 
 fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
+    let profs = app.store.snapshot();
     let aktion = q.get("aktion").map(String::as_str).unwrap_or("alle");
     let geraet = q.get("geraet").map(String::as_str).unwrap_or("");
     let suche = q
@@ -1551,11 +1572,12 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
                 String::new()
             };
             inner.push_str(&format!(
-                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
+                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
                 if e.blocked { " blocked" } else { "" },
                 time_string(e.ts),
                 esc(&e.qtype),
                 esc(e.device.as_deref().unwrap_or("–")),
+                pf = esc(&device_profile(&profs, e.device.as_deref())),
             ));
         }
         inner.push_str("</ul>");
@@ -1959,6 +1981,8 @@ fn sync_keys(app: &App) {
             .map(|d| (d.hash.clone(), d.name.clone()))
             .collect(),
     );
+    // Die Zuordnung Gerät -> Profil steckt in den übersetzten Profilen.
+    app.apply_rules();
 }
 
 pub async fn serve(listener: TcpListener, app: Arc<App>, mode: Mode) {

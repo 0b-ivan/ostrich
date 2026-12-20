@@ -113,7 +113,7 @@ fn table(app: &App) -> String {
     if rows.is_empty() {
         o.push_str("<p class=\"notice\">Noch kein Gerät. Lege unten eines an.</p>");
     } else {
-        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">7 Tage</th><th class=\"w\">Geblockt</th><th class=\"w\">Protokoll</th><th class=\"w\">Median</th><th></th></tr>");
+        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">7 Tage</th><th class=\"w\">Geblockt</th><th class=\"w\">Protokoll</th><th class=\"w\">Median</th><th></th></tr>");
         for (name, legacy) in rows {
             let a = agg.get(&name).cloned().unwrap_or_default();
             let proto = {
@@ -149,8 +149,32 @@ fn table(app: &App) -> String {
                     e = esc(&enc_n)
                 )
             };
+            let profile_cell = if legacy {
+                "Standard".to_string()
+            } else {
+                let cur = st
+                    .devices
+                    .iter()
+                    .find(|d| d.name == name)
+                    .map_or(crate::state::STANDARD, |d| d.profile.as_str());
+                let mut sel = format!(
+                    "<form method=\"post\" action=\"/setup/profile\" class=\"pf\"><input type=\"hidden\" name=\"name\" value=\"{n}\"><select name=\"profile\" data-auto aria-label=\"Profil von {n}\">"
+                );
+                for p in &st.profiles {
+                    sel.push_str(&format!(
+                        "<option value=\"{}\"{}>{}</option>",
+                        esc(&p.id),
+                        if p.id == cur { " selected" } else { "" },
+                        esc(&p.name)
+                    ));
+                }
+                sel.push_str(
+                    "</select><noscript><button class=\"mini\">OK</button></noscript></form>",
+                );
+                sel
+            };
             o.push_str(&format!(
-                "<tr><td><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td>{last}</td><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
+                "<tr><td><a href=\"/log?geraet={e}\">{n}</a>{tag}</td><td>{profile_cell}</td><td>{last}</td><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td class=\"w\">{proto}</td><td class=\"w\">{}</td><td class=\"ac\">{actions}</td></tr>",
                 a.today,
                 a.q,
                 if a.q == 0 { "–".to_string() } else { pct(a.blocked, a.q) },
@@ -167,7 +191,19 @@ fn table(app: &App) -> String {
             if legacy_seen { " Geräte darüber stehen oben." } else { "" }
         ));
     }
-    o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label><button class=\"btn small\">[ Anlegen ]</button></form>");
+    o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label>");
+    if st.profiles.len() > 1 {
+        o.push_str("<label>Profil<select name=\"profile\">");
+        for p in &st.profiles {
+            o.push_str(&format!(
+                "<option value=\"{}\">{}</option>",
+                esc(&p.id),
+                esc(&p.name)
+            ));
+        }
+        o.push_str("</select></label>");
+    }
+    o.push_str("<button class=\"btn small\">[ Anlegen ]</button></form>");
     o
 }
 

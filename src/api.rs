@@ -98,6 +98,24 @@ pub async fn handle(
                 "commit": crate::COMMIT,
             }))
         }
+        (Method::GET, "/api/v1/profiles") => {
+            let st = app.store.snapshot();
+            let list: Vec<Value> = st
+                .profiles
+                .iter()
+                .map(|p| {
+                    json!({
+                        "id": p.id,
+                        "name": p.name,
+                        "devices": crate::profui::devices_of(&st, &p.id),
+                        "rules": p.rules.len(),
+                        "categories": p.categories,
+                        "services": p.services,
+                    })
+                })
+                .collect();
+            ok(json!({ "profiles": list }))
+        }
         (Method::GET, "/api/v1/rules") => ok(rules_json(app)),
         (Method::POST, "/api/v1/rules") => {
             let Ok(n) = serde_json::from_slice::<NewRule>(body) else {

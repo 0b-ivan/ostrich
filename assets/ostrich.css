@@ -153,3 +153,13 @@ fieldset.days{flex-direction:row;flex-wrap:wrap;gap:4px 14px;align-items:center}
 
 footer.ver{max-width:1100px;margin:32px auto 24px;padding:0 16px;font-size:12px;color:#a8a8a8}
 footer.ver a{color:inherit}
+
+.pbar{margin:0 0 16px}
+.pbar .lbl{font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+.pbar .tabs{margin:4px 0 6px}
+.pbar p{margin:0;font-size:.8rem}
+.pr{border:1px solid var(--line);background:var(--panel);padding:14px 16px;margin:12px 0}
+.pr h2{margin:0 0 4px;font-size:1rem}
+.pr .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.pr .ren{margin-top:12px}
+.pf select{max-width:140px}

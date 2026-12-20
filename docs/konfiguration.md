@@ -2,6 +2,8 @@
 
 Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du in der Oberfläche änderst (Block-Antwort, Log, Karte, Upstream, Regeln, Listen, Passwort), landen in `data/state.toml` und übersteuern die Config. Die Werte `lists`, `allow`, `deny` der Config gelten nur beim allerersten Start.
 
+**Profile:** Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und die Zuordnung zu Zeitplänen stehen in `state.toml` je Profil (`[[profiles]]`), jedes Gerät verweist mit `profile` auf eins. Das Profil `standard` gibt es immer. Upstream, Log, Karte, Passwort und Zeitpläne selbst (die Fenster) sind global. Ältere Dateien mit `rules`, `lists`, `categories` usw. auf oberster Ebene werden beim Laden ins Profil „Standard“ übernommen.
+
 | Option | Standard | Bedeutung |
 |---|---|---|
 | `listen` | `0.0.0.0:8443` | DoH-Listener (HTTPS, mit `tls_cert`/`acme_domain`, sonst Klartext) |
