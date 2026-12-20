@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Nur SSO (Passwort-Login aus): `/login` leitet gleich zum Anmeldeserver weiter, ohne die Ostrich-Seite zu zeigen. Nach Abmelden und Fehlern erscheint die Seite, keine Endlosschleife. Der Notzugang über 127.0.0.1 bleibt. Abschaltbar unter Einstellungen → SSO. Die Seite ist eine mittige Karte mit Knopf über die ganze Breite („Mit <Anmeldeserver> anmelden“), Kontextzeile und Hinweis „Abgemeldet“.
+
 ### Geändert
 - Abhängigkeit `base64` 0.23.
 

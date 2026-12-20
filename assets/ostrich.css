@@ -27,7 +27,7 @@ input:focus-visible,select:focus-visible,.btn:focus-visible,a:focus-visible{outl
 .fields{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:16px 0}
 .fields label{display:flex;flex-direction:column;gap:4px;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
 .notice{border-left:2px solid var(--ink);background:var(--panel);padding:8px 12px;margin:16px 0}
-.login{width:min(360px,92vw);margin:15vh auto}.login .fields{flex-direction:column;align-items:stretch}
+.login{width:min(360px,92vw);margin:15vh auto}.login.card{border:1px solid var(--line);background:var(--panel);padding:24px;margin:16vh auto 0;display:flex;flex-direction:column;gap:16px}.login.card .notice{margin:0;background:var(--bg)}a.btn.wide{width:100%;justify-content:center;text-align:center}main:has(.login.card)~footer.ver{text-align:center;padding:0 16px}.login .fields{flex-direction:column;align-items:stretch}
 @media(max-width:640px){.hide-s{display:none}td,th{padding-right:6px}}
 .counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px;margin:24px 0}
 .counter{border:1px solid var(--line);background:var(--panel);padding:12px 16px}.counter .big{font-size:1.6rem;font-weight:600}

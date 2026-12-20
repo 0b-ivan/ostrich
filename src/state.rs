@@ -140,6 +140,9 @@ pub struct State {
     pub map_enabled: Option<bool>,
     /// Passwort-Login der Weboberfläche abgeschaltet (nur SSO und der lokale Notzugang). Die API ist nicht betroffen.
     pub password_login_off: bool,
+    /// Bei „nur SSO“ trotzdem die Anmeldeseite zeigen, statt gleich zum Anmeldeserver weiterzuleiten.
+    #[serde(default)]
+    pub sso_direct_off: bool,
     /// SSO aus der Oberfläche (übersteuert die Config).
     pub oidc: Option<OidcSettings>,
     /// Auf neue Version prüfen (übersteuert die Config).
