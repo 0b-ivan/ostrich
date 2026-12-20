@@ -6,6 +6,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Geändert
+- Neue Startseite nach dem Login (Reiter „Start“) statt direkt im Log: Zustand in einem Satz (Upstream), Anfragen, Blocks und geschätzte Ersparnis von heute, die eigenen Geräte mit „zuletzt gesehen“ und Einrichtungsstand, offene Hinweise aus der Glocke und Schnellaktionen. Nutzer sehen nur ihre Geräte und Zähler. Das Log bleibt ein eigener Reiter.
+
+### Geändert
 - Leere Zustände zeigen den nächsten Schritt: Das Log ohne Gerät bietet „Erstes Gerät anlegen“, mit Geräten aber ohne Anfragen die Geräteliste mit Link zur Einrichtung, und bei aktivem Filter „Filter lockern“. Der Platzhalter mit `<schlüssel>` entfällt. Auch Regeln, Listen und Geräte erklären, was zu tun ist.
 
 - Admin ist eine Rolle, kein gemeinsamer Nutzer: Jeder Admin, der sich per SSO anmeldet, bekommt ein eigenes Konto (Kennung aus dem Benutzernamen, an die `sub` gebunden) mit eigenem Profil. Neue Profile und Geräte gehören ihm, so bleiben Gerätenamen getrennt. Ein Admin sieht weiter alle Geräte, Profile und Logs. Der Passwort-Admin bleibt der Notzugang. Die Nutzerseite zeigt „Admin“. Datenbank-Schema 2 (Spalte `is_admin`, wird beim Start angelegt).

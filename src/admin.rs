@@ -183,6 +183,7 @@ fn nav_groups() -> Vec<Group> {
     let g = |label, pages| Group { label, pages };
     if who().is_some() {
         return vec![
+            g("Start", vec![("start", "Start")]),
             g("Log", vec![("log", "Log")]),
             g(
                 "Filter",
@@ -202,6 +203,7 @@ fn nav_groups() -> Vec<Group> {
         overview.push(("map", "Karte"));
     }
     vec![
+        g("Start", vec![("start", "Start")]),
         g("Log", vec![("log", "Log")]),
         g("Übersicht", overview),
         g(
@@ -650,7 +652,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         .as_deref()
         .and_then(|t| app.sessions.me(t, now_secs()));
     ME.scope(me_now, WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
-        (Method::GET, "/") => redirect("/log", None),
+        (Method::GET, "/") => redirect("/start", None),
+        (Method::GET, "/start") => crate::start::start_page(&app),
         (Method::POST, "/logout") => {
             if let Some(t) = token {
                 app.sessions.destroy(&t);
@@ -2008,7 +2011,7 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
             clear_fails(&ctx.client);
             let t = app.sessions.create(now_secs(), who);
             return redirect(
-                "/log",
+                "/start",
                 Some(format!(
                     "ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{}",
                     if ctx.secure { "; Secure" } else { "" }
@@ -2945,13 +2948,13 @@ async fn oidc_route(
     let t = app.sessions.create_as(now_secs(), who, &id.sub, me);
     // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
     // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
-    let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/log\">[ Weiter ]</a></p></div>";
+    let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/start\">[ Weiter ]</a></p></div>";
     let mut r = page_head(
         "",
         "Angemeldet",
         body,
         false,
-        "<meta http-equiv=\"refresh\" content=\"0;url=/log\">",
+        "<meta http-equiv=\"refresh\" content=\"0;url=/start\">",
     );
     for c in [
         format!("ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{secure}"),
