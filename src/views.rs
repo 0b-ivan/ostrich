@@ -210,7 +210,12 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         &top(&d.top_allowed, 10),
         d.total.saturating_sub(d.blocked),
     ));
-    body.push_str(&rank("Geräte nach Anfragen", &top(&d.devices, 10), d.total));
+    let dev_labels = app.store.snapshot();
+    let dev_top: Vec<(String, u64)> = top(&d.devices, 10)
+        .into_iter()
+        .map(|(n, c)| (dev_labels.device_label(&n), c))
+        .collect();
+    body.push_str(&rank("Geräte nach Anfragen", &dev_top, d.total));
     body.push_str(&format!(
         "<details class=\"meta hint\"><summary>Hinweise</summary><p>Zahlen nach Kalendertagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.</p></details>",
         tz = crate::admin::esc(&crate::tz::name())
@@ -281,7 +286,7 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
         for (n, c) in by_dev.iter().take(10) {
             o.push_str(&format!(
                 "<tr><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
-                esc(n),
+                esc(&st.device_label(n)),
                 num(*c),
                 crate::savings::text(*c)
             ));
@@ -727,7 +732,7 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             .first()
             .map(|e| ago(now.saturating_sub(e.ts)))
             .unwrap_or_else(|| "–".into());
-        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{}</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div>", esc(dev), mk(view, false)));
+        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{}</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div>", esc(&app.store.snapshot().device_label(dev)), mk(view, false)));
         if let Some(c) = clients.iter().find(|c| c.names.iter().any(|n| n == dev))
             && c.names.len() > 1
         {
@@ -822,11 +827,15 @@ pub fn map_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             &named(top_by(mine.iter().map(|e| e.domain.to_string()), 10)),
             mine.len() as u64,
         ));
+        let dev_snap = app.store.snapshot();
         body.push_str(&rank(
             "Angefragt von",
             &named(top_by(
-                mine.iter()
-                    .map(|e| e.device.as_deref().unwrap_or("(ohne Namen)").to_string()),
+                mine.iter().map(|e| {
+                    e.device
+                        .as_deref()
+                        .map_or_else(|| "(ohne Namen)".to_string(), |d| dev_snap.device_label(d))
+                }),
                 5,
             )),
             mine.len() as u64,
@@ -1001,7 +1010,7 @@ pub fn mobileconfig(app: &App, key: &str, device: &str) -> Option<String> {
         id = esc(&id),
         u1 = uuid("a"),
         u2 = uuid("b"),
-        dev = esc(device),
+        dev = esc(&app.store.snapshot().device_label(device)),
         url = esc(&url),
     ))
 }

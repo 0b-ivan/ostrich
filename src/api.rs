@@ -217,7 +217,7 @@ fn devices_json(app: &App) -> Value {
     let list: Vec<Value> = st
         .devices
         .iter()
-        .map(|d| json!({ "name": d.name, "profile": d.profile, "created": d.created }))
+        .map(|d| json!({ "name": d.name, "label": st.device_label(&d.name), "profile": d.profile, "created": d.created }))
         .collect();
     json!({ "devices": list })
 }

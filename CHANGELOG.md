@@ -5,6 +5,11 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.5.5] - 2026-12-20
+
+### Geändert
+- Gerätenamen gelten pro Nutzer: Jedes Gerät eines Nutzers bekommt eine interne Zufalls-Kennung, der gewählte Name ist nur noch das Anzeige-Label (in Geräteliste, Log, Statistik, Karte, API). Zwei Nutzer können beide „handy“ nennen. Bestehende Geräte, Adressen und QR-Codes ändern sich nicht.
+
 ## [0.5.4] - 2026-12-20
 
 ### Hinzugefügt

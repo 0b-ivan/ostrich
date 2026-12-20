@@ -308,6 +308,7 @@ mod tests {
             ("s1", "standard"),
         ] {
             s.devices.push(DeviceKey {
+                label: String::new(),
                 name: n.into(),
                 hash: n.into(),
                 created: 0,
