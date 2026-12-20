@@ -728,6 +728,31 @@ pub fn list_backups(dir: &Path) -> Vec<String> {
     v
 }
 
+/// Plan übernehmen: alten Stand sichern, neuen speichern, laufende Teile und Listen aktualisieren.
+/// Gibt den Namen der Sicherung zurück.
+pub async fn apply(app: &crate::app::App, plan: Plan) -> Result<String, String> {
+    let cur = app.store.snapshot();
+    let name = backup_state(std::path::Path::new(&app.cfg.data_dir), &cur)?;
+    let next = plan.next;
+    app.store.update(|s| *s = next)?;
+    crate::sync::refresh_live(app);
+    let st = app.store.snapshot();
+    if let Some(b) = st.block_response {
+        app.live.set_block(b);
+    }
+    if let Some(m) = st.log_mode {
+        app.log.set_mode(m);
+    }
+    if let Some(d) = st.log_retention_days {
+        app.live.set_retention_days(d);
+    }
+    if let Some(on) = st.map_enabled {
+        app.geo.set_enabled(on);
+    }
+    app.reload_lists().await;
+    Ok(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -907,29 +932,4 @@ mod tests {
         assert!(all.contains(&name));
         let _ = std::fs::remove_dir_all(&d);
     }
-}
-
-/// Plan übernehmen: alten Stand sichern, neuen speichern, laufende Teile und Listen aktualisieren.
-/// Gibt den Namen der Sicherung zurück.
-pub async fn apply(app: &crate::app::App, plan: Plan) -> Result<String, String> {
-    let cur = app.store.snapshot();
-    let name = backup_state(std::path::Path::new(&app.cfg.data_dir), &cur)?;
-    let next = plan.next;
-    app.store.update(|s| *s = next)?;
-    crate::sync::refresh_live(app);
-    let st = app.store.snapshot();
-    if let Some(b) = st.block_response {
-        app.live.set_block(b);
-    }
-    if let Some(m) = st.log_mode {
-        app.log.set_mode(m);
-    }
-    if let Some(d) = st.log_retention_days {
-        app.live.set_retention_days(d);
-    }
-    if let Some(on) = st.map_enabled {
-        app.geo.set_enabled(on);
-    }
-    app.reload_lists().await;
-    Ok(name)
 }
