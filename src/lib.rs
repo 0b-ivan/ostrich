@@ -46,4 +46,5 @@ pub mod tz;
 pub mod upstream;
 pub mod users;
 pub mod views;
+pub mod watch;
 pub mod worldmap;

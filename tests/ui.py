@@ -111,6 +111,20 @@ def security(page):
     screenshot(page, "sicherheit")
 
 
+def notices(page, admin):
+    page.goto(admin + "/notices")
+    expect(page.locator("h1")).to_have_text("Meldungen")
+    expect(page.get_by_text("Keine offenen Meldungen")).to_be_visible()
+    expect(page.get_by_role("heading", name="Lokaler Resolver")).to_be_visible()
+    expect(page.get_by_text("Neue Version prüfen")).to_be_visible()
+    toggle = page.locator('form[action="/notices/updates"] button')
+    expect(toggle).to_have_text("[ Ausschalten ]")
+    toggle.click()
+    expect(page.locator('form[action="/notices/updates"] button')).to_have_text("[ Einschalten ]")
+    page.locator('form[action="/notices/updates"] button').click()
+    expect(page.locator('form[action="/notices/updates"] button')).to_have_text("[ Ausschalten ]")
+
+
 def lists(page, folder):
     page.get_by_role("link", name="Listen").click()
     category(page, "Werbung und Tracker", "werbung", "/lists")
@@ -257,6 +271,7 @@ def check(page, folder, admin, doh, password):
     screenshot(page, "geraete")
     lists(page, folder)
     security(page)
+    notices(page, admin)
     log(page, doh, path)
 
     page.get_by_role("link", name="Statistik").click()

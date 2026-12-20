@@ -1009,7 +1009,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp
         Some("gespeichert") => "Gespeichert.",
         Some("geloescht") => "Gelöscht.",
         Some("up_url") => {
-            "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (nur https://, kein lokaler Host)."
+            "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (https:// mit öffentlichem Host oder dns://host:port)."
         }
         Some("up_test") => {
             "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen."

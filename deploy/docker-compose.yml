@@ -16,11 +16,10 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Optional: eigener rekursiver Resolver (DNSSEC). Standardmäßig aus.
-  # Starten: docker compose --profile unbound up -d
-  # Danach in Ostrich unter Einstellungen als Upstream „Unbound“ wählen, Quad9 als Ausweichziel lassen.
+  # Eigener rekursiver Resolver (DNSSEC). Ostrich wärmt ihn vor und vergleicht ihn mit dem aktiven Upstream.
+  # Ist er soweit, erscheint unter „Meldungen“ die Empfehlung zum Umschalten. Genutzt wird er erst nach deinem Ok.
+  # Nicht gewollt: diesen Block löschen oder `shadow_upstream = ""` in ostrich.toml setzen.
   unbound:
-    profiles: ["unbound"]
     image: mvance/unbound:latest
     restart: unless-stopped
     network_mode: host        # lauscht nur auf 127.0.0.1:5335 (siehe unbound/unbound.conf)

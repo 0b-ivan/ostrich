@@ -112,6 +112,10 @@ pub struct State {
     pub log_mode: Option<LogMode>,
     pub log_retention_days: Option<u64>,
     pub map_enabled: Option<bool>,
+    /// Auf neue Version prüfen (übersteuert die Config).
+    pub update_check: Option<bool>,
+    /// Weggeklickte Meldungen (Kennungen).
+    pub dismissed: Vec<String>,
     /// Upstream aus der Oberfläche (übersteuert die Config). `upstream_fallback`: Some(leer) = bewusst keiner.
     pub upstream: Option<String>,
     pub upstream_fallback: Option<Vec<String>>,

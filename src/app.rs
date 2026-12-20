@@ -40,6 +40,8 @@ pub struct App {
     pub sets: Mutex<SetCache>,
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)
     pub jwks: Mutex<(u64, String)>,
+    /// Beobachter: neue Version, Vergleich mit dem lokalen Resolver.
+    pub watch: crate::watch::Watch,
 }
 
 pub type SetCache = HashMap<String, Arc<DomainSet>>;

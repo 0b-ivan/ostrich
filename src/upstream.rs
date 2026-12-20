@@ -95,6 +95,26 @@ impl Upstream {
         Ok(t0.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32)
     }
 
+    /// Adresse des Upstreams, der gerade Anfragen bekommt (der erste gesunde).
+    pub fn active_url(&self) -> Option<String> {
+        self.status_full()
+            .into_iter()
+            .find(|t| t.active)
+            .map(|t| t.url)
+    }
+
+    /// Dauer einer A-Anfrage für `name` an genau diese Adresse in ms (für Vergleich und Vorwärmen). Ändert
+    /// den Zustand der Upstream-Liste nicht.
+    pub async fn time_url(&self, url: &str, name: &str) -> Result<u32, String> {
+        let q = name_query(name).ok_or("ungültiger Name")?;
+        let t0 = Instant::now();
+        let r = Wire(&self.client).post(url, Bytes::from(q), 8).await?;
+        if r[3] & 0x0f > 3 {
+            return Err("Fehlerantwort".into());
+        }
+        Ok(t0.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32)
+    }
+
     /// Gemessene Zeit (z. B. aus `probe`) für einen Upstream merken.
     pub fn note_ms(&self, url: &str, ms: u32) {
         if let Some(t) = self.targets.load().iter().find(|t| t.url == url) {
@@ -351,6 +371,27 @@ pub(crate) fn check_response(query: &[u8], resp: &[u8]) -> Result<(), String> {
         return bad("Frage passt nicht");
     }
     Ok(())
+}
+
+/// DNS-Anfrage „name A“ mit zufälliger ID. `None`, wenn der Name nicht als DNS-Name taugt.
+pub fn name_query(name: &str) -> Option<Vec<u8>> {
+    static N: AtomicU32 = AtomicU32::new(0x1234);
+    let id = (N.fetch_add(0x9e37, Ordering::Relaxed) >> 3) as u16;
+    let mut q = id.to_be_bytes().to_vec();
+    q.extend_from_slice(&[0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]);
+    let name = name.trim_end_matches('.');
+    if name.is_empty() || name.len() > 253 {
+        return None;
+    }
+    for l in name.split('.') {
+        if l.is_empty() || l.len() > 63 || !l.is_ascii() {
+            return None;
+        }
+        q.push(l.len() as u8);
+        q.extend_from_slice(l.as_bytes());
+    }
+    q.extend_from_slice(&[0, 0, 1, 0, 1]);
+    Some(q)
 }
 
 /// DNS-Anfrage „example.com A“ als Testanfrage.
@@ -682,6 +723,15 @@ mod tests {
         assert!(validate_upstream("dns://:53", 200).await.is_err());
         assert!(validate_upstream("dns://a/b:53", 200).await.is_err());
         assert!(validate_upstream("http://x.net", 200).await.is_err());
+    }
+
+    #[test]
+    fn name_anfrage() {
+        let q = name_query("Example.com.").unwrap();
+        assert_eq!(&q[12..], b"\x07Example\x03com\x00\x00\x01\x00\x01");
+        assert!(name_query("").is_none());
+        assert!(name_query("a..b").is_none());
+        assert!(name_query(&"a".repeat(64)).is_none());
     }
 
     #[test]

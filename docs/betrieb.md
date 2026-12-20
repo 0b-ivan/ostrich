@@ -95,16 +95,21 @@ Bei getrennten Ports den Admin-Ursprung mit Schema und Port als zweites Argument
 
 ## Eigener Resolver (Unbound)
 
-Standardmäßig fragt Ostrich einen DoH-Anbieter (Quad9). Willst du keinen Dritten, der alle Domains sieht, startest du Unbound als zweiten Container:
+Standardmäßig fragt Ostrich einen DoH-Anbieter (Quad9), der jede Domain sieht. Die Compose-Datei startet deshalb zusätzlich Unbound, einen lokalen rekursiven Resolver mit DNSSEC. Er lauscht nur auf `127.0.0.1:5335`, die Konfiguration liegt in `deploy/unbound/unbound.conf`.
 
-```sh
-cd /opt/ostrich/deploy
-docker compose --profile unbound up -d
-```
+Genutzt wird er erst, wenn du es willst:
 
-Danach unter Einstellungen den Upstream „Unbound“ wählen und Quad9 als Ausweichziel lassen. Ostrich testet die Adresse beim Speichern. Antwortet Unbound nicht, bleibt der alte Upstream aktiv.
+1. Ostrich legt ihm die meistgefragten Domains aus deiner Statistik vor (alle 30 Minuten) und vergleicht ihn laufend mit dem Upstream, der gerade aktiv ist.
+2. „Warm“ heißt: mindestens 50 Proben und 30 Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms.
+3. Dann erscheint unter „Meldungen“ die Empfehlung mit dem Knopf „Auf Unbound umschalten“. Der bisherige Upstream bleibt Ausweichziel. Von selbst schaltet Ostrich nie um.
 
-- Unbound lauscht nur auf `127.0.0.1:5335` und prüft DNSSEC. Die Konfiguration liegt in `deploy/unbound/unbound.conf`.
-- Er fragt die Root- und Domain-Server direkt, unverschlüsselt. Dein Hoster sieht diese Anfragen, Quad9 nicht mehr. Quad9s Filter für Schadseiten entfällt, Listen wie HaGeZi TIF fangen das meiste davon ab.
-- Die ersten Anfragen nach einem Neustart sind langsamer, weil mehrere Server nacheinander antworten. Der Cache von Ostrich fängt das meiste ab.
+Den Stand (erreichbar, vorgewärmt, Proben, Mediane) zeigt die Seite „Meldungen“, auch ohne Empfehlung. Er steht ebenfalls in `GET /api/v1/notifications`.
+
+- Unbound fragt die Root- und Domain-Server direkt, unverschlüsselt. Dein Hoster sieht diese Anfragen, Quad9 nicht mehr. Quad9s Filter für Schadseiten entfällt, Listen wie HaGeZi TIF fangen das meiste davon ab.
+- Arbeitsspeicher: etwa 60 bis 100 MB mehr (Schätzung aus den Cache-Größen in der Konfiguration, nicht gemessen).
+- Nicht gewollt: den Block `unbound` aus `docker-compose.yml` löschen und `shadow_upstream = ""` setzen. Ohne laufendes Unbound sieht Ostrich nur alle 10 Minuten nach und bleibt sonst still.
 - Zweiter Node (`sync_from`): Die Upstream-Wahl wird mitgeschickt. Läuft dort kein Unbound, fällt der Node auf das Ausweichziel zurück.
+
+## Meldungen
+
+Der Menüpunkt „Meldungen“ erscheint, sobald etwas offen ist: neue Version verfügbar, Unbound ist warm. Jede Meldung lässt sich ausblenden. Die Versionsprüfung fragt alle 6 Stunden bei GitHub nach dem neuesten Release und lässt sich auf der Seite abschalten.
