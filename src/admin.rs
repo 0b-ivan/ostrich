@@ -718,7 +718,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
                 app.sessions.destroy(&t);
             }
             redirect(
-                "/login?stay=1",
+                "/login?stay=1&abgemeldet=1",
                 Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()),
             )
         }
@@ -1810,6 +1810,8 @@ struct LoginCtx {
     local: bool,
     /// `/login?stay=1`: Die Anmeldeseite soll erscheinen (nach Abmelden und Fehlern), keine Weiterleitung.
     stay: bool,
+    /// Gerade abgemeldet (`&abgemeldet=1`): Die Seite sagt es.
+    out: bool,
     /// Kurzlebiges Cookie: Die Weiterleitung zum Anmeldeserver lief in den letzten 60 Sekunden schon einmal.
     auto_tried: bool,
 }
@@ -1852,6 +1854,10 @@ impl LoginCtx {
                 .uri()
                 .query()
                 .is_some_and(|q| q.split('&').any(|p| p == "stay=1")),
+            out: req
+                .uri()
+                .query()
+                .is_some_and(|q| q.split('&').any(|p| p == "abgemeldet=1")),
             auto_tried: cookie_named(req, "ostrich_sso_try").is_some(),
             local: peer.is_loopback()
                 && [
@@ -1991,8 +1997,17 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         ""
     };
     let body = if pw_off {
-        "<div class=\"login\"><h1>Anmelden</h1><p><a class=\"btn\" href=\"/login/oidc\">[ Mit SSO anmelden ]</a></p></div>"
-            .to_string()
+        let note = if ctx.out {
+            "<p class=\"notice\">Abgemeldet.</p>"
+        } else {
+            ""
+        };
+        sso_card(
+            "Anmelden",
+            note,
+            app,
+            "<a class=\"btn wide\" href=\"/login/oidc\">[ Mit {host} anmelden ]</a>",
+        )
     } else {
         format!(
             "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form>{sso}</div>"
@@ -2731,6 +2746,23 @@ mod tests {
     }
 }
 
+/// Karte der Anmeldeseite bei „nur SSO“ und der Fehlerseite: mittig, mit Kontextzeile und Knopf über die ganze Breite.
+/// `{host}` im Knopf steht für den Anmeldeserver (Host der Aussteller-Adresse).
+fn sso_card(title: &str, note: &str, app: &App, button: &str) -> String {
+    let host = crate::oidc::settings(app)
+        .issuer
+        .split("//")
+        .nth(1)
+        .and_then(|r| r.split(['/', ':']).next())
+        .unwrap_or("SSO")
+        .to_string();
+    let host = esc(&host);
+    format!(
+        "<div class=\"login card\"><h1>{title}</h1>{note}<p class=\"mute\">Angemeldet wird über dein Konto bei <b>{host}</b>.</p><p>{}</p></div>",
+        button.replace("{host}", &host)
+    )
+}
+
 /// Anmeldung per OIDC: `/login/oidc` schickt zum Anmeldeserver, `/login/oidc/callback` nimmt den Code an.
 async fn oidc_route(
     app: &App,
@@ -2744,7 +2776,7 @@ async fn oidc_route(
         // Grund nur ins Log der Maschine, die Seite nennt ihn knapp (nie Token oder Secret).
         eprintln!("oidc: Anmeldung abgelehnt: {why}");
         let body = format!(
-            "<div class=\"login\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\">{}</p><p><a class=\"btn\" href=\"/login?stay=1\">[ Zurück ]</a></p></div>",
+            "<div class=\"login card\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\" role=\"alert\">{}</p><p><a class=\"btn wide\" href=\"/login?stay=1\">[ Zurück ]</a></p></div>",
             esc(why)
         );
         let mut r = page("", "Anmelden", &body, false, Mode::Local);
