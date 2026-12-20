@@ -17,6 +17,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Einmalig von Hand: `git pull`, dann `docker compose up -d` im Ordner `deploy/` (baut und startet den Updater). In `deploy/.env` zusätzlich `OSTRICH_DEPLOY_DIR=<absoluter Pfad von deploy/>` setzen. Danach geht es per Knopf. Der Updater-Container ist Root auf dem Host (Docker-Socket). Wer das nicht will, löscht den Block `updater` aus `docker-compose.yml`, der Knopf erscheint dann nicht.
 
 ### Geändert
+- Statistik ruhiger: Oben stehen die Zahlen, Ersparnis, das Anfragen-Diagramm und die Ranglisten. Antwortzeit, Verteilung, Upstream und die Nebenwerte sind unter „Technik“ eingeklappt. Die Kachel „Gespart“ zeigt ohne Werbe-Blocks „noch keine Werbe-Blocks“ statt einer Spanne von 0.
 - Schrift der Oberfläche: JetBrains Mono statt IBM Plex Mono, bei etwas mehr Zeilenabstand (1,65). Besser lesbar bei Domains, Zahlen und Tabellen. Die Schrift liegt lokal im Binary (OFL 1.1, Lizenztext in `assets/`), kein CDN.
 - Nutzer ohne Admin-Rechte haben jetzt „Einstellungen“ im Menü oben rechts (vorher „Konto“): Log-Freigabe und, nur bei Passwort-Konten, Passwort ändern. SSO-Konten sehen statt des Passwortfelds einen Hinweis. Die Checkbox steht neben ihrem Text, der Text nicht mehr in Versalien.
 - Bei jeder SSO-Anmeldung schreibt Ostrich ins Log, welche Gruppen das Token trug und welche Admin- und Nutzer-Gruppe eingestellt sind (`docker compose logs ostrich | grep oidc`). Das hilft, wenn jemand unerwartet als Nutzer statt als Admin landet.

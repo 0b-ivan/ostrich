@@ -2946,7 +2946,7 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
 
 /// Packt einen Abschnitt, der mit `<h2>…</h2>` beginnt, in ein einklappbares Element (Titel = Kopfzeile).
 /// Ohne führende Überschrift bleibt der Abschnitt unverändert.
-fn fold(id: &str, open: bool, html: &str) -> String {
+pub(crate) fn fold(id: &str, open: bool, html: &str) -> String {
     let Some(rest) = html.strip_prefix("<h2>") else {
         return html.to_string();
     };
