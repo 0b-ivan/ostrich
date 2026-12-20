@@ -12,7 +12,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Log verdichtet: Gleiche Anfragen derselben Domain vom selben Gerät mit gleicher Aktion innerhalb von 2 Minuten stehen in einer Zeile mit Zähler („A, AAAA, HTTPS · ×3“) statt in mehreren. Wechselt die Aktion (erlaubt, geblockt), beginnt eine neue Zeile.
 - Statistik ruhiger: Oben stehen die Zahlen, Ersparnis, das Anfragen-Diagramm und die Ranglisten. Antwortzeit, Verteilung, Upstream und die Nebenwerte sind unter „Technik“ eingeklappt. Die Kachel „Gespart“ zeigt ohne Werbe-Blocks „noch keine Werbe-Blocks“ statt einer Spanne von 0.
 - Das Nutzer-Menü oben rechts nennt oben das Konto (Anmeldename) und die Rolle („Admin“ oder „Nutzer“). So sieht man, als wer man angemeldet ist, auch wenn zwei Konten denselben Anzeigenamen haben.
-- Das SSO-Log nennt je Anmeldung das Konto, den Anfang der `sub` und die Rolle (`oidc: Konto "…" (sub …) als Admin`). Zusammen mit der Zeile davor mit den Gruppen zeigt das, wer sich angemeldet hat.
+- Das SSO-Log nennt je Anmeldung den Anfang der `sub` und die Rolle (`oidc: Konto (sub …) als Admin`), ohne Namen oder Mail. Zusammen mit der Zeile davor mit den Gruppen und dem Namen im Nutzer-Menü zeigt das, wer sich angemeldet hat.
 
 ### Behoben
 - Karte: Geräte tragen ihren Namen („iphone-15-pro“) statt der internen Kennung, auf der Karte, im Hover-Text und in der Geräteauswahl.

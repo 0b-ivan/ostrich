@@ -653,11 +653,10 @@ fn has_mfa(claims: &Value) -> bool {
 pub fn identity(claims: &Value, set: &Settings, admin_user: &str) -> Result<Identity, String> {
     let r = identity_inner(claims, set, admin_user);
     // Welches Konto mit welcher Rolle angemeldet ist, steht im Log (die Gruppen stehen in der Zeile davor).
-    // Von `sub` nur der Anfang, damit zwei Konten mit gleichem Anzeigenamen unterscheidbar sind.
+    // Von `sub` nur der Anfang (kein Name, keine Mail im Log), damit Konten unterscheidbar sind.
     match &r {
         Ok(i) => eprintln!(
-            "oidc: Konto {:?} (sub {}…) als {}",
-            i.account,
+            "oidc: Konto (sub {}…) als {}",
             i.sub.chars().take(8).collect::<String>(),
             if i.role == Role::Admin {
                 "Admin"
