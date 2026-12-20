@@ -25,7 +25,6 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `prefetch_max` | 4 | gleichzeitige Erneuerungen im Hintergrund (0 = aus) |
 | `rebinding_protection`, `local_zones` | an, lokale Zonen | private Adressen für öffentliche Namen verwerfen, Ausnahmen |
 | `admin_listen`, `admin_user` | `127.0.0.1:8080`, `admin` | Admin-Oberfläche mit Passwort-Login (mehrere Adressen möglich) |
-| `access_listen`, `access_team`, `access_aud` | aus | Admin hinter Cloudflare Access (JWT-Prüfung statt Login) |
 | `api_token` | leer = aus | Bearer-Token der REST-API, mindestens 32 Zeichen |
 | `metrics_token` | leer = aus | Bearer-Token für `/metrics` |
 | `timezone` | `TZ` oder UTC | Zeitzone für Log und Statistik, z. B. `Europe/Berlin` |
@@ -39,7 +38,6 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 ## Admin-Oberfläche
 
 - Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre nach mehreren Fehlversuchen, Secure-Cookie hinter HTTPS-Proxy.
-- Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
 - Fünf Reiter mit zweiter Leiste: Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte, Einstellungen (Allgemein, Nutzer). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
 
 
@@ -153,7 +151,7 @@ Läuft SSO bei dir, kannst du unter Einstellungen → SSO den Passwort-Login der
 - **Notzugang:** Vom Server selbst (`http://127.0.0.1:8090`, ohne Proxy, also ohne `X-Forwarded-*` und mit Host `localhost` oder `127.0.0.1`) geht das Passwort immer, zum Beispiel über einen SSH-Tunnel.
 - **Wieder einschalten:** in der Oberfläche (lokal oder per SSO) oder auf dem Server mit `ostrich ctl password-login on`. Abschalten geht nur in der Oberfläche.
 - **Direkt-Weiterleitung:** Ist der Passwort-Login aus, öffnet `/login` über die Domain gar nicht die Ostrich-Seite, sondern leitet gleich (303) zu `/login/oidc` und damit zum Anmeldeserver. Das gilt nicht vom Server selbst (`127.0.0.1`, dort erscheint die normale Seite mit Passwortfeld). Nach dem Abmelden (`/login?stay=1`) und nach einem Fehler erscheint die Seite mit dem Knopf „Mit SSO anmelden“ und „Zurück“, es gibt keine Endlosschleife. Wurde die Weiterleitung in den letzten 60 Sekunden schon einmal gemacht (Cookie `ostrich_sso_try`), erscheint ebenfalls die Seite. Wer die Anmeldeseite sehen will, schaltet die Direkt-Weiterleitung in Einstellungen → SSO aus (Standard: an).
-- Das Abschalten beendet alle Passwort-Sitzungen. Nutzer, die nur ein Passwort haben, kommen danach nur noch lokal herein. Die Seite zählt sie vorher auf. Die API mit `api_token` ist nicht betroffen, ebenso wenig Cloudflare Access.
+- Das Abschalten beendet alle Passwort-Sitzungen. Nutzer, die nur ein Passwort haben, kommen danach nur noch lokal herein. Die Seite zählt sie vorher auf. Die API mit `api_token` ist nicht betroffen.
 
 ### Abmeldung und zweiter Faktor
 
