@@ -83,6 +83,17 @@ fn cache_file(dir: &Path, src: &str) -> std::path::PathBuf {
     dir.join(format!("list-{:016x}.txt", h.finish()))
 }
 
+/// Datei als Text lesen, aber nie mehr als `LIST_MAX` Bytes (sonst `None`).
+fn read_capped(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::new();
+    f.take(crate::upstream::LIST_MAX as u64 + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    (buf.len() <= crate::upstream::LIST_MAX).then(|| String::from_utf8_lossy(&buf).into_owned())
+}
+
 /// Lädt alle aktiven Listen in eine Menge. Download-Fehler fallen auf die Plattenkopie zurück.
 /// Gibt zusätzlich je Liste (name, Einträge, Fehler?) zurück.
 pub async fn load_set(
@@ -97,7 +108,7 @@ pub async fn load_set(
         let mut err = None;
         let text = if l.url.starts_with("http://") || l.url.starts_with("https://") {
             let path = cache_file(dir, &l.url);
-            match fetch_text(client, &l.url).await {
+            match fetch_text(client, &l.url, crate::upstream::LIST_MAX).await {
                 Ok(t) => {
                     let _ = std::fs::write(&path, &t);
                     Some(t)
@@ -106,13 +117,14 @@ pub async fn load_set(
                     err = Some(format!(
                         "Download fehlgeschlagen ({e}), Plattenkopie wird genutzt"
                     ));
-                    std::fs::read_to_string(&path).ok()
+                    read_capped(&path)
                 }
             }
         } else {
-            std::fs::read_to_string(&l.url)
-                .map_err(|e| err = Some(e.to_string()))
-                .ok()
+            read_capped(Path::new(&l.url)).or_else(|| {
+                err = Some("Datei nicht lesbar oder zu groß".into());
+                None
+            })
         };
         let before = set.len();
         if let Some(t) = text {

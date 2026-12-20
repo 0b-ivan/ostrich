@@ -273,6 +273,57 @@ fn probe_query() -> Vec<u8> {
 
 /// Prüft eine Upstream-Adresse: nur `https://`, kein Benutzername, Host weder Loopback noch privat.
 pub fn validate_url(s: &str) -> Result<String, String> {
+    validate_with(s, 200)
+}
+
+fn private_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            v.is_loopback()
+                || v.is_private()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || (v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64) // 100.64.0.0/10
+        }
+        std::net::IpAddr::V6(v) => {
+            if let Some(m) = v.to_ipv4_mapped() {
+                return private_ip(std::net::IpAddr::V4(m));
+            }
+            v.is_loopback()
+                || v.is_unspecified()
+                || (v.segments()[0] & 0xfe00) == 0xfc00
+                || (v.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Wie `validate_url`, aber zusätzlich muss der Name auf öffentliche Adressen zeigen (Schutz vor SSRF:
+/// ein Name, der auf 127.0.0.1 oder 169.254.169.254 zeigt, wird abgelehnt). Ein Name, der sich zwischen
+/// Prüfung und Abruf ändert (DNS-Rebinding), wird dadurch nicht erfasst.
+pub async fn validate_public(s: &str, max_len: usize) -> Result<String, String> {
+    let url = validate_with(s, max_len)?;
+    let uri: hyper::Uri = url.parse().map_err(|_| "keine gültige URL".to_string())?;
+    let host = uri
+        .authority()
+        .map(|a| a.host().trim_matches(['[', ']']).to_string())
+        .unwrap_or_default();
+    let port = uri.port_u16().unwrap_or(443);
+    let addrs: Vec<_> = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tokio::net::lookup_host((host.as_str(), port)),
+    )
+    .await
+    .map_err(|_| "Name nicht auflösbar (Zeitüberschreitung)".to_string())?
+    .map_err(|_| "Name nicht auflösbar".to_string())?
+    .collect();
+    if addrs.is_empty() || addrs.iter().any(|a| private_ip(a.ip())) {
+        return Err("zeigt auf eine private oder lokale Adresse".into());
+    }
+    Ok(url)
+}
+
+fn validate_with(s: &str, max_len: usize) -> Result<String, String> {
     let s = s.trim();
     let uri: hyper::Uri = s.parse().map_err(|_| "keine gültige URL".to_string())?;
     if uri.scheme_str() != Some("https") {
@@ -283,49 +334,69 @@ pub fn validate_url(s: &str) -> Result<String, String> {
         return Err("Benutzername in der URL nicht erlaubt".into());
     }
     let host = auth.host().trim_matches(['[', ']']);
-    if host.is_empty() || s.len() > 200 {
+    if host.is_empty() || s.len() > max_len {
         return Err("Host fehlt oder URL zu lang".into());
     }
     if host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
         return Err("lokaler Host nicht erlaubt".into());
     }
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        let bad = match ip {
-            std::net::IpAddr::V4(v) => {
-                v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified()
-            }
-            std::net::IpAddr::V6(v) => {
-                v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00
-            }
-        };
-        if bad {
+        if private_ip(ip) {
             return Err("private oder lokale Adresse nicht erlaubt".into());
         }
     }
     Ok(s.to_string())
 }
 
-/// Einfaches Laden einer URL (Listen-Download).
-pub async fn fetch_text(client: &HttpsClient, url: &str) -> Result<String, String> {
+/// Obergrenze für eine Blockliste (die größte gängige, neu registrierte Domains, hat rund 65 MB).
+pub const LIST_MAX: usize = 256 << 20;
+
+/// Einfaches Laden einer URL (Listen-Download) mit Größenlimit. Gesamtzeit höchstens 5 Minuten,
+/// zwischen zwei Stücken höchstens 60 Sekunden.
+pub async fn fetch_text(client: &HttpsClient, url: &str, max: usize) -> Result<String, String> {
+    use http_body_util::BodyExt;
     let req = Request::builder()
         .uri(url)
         .header("user-agent", "ostrich/0.0.1")
         .body(Full::new(Bytes::new()))
         .map_err(|e| e.to_string())?;
-    // Große Listen (neu registrierte Domains: 65 MB) brauchen länger als ein Probe-Aufruf.
-    let limit = std::time::Duration::from_secs(300);
-    let resp = tokio::time::timeout(limit, client.request(req))
+    let work = async {
+        let resp = tokio::time::timeout(std::time::Duration::from_secs(60), client.request(req))
+            .await
+            .map_err(|_| "timeout".to_string())?
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("status {}", resp.status()));
+        }
+        if resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<usize>().ok())
+            .is_some_and(|n| n > max)
+        {
+            return Err("Antwort zu groß".into());
+        }
+        let mut body = resp.into_body();
+        let mut out: Vec<u8> = Vec::new();
+        while let Some(frame) =
+            tokio::time::timeout(std::time::Duration::from_secs(60), body.frame())
+                .await
+                .map_err(|_| "timeout".to_string())?
+        {
+            let frame = frame.map_err(|e| e.to_string())?;
+            if let Some(d) = frame.data_ref() {
+                if out.len() + d.len() > max {
+                    return Err("Antwort zu groß".into());
+                }
+                out.extend_from_slice(d);
+            }
+        }
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(300), work)
         .await
         .map_err(|_| "timeout".to_string())?
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("status {}", resp.status()));
-    }
-    let body = tokio::time::timeout(limit, resp.into_body().collect())
-        .await
-        .map_err(|_| "timeout".to_string())?
-        .map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&body.to_bytes()).into_owned())
 }
 
 /// Allgemeiner Aufruf (Cloudflare-API, DoH-JSON). Gibt (Status, Body) zurück, auch bei 4xx/5xx.
@@ -351,8 +422,8 @@ pub async fn request(
         .map_err(|_| "timeout".to_string())?
         .map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
-    let body = resp
-        .into_body()
+    // Antworten der Cloudflare-API und des Haupt-Nodes sind klein; mehr als 16 MiB ist ein Fehler.
+    let body = http_body_util::Limited::new(resp.into_body(), 16 << 20)
         .collect()
         .await
         .map_err(|e| e.to_string())?;
@@ -484,6 +555,10 @@ mod tests {
         assert!(validate_url("https://localhost/dns-query").is_err());
         assert!(validate_url("https://1.1.1.1/dns-query").is_ok());
         assert!(validate_url("quatsch").is_err());
+        assert!(validate_url("https://169.254.169.254/x").is_err());
+        assert!(validate_url("https://100.64.0.1/x").is_err());
+        assert!(validate_url("https://[::ffff:127.0.0.1]/x").is_err());
+        assert!(validate_url("https://[fe80::1]/x").is_err());
     }
 
     #[tokio::test]
