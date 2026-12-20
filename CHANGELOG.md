@@ -10,6 +10,12 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ### Behoben
 - Sicherheit: Mit dem alten gemeinsamen Schlüssel konnte man über den Namen in der Adresse (`/dns-query/<schlüssel>/<name>` bzw. `<name>--<schlüssel>.dns…`) das Profil eines echten Geräts wählen, etwa ein Kinderprofil umgehen. Der Name ist bei diesem Schlüssel jetzt nur noch ein Etikett mit `~` davor (klein geschrieben, z. B. `~handy`) und trifft nie ein Gerät. Log und Statistik zeigen solche Anfragen unter `~name`. Die Abschaltung des Altschlüssels (Einstellungen) bleibt der eigentliche Fix.
+- Sicherheit: Die globale Login-Sperre (30 Fehlversuche von beliebigen Adressen) konnte jeder auslösen und damit den Admin 15 Minuten aussperren. Gesperrt wird nur noch je Adresse (5 Fehlversuche). Bei vielen Fehlversuchen von vielen Adressen wird jeder weitere Fehlversuch stärker gebremst (4 statt 1 Sekunde). Ein erfolgreicher Login setzt die Zählung der Adresse zurück.
+- Sicherheit: Die Antwortzeit beim Login verriet, ob ein Benutzername existiert. Bei unbekanntem Namen wird jetzt gegen einen Dummy-Hash gerechnet.
+- Das Prüfen des Passworts blockierte einen DNS-Arbeitsthread. Es läuft jetzt auf einem Blocking-Thread.
+
+### Geändert
+- Passwörter werden mit 600 000 PBKDF2-Runden gehasht (vorher 100 000). Bestehende Hashes bleiben gültig und werden beim nächsten erfolgreichen Login automatisch neu gespeichert.
 
 ## [0.5.5] - 2026-12-20
 

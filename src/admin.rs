@@ -1827,20 +1827,40 @@ impl LoginCtx {
 
 const MAX_FAILS: u32 = 5;
 const LOCK_SECS: u64 = 900;
-const GLOBAL_MAX_FAILS: u32 = 30;
+const GLOBAL_SOFT_FAILS: u32 = 30;
 
 static FAILS: std::sync::Mutex<Option<HashMap<String, (u32, u64)>>> = std::sync::Mutex::new(None);
 
-/// Fehlversuche je Gegenstelle (und insgesamt unter "*"): nach MAX_FAILS gesperrt, bis LOCK_SECS
-/// nach dem letzten Fehlversuch vergangen sind. Wert: (Anzahl, Zeit des letzten Versuchs).
+/// Fehlversuche je Gegenstelle: nach MAX_FAILS gesperrt, bis LOCK_SECS nach dem letzten Fehlversuch vergangen
+/// sind. Wert: (Anzahl, Zeit des letzten Versuchs). Unter "*" zählen alle Fehlversuche zusammen, das sperrt
+/// aber niemanden (sonst könnte ein Fremder den Admin aussperren), sondern bremst nur (`under_attack`).
 fn locked(client: &str, now: u64) -> bool {
     let mut g = FAILS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.get_or_insert_with(HashMap::new);
     m.retain(|_, (_, last)| *last + LOCK_SECS > now);
-    let over = |k: &str, max: u32| m.get(k).is_some_and(|(n, _)| *n >= max);
-    over(client, MAX_FAILS) || over("*", GLOBAL_MAX_FAILS)
+    m.get(client).is_some_and(|(n, _)| *n >= MAX_FAILS)
+}
+
+/// Viele Fehlversuche von vielen Adressen: jeder weitere Fehlversuch wird zusätzlich gebremst.
+fn under_attack(now: u64) -> bool {
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.get_or_insert_with(HashMap::new);
+    m.retain(|_, (_, last)| *last + LOCK_SECS > now);
+    m.get("*").is_some_and(|(n, _)| *n >= GLOBAL_SOFT_FAILS)
+}
+
+/// Nach einer erfolgreichen Anmeldung beginnt die Zählung dieser Gegenstelle neu.
+fn clear_fails(client: &str) {
+    let mut g = FAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(m) = g.as_mut() {
+        m.remove(client);
+    }
 }
 
 fn note_fail(client: &str, now: u64) {
@@ -1862,8 +1882,29 @@ fn note_fail(client: &str, now: u64) {
 mod lock_tests {
     use super::*;
 
+    /// Die Fehlversuche liegen in einer gemeinsamen Tabelle; die Tests laufen nacheinander, sonst räumen sie sich gegenseitig ab.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn globale_zaehlung_sperrt_niemanden() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // 30+ Fehlversuche verschiedener Adressen sperren eine unbeteiligte Adresse nicht (kein Aussperren des Admins).
+        for i in 0..GLOBAL_SOFT_FAILS + 5 {
+            note_fail(&format!("fremd-{i}"), 5000);
+        }
+        assert!(under_attack(5001));
+        assert!(!locked("admin-zuhause", 5001));
+        clear_fails("fremd-0");
+        assert!(!locked("fremd-0", 5001));
+    }
+
     #[test]
     fn sperre_nach_fehlversuchen_und_ablauf() {
+        let _g = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let c = "test-client-lock";
         assert!(!locked(c, 1000));
         for _ in 0..MAX_FAILS {
@@ -1873,6 +1914,35 @@ mod lock_tests {
         assert!(!locked("anderer-client", 1001));
         assert!(!locked(c, 1000 + LOCK_SECS + 1));
     }
+}
+
+/// Passwort prüfen. `Some(None)` = Admin, `Some(Some(id))` = Mitglied, `None` = abgelehnt. Bei unbekanntem
+/// Benutzer wird gegen einen Dummy-Hash gerechnet, damit die Antwortzeit nicht verrät, ob es ihn gibt.
+/// Ein Hash mit weniger Runden als heute üblich wird nach dem Login neu gespeichert.
+async fn authenticate(app: &App, name: &str, pw: &str) -> Option<Option<String>> {
+    let st = app.store.snapshot();
+    let id = name.trim().to_lowercase();
+    let (who, stored) = if name == app.cfg.admin_user {
+        (None, st.admin_hash.clone().filter(|h| !h.is_empty()))
+    } else {
+        let u = st.users.iter().find(|u| u.id == id);
+        (Some(id.clone()), u.map(|u| u.hash.clone()))
+    };
+    if !crate::auth::verify_blocking(pw, stored.as_deref()).await {
+        return None;
+    }
+    if stored.as_deref().is_some_and(crate::auth::needs_rehash) {
+        let h = crate::auth::hash_blocking(pw).await;
+        let _ = app.store.update(|s| match &who {
+            None => s.admin_hash = Some(h),
+            Some(id) => {
+                if let Some(u) = s.users.iter_mut().find(|u| &u.id == id) {
+                    u.hash = h;
+                }
+            }
+        });
+    }
+    Some(who)
 }
 
 async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
@@ -1914,16 +1984,8 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         }
         let name = form.get("user").map(String::as_str).unwrap_or("");
         let pw = form.get("password").map(String::as_str).unwrap_or("");
-        let st = app.store.snapshot();
-        let admin = name == app.cfg.admin_user
-            && verify_password(pw, &st.admin_hash.clone().unwrap_or_default());
-        let member = st
-            .users
-            .iter()
-            .find(|u| u.id == name.trim().to_lowercase())
-            .is_some_and(|u| verify_password(pw, &u.hash));
-        if admin || member {
-            let who = (!admin).then(|| name.trim().to_lowercase());
+        if let Some(who) = authenticate(app, name, pw).await {
+            clear_fails(&ctx.client);
             let t = app.sessions.create(now_secs(), who);
             return redirect(
                 "/log",
@@ -1934,7 +1996,9 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
             );
         }
         note_fail(&ctx.client, now_secs());
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
+        // Bremst Raten, bei vielen Fehlversuchen von vielen Adressen stärker.
+        let wait = if under_attack(now_secs()) { 4 } else { 1 };
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
     }
     let sso = if crate::oidc::enabled(&crate::oidc::settings(app)) {
