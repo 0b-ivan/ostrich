@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Nutzer sahen auf Regeln, Listen und Sicherheit in der Profilleiste die Profile aller anderen samt „Standard“ (nur die Namen, ändern oder öffnen ging schon vorher nicht). Die Leiste zeigt jetzt nur die eigenen Profile. Der UI-Test prüft das für die Nutzerrolle, auch die Adressen mit fremdem Profil (`?p=`, Formularfeld `p`).
+
 ## [0.7.1] - 2026-12-20
 
 ### Geändert
