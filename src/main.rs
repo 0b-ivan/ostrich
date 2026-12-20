@@ -35,7 +35,7 @@ async fn main() {
 fn seed(cfg: &Config) -> State {
     let mut st = State::default();
     // Neue Installation: Bedrohungsfeeds an (Malware, Phishing, Betrug).
-    st.categories.push("malware".into());
+    st.std_mut().categories.push("malware".into());
     for (i, url) in cfg.lists.iter().enumerate() {
         let name = url
             .split('/')
@@ -43,20 +43,20 @@ fn seed(cfg: &Config) -> State {
             .filter(|h| !h.is_empty())
             .unwrap_or("Liste")
             .to_string();
-        st.lists.push(ListSrc {
+        st.std_mut().lists.push(ListSrc {
             name: format!("{name} {}", i + 1),
             url: url.clone(),
             enabled: true,
         });
     }
     for d in &cfg.allow {
-        st.rules.push(Rule {
+        st.std_mut().rules.push(Rule {
             kind: RuleKind::Allow,
             pattern: d.clone(),
         });
     }
     for d in &cfg.deny {
-        st.rules.push(Rule {
+        st.std_mut().rules.push(Rule {
             kind: RuleKind::Deny,
             pattern: d.clone(),
         });
@@ -149,8 +149,8 @@ async fn run() -> Result<(), String> {
             .collect(),
     );
     live.set_legacy(!st.legacy_off);
-    live.set_safe(st.safesearch);
-    live.set_rebinding(st.rebinding.unwrap_or(cfg.rebinding_protection));
+    live.set_safe(st.std().safesearch);
+    live.set_rebinding(st.std().rebinding.unwrap_or(cfg.rebinding_protection));
     let geo = Arc::new(ostrich::geo::GeoHandle::new(
         st.map_enabled.unwrap_or(cfg.map_enabled),
     ));

@@ -47,9 +47,9 @@ struct Url {
 }
 
 fn rules_json(app: &App) -> Value {
-    let r: Vec<Value> = app
-        .store
-        .snapshot()
+    let st = app.store.snapshot();
+    let r: Vec<Value> = st
+        .std()
         .rules
         .iter()
         .map(|r| json!({ "kind": r.kind, "pattern": r.pattern }))
@@ -61,6 +61,7 @@ fn lists_json(app: &App) -> Value {
     let st = app.store.snapshot();
     let status = app.list_status.lock().unwrap().clone();
     let l: Vec<Value> = st
+        .std()
         .lists
         .iter()
         .map(|l| {
@@ -112,10 +113,10 @@ pub async fn handle(
             };
             let saved = app.store.update(|s| {
                 // Eine Regel pro Domain: die neue Art ersetzt die alte.
-                if let Some(r) = s.rules.iter_mut().find(|r| r.pattern == p) {
+                if let Some(r) = s.std_mut().rules.iter_mut().find(|r| r.pattern == p) {
                     r.kind = kind;
                 } else {
-                    s.rules.push(Rule {
+                    s.std_mut().rules.push(Rule {
                         kind,
                         pattern: p.clone(),
                     });
@@ -134,7 +135,9 @@ pub async fn handle(
             let Some(p) = query.get("pattern").and_then(|p| normalize_pattern(p)) else {
                 return bad("Parameter pattern fehlt oder ist ungültig");
             };
-            let _ = app.store.update(|s| s.rules.retain(|r| r.pattern != p));
+            let _ = app
+                .store
+                .update(|s| s.std_mut().rules.retain(|r| r.pattern != p));
             app.apply_rules();
             ok(rules_json(app))
         }
@@ -153,8 +156,8 @@ pub async fn handle(
                 return bad("Name (1–60 Zeichen) und URL (http/https/Pfad) nötig");
             }
             let _ = app.store.update(|s| {
-                if !s.lists.iter().any(|l| l.url == url) {
-                    s.lists.push(ListSrc {
+                if !s.std_mut().lists.iter().any(|l| l.url == url) {
+                    s.std_mut().lists.push(ListSrc {
                         name,
                         url,
                         enabled: true,
@@ -168,7 +171,9 @@ pub async fn handle(
             let Some(u) = query.get("url") else {
                 return bad("Parameter url fehlt");
             };
-            let _ = app.store.update(|s| s.lists.retain(|l| &l.url != u));
+            let _ = app
+                .store
+                .update(|s| s.std_mut().lists.retain(|l| &l.url != u));
             app.reload_lists().await;
             ok(lists_json(app))
         }
@@ -177,7 +182,7 @@ pub async fn handle(
                 return bad("erwartet {\"url\":\"…\"}");
             };
             let _ = app.store.update(|s| {
-                if let Some(l) = s.lists.iter_mut().find(|l| l.url == n.url) {
+                if let Some(l) = s.std_mut().lists.iter_mut().find(|l| l.url == n.url) {
                     l.enabled = !l.enabled;
                 }
             });

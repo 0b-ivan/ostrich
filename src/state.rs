@@ -50,26 +50,47 @@ pub struct DeviceKey {
     pub name: String,
     pub hash: String,
     pub created: u64,
+    /// Profil, nach dem das Gerät gefiltert wird.
+    #[serde(default = "standard_id")]
+    pub profile: String,
+}
+
+/// Kennung des Vorgabe-Profils. Es ist immer das erste und lässt sich nicht löschen.
+pub const STANDARD: &str = "standard";
+
+fn standard_id() -> String {
+    STANDARD.into()
+}
+
+/// Ein Satz Einstellungen, der für die Geräte des Profils gilt. Zeitpläne (Fenster) sind global und werden
+/// nur über ihre Kennung referenziert.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub rules: Vec<Rule>,
+    pub lists: Vec<ListSrc>,
+    /// Eingeschaltete Kategorien (Kennungen aus `catalog`).
+    pub categories: Vec<String>,
+    /// Gesperrte Dienste (Kennungen aus `catalog::SERVICES`).
+    pub services: Vec<String>,
+    pub safesearch: crate::safesearch::SafeSearch,
+    /// Schutz vor DNS-Rebinding. Leer = Wert aus der Config.
+    pub rebinding: Option<bool>,
+    pub timings: Vec<Timing>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
     pub devices: Vec<DeviceKey>,
-    /// Eingeschaltete Kategorien (Kennungen aus `catalog`).
-    pub categories: Vec<String>,
-    /// Gesperrte Dienste (Kennungen aus `catalog::SERVICES`).
-    pub services: Vec<String>,
-    pub safesearch: crate::safesearch::SafeSearch,
-    /// Schutz vor DNS-Rebinding (private Adressen für öffentliche Namen). Leer = Wert aus der Config.
-    pub rebinding: Option<bool>,
+    /// Profile; das erste ist immer „Standard“.
+    pub profiles: Vec<Profile>,
     pub schedules: Vec<Schedule>,
-    pub timings: Vec<Timing>,
     /// Der alte gemeinsame Schlüssel ist abgeschaltet.
     pub legacy_off: bool,
     pub admin_hash: Option<String>,
-    pub rules: Vec<Rule>,
-    pub lists: Vec<ListSrc>,
     /// Einstellungen, die die Konfigurationsdatei übersteuern (leer = Wert aus der Config).
     pub block_response: Option<BlockResponse>,
     pub log_mode: Option<LogMode>,
@@ -82,6 +103,87 @@ pub struct State {
     pub slug: Option<String>,
     pub old_slug: Option<String>,
     pub old_slug_until: u64,
+    /// Nur zum Einlesen alter Dateien (vor den Profilen); `migrate` schiebt sie ins Profil „Standard“.
+    #[serde(default, rename = "rules", skip_serializing)]
+    pub(crate) legacy_rules: Vec<Rule>,
+    #[serde(default, rename = "lists", skip_serializing)]
+    pub(crate) legacy_lists: Vec<ListSrc>,
+    #[serde(default, rename = "categories", skip_serializing)]
+    pub(crate) legacy_categories: Vec<String>,
+    #[serde(default, rename = "services", skip_serializing)]
+    pub(crate) legacy_services: Vec<String>,
+    #[serde(default, rename = "safesearch", skip_serializing)]
+    pub(crate) legacy_safesearch: Option<crate::safesearch::SafeSearch>,
+    #[serde(default, rename = "rebinding", skip_serializing)]
+    pub(crate) legacy_rebinding: Option<bool>,
+    #[serde(default, rename = "timings", skip_serializing)]
+    pub(crate) legacy_timings: Vec<Timing>,
+}
+
+static EMPTY: std::sync::LazyLock<Profile> = std::sync::LazyLock::new(Profile::default);
+
+impl State {
+    /// Alte Einstellungen ins Profil „Standard“ übernehmen und dafür sorgen, dass es als erstes Profil existiert.
+    pub fn migrate(&mut self) {
+        if self.profiles.first().is_none_or(|p| p.id != STANDARD) {
+            self.profiles.insert(
+                0,
+                Profile {
+                    id: STANDARD.into(),
+                    name: "Standard".into(),
+                    ..Default::default()
+                },
+            );
+        }
+        let std = &mut self.profiles[0];
+        if !self.legacy_rules.is_empty() {
+            std.rules.append(&mut self.legacy_rules);
+        }
+        if !self.legacy_lists.is_empty() {
+            std.lists.append(&mut self.legacy_lists);
+        }
+        if !self.legacy_categories.is_empty() {
+            std.categories.append(&mut self.legacy_categories);
+        }
+        if !self.legacy_services.is_empty() {
+            std.services.append(&mut self.legacy_services);
+        }
+        if let Some(v) = self.legacy_safesearch.take() {
+            std.safesearch = v;
+        }
+        if self.legacy_rebinding.is_some() {
+            std.rebinding = self.legacy_rebinding.take();
+        }
+        if !self.legacy_timings.is_empty() {
+            std.timings.append(&mut self.legacy_timings);
+        }
+    }
+
+    /// Das Profil mit dieser Kennung, sonst „Standard“.
+    pub fn profile(&self, id: &str) -> &Profile {
+        self.profiles
+            .iter()
+            .find(|p| p.id == id)
+            .or(self.profiles.first())
+            .unwrap_or(&EMPTY)
+    }
+
+    pub fn profile_mut(&mut self, id: &str) -> &mut Profile {
+        if self.profiles.first().is_none_or(|p| p.id != STANDARD) {
+            self.migrate();
+        }
+        let i = self.profiles.iter().position(|p| p.id == id).unwrap_or(0);
+        &mut self.profiles[i]
+    }
+
+    /// Das Vorgabe-Profil.
+    pub fn std(&self) -> &Profile {
+        self.profile(STANDARD)
+    }
+
+    pub fn std_mut(&mut self) -> &mut Profile {
+        self.profile_mut(STANDARD)
+    }
 }
 
 pub struct Store {
@@ -112,6 +214,8 @@ impl Store {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => seed,
             Err(e) => return Err(format!("{path:?}: {e}")),
         };
+        let mut st = st;
+        st.migrate();
         Ok(Self {
             path,
             inner: Mutex::new(st),
@@ -157,14 +261,14 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         let s = Store::open(p.clone(), State::default()).unwrap();
         s.update(|st| {
-            st.rules.push(Rule {
+            st.std_mut().rules.push(Rule {
                 kind: RuleKind::Deny,
                 pattern: "x.com".into(),
             })
         })
         .unwrap();
         s.update(|st| {
-            st.lists.push(ListSrc {
+            st.std_mut().lists.push(ListSrc {
                 name: "L".into(),
                 url: "https://l".into(),
                 enabled: true,
@@ -173,8 +277,55 @@ mod tests {
         .unwrap();
         let s2 = Store::open(p.clone(), State::default()).unwrap();
         let st = s2.snapshot();
-        assert_eq!(st.rules.len(), 1);
-        assert_eq!(st.lists[0].name, "L");
+        assert_eq!(st.std().rules.len(), 1);
+        assert_eq!(st.std().lists[0].name, "L");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn alte_datei_wird_zum_profil_standard() {
+        let p = std::env::temp_dir().join(format!("ostrich-mig-{}.toml", std::process::id()));
+        std::fs::write(
+            &p,
+            r#"
+categories = ["malware"]
+services = ["tiktok"]
+rules = [{ kind = "deny", pattern = "x.com" }]
+lists = [{ name = "L", url = "https://l", enabled = true }]
+timings = [{ id = "tiktok", schedule = "abends", invert = false }]
+rebinding = false
+[safesearch]
+google = true
+[[devices]]
+name = "alt"
+hash = "ab"
+created = 1
+"#,
+        )
+        .unwrap();
+        let s = Store::open(p.clone(), State::default()).unwrap();
+        let st = s.snapshot();
+        assert_eq!(st.profiles.len(), 1);
+        let std = st.std();
+        assert_eq!(
+            (std.id.as_str(), std.name.as_str()),
+            ("standard", "Standard")
+        );
+        assert_eq!(std.categories, ["malware"]);
+        assert_eq!(std.services, ["tiktok"]);
+        assert_eq!(std.rules.len(), 1);
+        assert_eq!(std.lists.len(), 1);
+        assert_eq!(std.timings.len(), 1);
+        assert_eq!(std.rebinding, Some(false));
+        assert!(std.safesearch.google);
+        assert_eq!(st.devices[0].profile, "standard");
+        // Gespeichert wird nur noch im neuen Format; ein zweiter Start liest dasselbe.
+        s.update(|_| ()).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("[[profiles]]") && !text.contains("\nrules ="));
+        let again = Store::open(p.clone(), State::default()).unwrap().snapshot();
+        assert_eq!(again.std().rules, st.std().rules);
+        assert_eq!(again.profiles.len(), 1);
         let _ = std::fs::remove_file(&p);
     }
 }

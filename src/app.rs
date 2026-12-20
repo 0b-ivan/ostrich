@@ -47,7 +47,7 @@ pub type CatSets = HashMap<String, Arc<DomainSet>>;
 /// Zeitfenster zu einer Kennung (Kategorie oder Dienst), falls ein Zeitplan gesetzt ist.
 /// Ein Zeitplan, den es nicht mehr gibt, sperrt vorsichtshalber immer.
 pub fn window_for(st: &State, id: &str) -> (Option<Window>, bool) {
-    let Some(t) = st.timings.iter().find(|t| t.id == id) else {
+    let Some(t) = st.std().timings.iter().find(|t| t.id == id) else {
         return (None, false);
     };
     let w = st
@@ -74,7 +74,7 @@ pub fn build_filter(
         allow_lists,
         ..Default::default()
     };
-    for r in &st.rules {
+    for r in &st.std().rules {
         if let Some(p) = normalize_pattern(&r.pattern) {
             match r.kind {
                 RuleKind::Allow => f.allow.insert(&p),
@@ -84,7 +84,7 @@ pub fn build_filter(
     }
     f.allow.finish();
     f.deny.finish();
-    for id in &st.services {
+    for id in &st.std().services {
         if let Some(sv) = crate::catalog::service(id) {
             let (window, invert) = window_for(st, id);
             f.timed.push(Timed {
@@ -95,7 +95,7 @@ pub fn build_filter(
         }
     }
     for (id, set) in cats {
-        if st.categories.contains(id) {
+        if st.std().categories.contains(id) {
             let (window, invert) = window_for(st, id);
             f.timed.push(Timed {
                 set: set.clone(),
@@ -124,14 +124,14 @@ impl App {
     pub async fn reload_lists(&self) {
         let st = self.store.snapshot();
         // Kategorien mit Zeitplan bekommen eine eigene Menge, die übrigen gehen in die gemeinsame.
-        let (timed, plain): (Vec<_>, Vec<_>) = crate::catalog::as_lists(&st.categories)
+        let (timed, plain): (Vec<_>, Vec<_>) = crate::catalog::as_lists(&st.std().categories)
             .into_iter()
             .partition(|l| {
                 crate::catalog::CATEGORIES
                     .iter()
-                    .any(|c| c.url == l.url && st.timings.iter().any(|t| t.id == c.id))
+                    .any(|c| c.url == l.url && st.std().timings.iter().any(|t| t.id == c.id))
             });
-        let mut all = st.lists.clone();
+        let mut all = st.std().lists.clone();
         all.extend(plain);
         let (set, mut report) =
             crate::lists::load_set(&self.cfg.data_dir, &self.client, &all).await;
@@ -148,7 +148,7 @@ impl App {
         *self.cat_sets.lock().unwrap() = cats.clone();
         let allow_srcs: Vec<_> = crate::catalog::CATEGORIES
             .iter()
-            .filter(|c| st.categories.iter().any(|e| e == c.id))
+            .filter(|c| st.std().categories.iter().any(|e| e == c.id))
             .filter_map(|c| {
                 c.allow_url.map(|u| crate::state::ListSrc {
                     name: format!("Ausnahmen: {}", c.name),
@@ -192,7 +192,6 @@ mod tests {
         set.finish();
         let cats = CatSets::from([("werbung".into(), Arc::new(set))]);
         let mut st = State {
-            categories: vec!["werbung".into()],
             schedules: vec![Schedule {
                 id: "nacht".into(),
                 name: "Sonntagnacht".into(),
@@ -200,23 +199,25 @@ mod tests {
                 from: 22 * 60,
                 to: 6 * 60,
             }],
-            timings: vec![Timing {
-                id: "werbung".into(),
-                schedule: "nacht".into(),
-                invert: true,
-            }],
-            rules: vec![
-                Rule {
-                    kind: RuleKind::Deny,
-                    pattern: "ok.ads.test".into(),
-                },
-                Rule {
-                    kind: RuleKind::Allow,
-                    pattern: "ok.ads.test".into(),
-                },
-            ],
             ..State::default()
         };
+        let p = st.std_mut();
+        p.categories = vec!["werbung".into()];
+        p.timings = vec![Timing {
+            id: "werbung".into(),
+            schedule: "nacht".into(),
+            invert: true,
+        }];
+        p.rules = vec![
+            Rule {
+                kind: RuleKind::Deny,
+                pattern: "ok.ads.test".into(),
+            },
+            Rule {
+                kind: RuleKind::Allow,
+                pattern: "ok.ads.test".into(),
+            },
+        ];
         let build = |st: &State| build_filter(st, Arc::default(), &cats, Arc::default());
         let f = build(&st);
         let montag = 4 * 86400;
@@ -234,7 +235,7 @@ mod tests {
 
         st.schedules.clear();
         assert_eq!(build(&st).check_at("x.ads.test", montag), Verdict::Listed);
-        st.categories.clear();
+        st.std_mut().categories.clear();
         assert_eq!(build(&st).check_at("x.ads.test", montag), Verdict::Pass);
     }
 }

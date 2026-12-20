@@ -615,6 +615,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                         name: n2,
                         hash,
                         created: now,
+                        profile: crate::state::STANDARD.into(),
                     });
                 })
                 .is_err()
@@ -865,12 +866,12 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 return redirect("/rules?fehler=domain", None);
             };
             let _ = app.store.update(|s| {
-                if !s.rules.iter().any(|r| r.pattern == p) {
-                    s.rules.push(Rule {
+                if !s.std_mut().rules.iter().any(|r| r.pattern == p) {
+                    s.std_mut().rules.push(Rule {
                         kind,
                         pattern: p.clone(),
                     });
-                } else if let Some(r) = s.rules.iter_mut().find(|r| r.pattern == p) {
+                } else if let Some(r) = s.std_mut().rules.iter_mut().find(|r| r.pattern == p) {
                     r.kind = kind; // eine Regel pro Domain: neue Art ersetzt die alte
                 }
             });
@@ -879,7 +880,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         }
         (Method::POST, "/rules/del") => {
             let p = f("pattern").to_string();
-            let _ = app.store.update(|s| s.rules.retain(|r| r.pattern != p));
+            let _ = app
+                .store
+                .update(|s| s.std_mut().rules.retain(|r| r.pattern != p));
             app.apply_rules();
             redirect("/rules", None)
         }
@@ -894,8 +897,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 return redirect("/lists?fehler=eingabe", None);
             }
             let _ = app.store.update(|s| {
-                if !s.lists.iter().any(|l| l.url == url) {
-                    s.lists.push(ListSrc {
+                if !s.std_mut().lists.iter().any(|l| l.url == url) {
+                    s.std_mut().lists.push(ListSrc {
                         name,
                         url,
                         enabled: true,
@@ -907,14 +910,16 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         }
         (Method::POST, "/lists/del") => {
             let u = f("url").to_string();
-            let _ = app.store.update(|s| s.lists.retain(|l| l.url != u));
+            let _ = app
+                .store
+                .update(|s| s.std_mut().lists.retain(|l| l.url != u));
             app.reload_lists().await;
             redirect("/lists", None)
         }
         (Method::POST, "/lists/toggle") => {
             let u = f("url").to_string();
             let _ = app.store.update(|s| {
-                if let Some(l) = s.lists.iter_mut().find(|l| l.url == u) {
+                if let Some(l) = s.std_mut().lists.iter_mut().find(|l| l.url == u) {
                     l.enabled = !l.enabled;
                 }
             });
@@ -932,10 +937,10 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 return redirect(back, None);
             }
             let _ = app.store.update(|s| {
-                if s.categories.contains(&id) {
-                    s.categories.retain(|c| *c != id);
+                if s.std_mut().categories.contains(&id) {
+                    s.std_mut().categories.retain(|c| *c != id);
                 } else {
-                    s.categories.push(id.clone());
+                    s.std_mut().categories.push(id.clone());
                 }
             });
             app.reload_lists().await;
@@ -952,10 +957,10 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 return redirect(back, None);
             }
             let _ = app.store.update(|s| {
-                if s.services.contains(&id) {
-                    s.services.retain(|c| *c != id);
+                if s.std_mut().services.contains(&id) {
+                    s.std_mut().services.retain(|c| *c != id);
                 } else {
-                    s.services.push(id.clone());
+                    s.std_mut().services.push(id.clone());
                 }
             });
             app.apply_rules();
@@ -963,7 +968,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         }
         (Method::POST, "/security/rebinding") => {
             let now_on = !app.live.rebinding();
-            if app.store.update(|s| s.rebinding = Some(now_on)).is_ok() {
+            if app
+                .store
+                .update(|s| s.std_mut().rebinding = Some(now_on))
+                .is_ok()
+            {
                 app.live.set_rebinding(now_on);
             }
             redirect("/security", None)
@@ -981,9 +990,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 _ => (false, String::new()),
             };
             let _ = app.store.update(|s| {
-                s.timings.retain(|t| t.id != id);
+                s.std_mut().timings.retain(|t| t.id != id);
                 if s.schedules.iter().any(|x| x.id == sid) {
-                    s.timings.push(crate::state::Timing {
+                    s.std_mut().timings.push(crate::state::Timing {
                         id: id.clone(),
                         schedule: sid.clone(),
                         invert,
@@ -1000,7 +1009,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         (Method::POST, "/safesearch") => {
             let (id, value) = (f("id").to_string(), f("value").to_string());
             let _ = app.store.update(|s| {
-                let ss = &mut s.safesearch;
+                let ss = &mut s.std_mut().safesearch;
                 match id.as_str() {
                     "google" => ss.google = !ss.google,
                     "bing" => ss.bing = !ss.bing,
@@ -1009,7 +1018,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                     _ => {}
                 }
             });
-            app.live.set_safe(app.store.snapshot().safesearch);
+            app.live.set_safe(app.store.snapshot().std().safesearch);
             redirect("/lists", None)
         }
         (Method::POST, "/schedules/add") => {
@@ -1047,7 +1056,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             let id = f("id").to_string();
             let _ = app.store.update(|s| {
                 s.schedules.retain(|x| x.id != id);
-                s.timings.retain(|t| t.schedule != id);
+                for p in &mut s.profiles {
+                    p.timings.retain(|t| t.schedule != id);
+                }
             });
             app.reload_lists().await;
             redirect("/lists", None)
@@ -1421,11 +1432,11 @@ fn rules_page(app: &App, fehler: Option<&str>, mode: Mode) -> Resp {
         );
     }
     body.push_str("<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><label>Art<select name=\"kind\"><option value=\"allow\">Erlauben</option><option value=\"deny\">Blocken</option></select></label><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>");
-    if st.rules.is_empty() {
+    if st.std().rules.is_empty() {
         body.push_str("<p class=\"notice\">Noch keine Regeln.</p>");
     } else {
         body.push_str("<table><tr><th>Domain</th><th>Art</th><th></th></tr>");
-        for r in &st.rules {
+        for r in &st.std().rules {
             let p = esc(&r.pattern);
             body.push_str(&format!(
                 "<tr><td>{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
@@ -1467,7 +1478,7 @@ fn timing_select(st: &crate::state::State, id: &str) -> String {
     if st.schedules.is_empty() {
         return String::new();
     }
-    let cur = st.timings.iter().find(|t| t.id == id);
+    let cur = st.std().timings.iter().find(|t| t.id == id);
     let sel = |v: &str| {
         let on = match (cur, v.split_once(':')) {
             (None, None) => true,
@@ -1496,7 +1507,7 @@ fn timing_select(st: &crate::state::State, id: &str) -> String {
 }
 
 fn timing_note(st: &crate::state::State, id: &str) -> String {
-    let Some(t) = st.timings.iter().find(|t| t.id == id) else {
+    let Some(t) = st.std().timings.iter().find(|t| t.id == id) else {
         return String::new();
     };
     match st.schedules.iter().find(|s| s.id == t.schedule) {
@@ -1525,7 +1536,7 @@ fn categories_html(
 ) -> String {
     let mut o = format!("{head}<ul class=\"cats\">");
     for c in crate::catalog::categories(group) {
-        let on = st.categories.iter().any(|e| e == c.id);
+        let on = st.std().categories.iter().any(|e| e == c.id);
         let s = status
             .iter()
             .find(|s| s.name == crate::catalog::list_name(c));
@@ -1592,14 +1603,14 @@ fn services_html(st: &crate::state::State) -> String {
             group = sv.group;
             let any_on = crate::catalog::SERVICES
                 .iter()
-                .any(|x| x.group == group && st.services.iter().any(|e| e == x.id));
+                .any(|x| x.group == group && st.std().services.iter().any(|e| e == x.id));
             o.push_str(&format!(
                 "<details class=\"grp\"{}><summary>{}</summary><ul class=\"cats\">",
                 if any_on { " open" } else { "" },
                 esc(group)
             ));
         }
-        let on = st.services.iter().any(|e| e == sv.id);
+        let on = st.std().services.iter().any(|e| e == sv.id);
         let timing = if on {
             timing_select(st, sv.id)
         } else {
@@ -1645,7 +1656,7 @@ fn security_page(app: &App, mode: Mode) -> Resp {
         .iter()
         .filter(|s| s.group == "Sicherheit")
     {
-        let on = st.services.iter().any(|e| e == sv.id);
+        let on = st.std().services.iter().any(|e| e == sv.id);
         body.push_str(&format!(
             "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span></div><form method=\"post\" action=\"/lists/service\"><input type=\"hidden\" name=\"back\" value=\"/security\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
@@ -1664,7 +1675,7 @@ fn security_page(app: &App, mode: Mode) -> Resp {
 
 /// Sichere Suche: ein Schalter je Suchmaschine, YouTube dreistufig.
 fn safesearch_html(st: &crate::state::State) -> String {
-    let ss = st.safesearch;
+    let ss = st.std().safesearch;
     let mut o = String::from("<h2>Sichere Suche</h2><p class=\"mute\">Erzwingt die gefilterte Suche bei der Suchmaschine, für alle Geräte. Ostrich schreibt dazu die Adresse der Suche auf deren Filteradresse um. Browser mit eigenem DNS-über-HTTPS umgehen das.</p><ul class=\"cats\">");
     for (id, name, on) in [
         ("google", "Google", ss.google),
@@ -1739,13 +1750,13 @@ fn lists_page(app: &App, bad_time: bool, mode: Mode) -> Resp {
     body.push_str(&safesearch_html(&st));
     body.push_str(&schedules_html(&st, bad_time));
     body.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
-    if st.lists.is_empty() {
+    if st.std().lists.is_empty() {
         body.push_str(
             "<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>",
         );
     } else {
         body.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
-        for l in &st.lists {
+        for l in &st.std().lists {
             let u = esc(&l.url);
             let s = status.iter().find(|s| s.name == l.name);
             let (n, state) = match (l.enabled, s) {
