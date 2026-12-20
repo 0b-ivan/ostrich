@@ -301,6 +301,38 @@ def check_map(page, admin):
         assert page.request.get(admin + path, max_redirects=0).status == 404
 
 
+def meldungen_nutzer(page, admin):
+    """Nutzer haben die Glocke mit Meldungen zu ihren Geräten, aber ohne Updates und ohne Admin-Knöpfe."""
+    res = page.request.post(
+        admin + "/users/new",
+        headers={"Origin": admin},
+        form={"id": "meldeuser", "password": "passwort-12345"},
+        max_redirects=0,
+    )
+    assert res.status == 303, res.status
+    ctx = page.context.browser.new_context()
+    m = ctx.new_page()
+    m.goto(admin + "/login")
+    m.get_by_label("Benutzer").fill("meldeuser")
+    m.get_by_label("Passwort").fill("passwort-12345")
+    m.keyboard.press("Enter")
+    expect(m.locator("h1")).to_have_text("Start")
+    m.goto(admin + "/setup")
+    m.locator('form[action="/setup/new"] [name="name"]').first.fill("meldehandy")
+    m.locator('form[action="/setup/new"] button').first.click()
+    m.goto(admin + "/start")
+    expect(m.locator("a.bell .cnt")).to_have_text("1")
+    m.locator("a.bell").click()
+    expect(m.locator("h1")).to_have_text("Meldungen")
+    expect(m.locator(".meldung")).to_contain_text("meldehandy")
+    expect(m.locator(".meldung")).to_contain_text("noch nicht eingerichtet")
+    expect(m.locator("body")).not_to_contain_text("Neue Version")
+    expect(m.locator("body")).not_to_contain_text("Ausblenden")
+    expect(m.locator("body")).not_to_contain_text("Lokaler Resolver")
+    assert m.request.post(admin + "/notices/dismiss", headers={"Origin": admin}, form={"id": "x"}, max_redirects=0).status in (303, 403)
+    ctx.close()
+
+
 def backup(page, folder, admin):
     """Profilvorlage anlegen, exportieren, geänderte Datei importieren (Vorschau, Übernehmen, Sicherung)."""
     import json
@@ -399,6 +431,7 @@ def check(page, folder, admin, doh, password):
     screenshot(page, "einstellungen")
     reset_stats(page)
     check_map(page, admin)
+    meldungen_nutzer(page, admin)
     page.locator("details.user summary").click()
     page.get_by_role("button", name="Abmelden").click()
     expect(page.locator("h1")).to_have_text("Anmelden")

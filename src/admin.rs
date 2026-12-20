@@ -156,6 +156,8 @@ fn safe_back(s: &str) -> &str {
 pub(crate) struct Face {
     pub label: String,
     pub photo: bool,
+    /// Offene Meldungen für die Glocke.
+    pub bell: usize,
 }
 
 tokio::task_local! {
@@ -344,9 +346,9 @@ pub(crate) fn page_head(
             "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\">{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
             esc(&me.label)
         );
-        // Glocke für die Meldungen (nur Admin), immer sichtbar, Zähler bei offenen Meldungen.
-        let bell = if who().is_none() {
-            let open = crate::watch::COUNT.load(std::sync::atomic::Ordering::Relaxed);
+        // Glocke für die Meldungen, immer sichtbar, Zähler bei offenen Meldungen.
+        let bell = {
+            let open = me.bell;
             let (label, count) = if open > 0 {
                 (
                     format!("Meldungen, {open} offen"),
@@ -363,8 +365,6 @@ pub(crate) fn page_head(
                     ""
                 }
             )
-        } else {
-            String::new()
         };
         let out = format!("<div class=\"tools\">{bell}{logout}</div>");
         format!("<nav aria-label=\"Hauptmenü\">{items}</nav>{out}")
@@ -788,6 +788,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     let me_now = token
         .as_deref()
         .and_then(|t| app.sessions.me(t, now_secs()));
+    let bell_n = crate::watch::notices_for(&app, who.as_deref()).len();
     let face = {
         let st = app.store.snapshot();
         // Konto, dessen Name und Foto oben stehen: Mitglied oder Admin mit eigenem SSO-Konto.
@@ -799,6 +800,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             None => Face {
                 label: app.cfg.admin_user.clone(),
                 photo: false,
+                bell: bell_n,
             },
             Some(user) => Face {
                 label: if user.name.is_empty() {
@@ -807,6 +809,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                     user.name.clone()
                 },
                 photo: crate::avatar::exists(&app, &user.id),
+                bell: bell_n,
             },
         }
     };
@@ -1171,13 +1174,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                     }
                 }
             });
-            crate::watch::refresh_count(&app);
             redirect("/notices", None)
         }
         (Method::POST, "/notices/updates") => {
             let on = f("value") == "an";
             let _ = app.store.update(|s| s.update_check = Some(on));
-            crate::watch::refresh_count(&app);
             redirect("/notices", None)
         }
         (Method::POST, "/notices/unbound") => {
@@ -1198,7 +1199,6 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             if ok {
                 app.upstream.set(shadow, fbs);
             }
-            crate::watch::refresh_count(&app);
             redirect("/notices", None)
         }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query),
