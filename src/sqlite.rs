@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE INDEX IF NOT EXISTS profiles_owner ON profiles (owner);
 CREATE TABLE IF NOT EXISTS devices (
     name TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL,
-    profile TEXT NOT NULL REFERENCES profiles (id));
+    profile TEXT NOT NULL REFERENCES profiles (id), label TEXT NOT NULL DEFAULT '',
+    owner TEXT REFERENCES users (id) ON DELETE SET NULL);
+-- Label je Besitzer eindeutig (Admin = kein Besitzer); leeres Label heißt: der Name gilt.
+CREATE UNIQUE INDEX IF NOT EXISTS devices_label ON devices (COALESCE(owner, ''), label) WHERE label <> '';
 CREATE INDEX IF NOT EXISTS devices_hash ON devices (hash);
 CREATE INDEX IF NOT EXISTS devices_profile ON devices (profile);
 CREATE TABLE IF NOT EXISTS profile_rules (
@@ -154,9 +157,24 @@ fn sanitize(st: &State) -> State {
     }
     let mut names = std::collections::HashSet::new();
     st.devices.retain(|d| names.insert(d.name.clone()));
+    let mut labels = std::collections::HashSet::new();
     for d in &mut st.devices {
         if !ids.contains(&d.profile) {
             d.profile = STANDARD.into();
+        }
+        // Gleiches Label beim selben Besitzer: das spätere bekommt eine Nummer.
+        if !d.label.is_empty() {
+            let owner = st
+                .profiles
+                .iter()
+                .find(|p| p.id == d.profile)
+                .and_then(|p| p.owner.clone());
+            let base = d.label.clone();
+            let mut n = 1;
+            while !labels.insert((owner.clone(), d.label.clone())) {
+                n += 1;
+                d.label = format!("{base}-{n}");
+            }
         }
     }
     let mut seen = std::collections::HashSet::new();
@@ -266,7 +284,7 @@ impl Backend for SqliteBackend {
             .map_err(err)?;
         st.devices = self
             .conn
-            .prepare("SELECT name, hash, created, profile FROM devices ORDER BY pos")
+            .prepare("SELECT name, hash, created, profile, label FROM devices ORDER BY pos")
             .map_err(err)?
             .query_map([], |r| {
                 Ok(DeviceKey {
@@ -274,6 +292,7 @@ impl Backend for SqliteBackend {
                     hash: r.get(1)?,
                     created: r.get::<_, i64>(2)? as u64,
                     profile: r.get(3)?,
+                    label: r.get(4)?,
                 })
             })
             .map_err(err)?
@@ -468,8 +487,19 @@ impl Backend for SqliteBackend {
         }
         for (i, d) in st.devices.iter().enumerate() {
             tx.execute(
-                "INSERT INTO devices (name, pos, hash, created, profile) VALUES (?1,?2,?3,?4,?5)",
-                params![d.name, i as i64, d.hash, d.created as i64, d.profile],
+                "INSERT INTO devices (name, pos, hash, created, profile, label, owner) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![
+                    d.name,
+                    i as i64,
+                    d.hash,
+                    d.created as i64,
+                    d.profile,
+                    d.label,
+                    st.profiles
+                        .iter()
+                        .find(|p| p.id == d.profile)
+                        .and_then(|p| p.owner.clone())
+                ],
             )
             .map_err(err)?;
         }
@@ -528,6 +558,13 @@ name = "pixel"
 hash = "ab"
 created = 5
 profile = "kind"
+label = "handy"
+[[devices]]
+name = "x1"
+hash = "cd"
+created = 6
+profile = "standard"
+label = "handy"
 "#,
         )
         .unwrap();
@@ -582,8 +619,27 @@ profile = "kind"
             .execute("INSERT INTO profiles (id,pos,name,kid,ss_google,ss_bing,ss_duckduckgo,ss_youtube) VALUES ('p',0,'P',0,0,0,0,0)", [])
             .unwrap();
         let ins = "INSERT INTO devices (name,pos,hash,created,profile) VALUES ('d',0,'h',0,'p')";
+        let lab = |n: &str, o: &str| {
+            let owner = if o.is_empty() {
+                "NULL".into()
+            } else {
+                format!("'{o}'")
+            };
+            b.conn.execute(
+                &format!("INSERT INTO devices (name,pos,hash,created,profile,label,owner) VALUES ('{n}',9,'h',0,'p','x',{owner})"),
+                [],
+            )
+        };
         b.conn.execute(ins, []).unwrap();
         assert!(b.conn.execute(ins, []).is_err());
+        b.conn.execute("INSERT INTO users (id,pos,hash,share_log,oidc,name,email,max_profiles,max_devices) VALUES ('u',0,'',0,'','','',0,0)", []).unwrap();
+        lab("l1", "u").unwrap();
+        assert!(
+            lab("l2", "u").is_err(),
+            "gleiches Label beim selben Besitzer"
+        );
+        lab("l3", "").unwrap();
+        assert!(lab("l4", "").is_err(), "auch beim Admin eindeutig");
         assert!(
             b.conn
                 .execute("INSERT INTO devices (name,pos,hash,created,profile) VALUES ('e',1,'h',0,'weg')", [])

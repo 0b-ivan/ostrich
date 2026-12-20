@@ -461,6 +461,7 @@ mod tests {
                 hash: "h".into(),
                 created: 1,
                 profile: "standard".into(),
+                label: String::new(),
             });
         })
         .unwrap();
