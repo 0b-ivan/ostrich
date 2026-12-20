@@ -28,6 +28,7 @@ pub const HELP: &str = "ostrich ctl <befehl>
   user-add <name> [--kind]    Nutzer anlegen (Passwort aus OSTRICH_NEW_PASSWORD)
   user-password <name>        Passwort setzen (aus OSTRICH_NEW_PASSWORD)
   user-del <name>             Nutzer löschen
+  password-login on           Passwort-Login der Weboberfläche wieder einschalten
 
 Umgebung: OSTRICH_TOKEN (api_token der Config), OSTRICH_URL (Standard http://127.0.0.1:8080)
 Zusatz: --json gibt die rohe Antwort aus, --profile <id> wählt das Profil für
@@ -126,6 +127,14 @@ pub fn request(args: &[String]) -> Result<(&'static str, String, Option<String>)
             Some(json!({ "id": name, "password": password()? }).to_string()),
         ),
         ["user-del", name] => ("DELETE", format!("/api/v1/users?id={}", enc(name)), None),
+        ["password-login", v] if onoff(v)? => (
+            "POST",
+            "/api/v1/password-login".into(),
+            Some(json!({ "enabled": true }).to_string()),
+        ),
+        ["password-login", _] => {
+            return Err("Abschalten nur in der Oberfläche (Einstellungen → SSO)".into());
+        }
         ["status"] => ("GET", "/api/v1/status".into(), None),
         ["stats", rest @ ..] => (
             "GET",

@@ -19,6 +19,7 @@
 | `POST /api/v1/users` | `{"id":"anna","password":"…(mind. 10 Zeichen)","kid":false}` |
 | `POST /api/v1/users/password` | `{"id":"anna","password":"…"}` |
 | `DELETE /api/v1/users?id=anna` | Nutzer löschen, Profile gehen an den Admin |
+| `POST /api/v1/password-login` | `{"enabled":true}` schaltet den Passwort-Login der Weboberfläche wieder ein (Notausgang). Abschalten geht nur in der Oberfläche nach einer SSO-Anmeldung. |
 | `GET /api/v1/devices` | Geräte mit Profil |
 | `POST /api/v1/devices/profile` | `{"name":"handy","profile":"kinder"}` |
 | `GET /api/v1/rules` | Regeln |
@@ -67,6 +68,7 @@ ostrich ctl <befehl>
   user-add <name> [--kind]    Nutzer anlegen (Passwort aus OSTRICH_NEW_PASSWORD)
   user-password <name>        Passwort setzen (aus OSTRICH_NEW_PASSWORD)
   user-del <name>             Nutzer löschen
+  password-login on           Passwort-Login der Weboberfläche wieder einschalten
 
 Umgebung: OSTRICH_TOKEN (api_token der Config), OSTRICH_URL (Standard http://127.0.0.1:8080)
 Zusatz: --json gibt die rohe Antwort aus, --profile <id> wählt das Profil für

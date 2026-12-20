@@ -107,6 +107,11 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
         "/api/v1/users?id=anna",
         "Nutzer löschen, Profile gehen an den Admin",
     ),
+    (
+        "POST",
+        "/api/v1/password-login",
+        "`{\"enabled\":true}` schaltet den Passwort-Login der Weboberfläche wieder ein (Notausgang). Abschalten geht nur in der Oberfläche nach einer SSO-Anmeldung.",
+    ),
     ("GET", "/api/v1/devices", "Geräte mit Profil"),
     (
         "POST",
@@ -338,9 +343,30 @@ pub async fn handle(
                     "upstream_errors": d.upstream_errors, "refresh_errors": d.refresh_errors, "stale_served": d.stale_served,
                 },
                 "log_mode": app.log.mode().as_str(),
+                "password_login": !app.store.snapshot().password_login_off,
                 "version": crate::VERSION,
                 "commit": crate::COMMIT,
             }))
+        }
+        (Method::POST, "/api/v1/password-login") => {
+            let on = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("enabled").and_then(serde_json::Value::as_bool));
+            match on {
+                Some(true) => {
+                    if app.store.update(|s| s.password_login_off = false).is_err() {
+                        return err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "speichern fehlgeschlagen",
+                        );
+                    }
+                    ok(json!({"password_login": true}))
+                }
+                Some(false) => bad(
+                    "Abschalten nur in der Oberfläche (Einstellungen → SSO), nach einer SSO-Anmeldung",
+                ),
+                None => bad("erwartet {\"enabled\":true}"),
+            }
         }
         (Method::GET, "/api/v1/notifications") => ok(crate::watch::api_json(app)),
         (Method::GET, "/api/v1/sync") => match crate::sync::export(&app.store.snapshot()) {

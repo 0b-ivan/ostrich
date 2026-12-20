@@ -134,7 +134,13 @@ fn field(label: &str, name: &str, value: &str, hint: &str) -> String {
     )
 }
 
-pub fn sso_page(app: &App, base_url: &str, q: &HashMap<String, String>, mode: Mode) -> Resp {
+pub fn sso_page(
+    app: &App,
+    base_url: &str,
+    q: &HashMap<String, String>,
+    via_sso: bool,
+    mode: Mode,
+) -> Resp {
     let set = crate::oidc::settings(app);
     let from_ui = app.store.snapshot().oidc.is_some();
     let secret = crate::oidc::secret().is_some();
@@ -153,6 +159,8 @@ pub fn sso_page(app: &App, base_url: &str, q: &HashMap<String, String>, mode: Mo
                 "Verbindungstest fehlgeschlagen: ".to_string()
                     + q.get("e").map(String::as_str).unwrap_or(""),
             ),
+            "pw" => (true, "Gespeichert.".to_string()),
+            "pwsperre" => (false, "Nicht abgeschaltet: Das geht nur, wenn SSO läuft und du gerade per SSO angemeldet bist.".into()),
             "eingabe" => (
                 false,
                 "Ungültige Eingabe: Die Aussteller-Adresse muss mit https:// beginnen.".into(),
@@ -244,6 +252,30 @@ pub fn sso_page(app: &App, base_url: &str, q: &HashMap<String, String>, mode: Mo
     o.push_str("<form method=\"post\" action=\"/sso/test\" class=\"actions\"><button class=\"btn\">[ Verbindung testen ]</button> <span class=\"mute\">prüft nur, ob der Anmeldeserver erreichbar ist und zur Adresse passt</span></form>");
     if from_ui {
         o.push_str("<form method=\"post\" action=\"/sso/reset\" class=\"actions\"><button class=\"btn small\">[ Auf Konfigurationsdatei zurücksetzen ]</button></form>");
+    }
+
+    // Passwort-Login abschalten (mit Schutz gegen Aussperren).
+    let st = app.store.snapshot();
+    let only_pw = st
+        .users
+        .iter()
+        .filter(|u| u.oidc.is_empty() && !u.hash.is_empty())
+        .count();
+    o.push_str("<h2>Passwort-Login</h2>");
+    if st.password_login_off {
+        o.push_str("<p>Der Passwort-Login der Weboberfläche ist <b>abgeschaltet</b>. Angemeldet wird nur per SSO. Vom Server selbst (<code>http://127.0.0.1:8090</code>) geht das Passwort immer, als Notzugang. Die API mit Token ist nicht betroffen.</p><form method=\"post\" action=\"/sso/passwordlogin\" class=\"actions\"><input type=\"hidden\" name=\"value\" value=\"an\"><button class=\"btn\">[ Passwort-Login wieder einschalten ]</button></form><p class=\"mute\">Auf dem Server geht es auch mit <code>ostrich ctl password-login on</code>.</p>");
+    } else {
+        o.push_str("<p>Wenn SSO bei dir läuft, kannst du den Passwort-Login abschalten. Dann gilt für die Weboberfläche nur noch SSO. Der Notzugang vom Server selbst (<code>http://127.0.0.1:8090</code>, ohne Proxy) und die API mit Token bleiben. Das Abschalten beendet alle Passwort-Sitzungen.</p>");
+        if only_pw > 0 {
+            o.push_str(&format!("<p class=\"notice\">{only_pw} Nutzer haben nur ein Passwort und kämen danach nicht mehr herein (nur lokal). Prüfe das vorher unter „Nutzer“.</p>"));
+        }
+        if !on {
+            o.push_str("<p class=\"mute\">Erst möglich, wenn SSO eingerichtet ist.</p>");
+        } else if !via_sso {
+            o.push_str("<p class=\"mute\">Du bist per Passwort angemeldet. Melde dich einmal per SSO an (abmelden, „Mit SSO anmelden“), dann ist das Abschalten möglich. So ist sicher, dass SSO bei dir klappt.</p>");
+        } else {
+            o.push_str("<form method=\"post\" action=\"/sso/passwordlogin\" class=\"actions\"><input type=\"hidden\" name=\"value\" value=\"aus\"><button class=\"btn\">[ Passwort-Login abschalten ]</button></form>");
+        }
     }
 
     o.push_str("<h2>Anleitung je Anbieter</h2><p class=\"mute\">Wähle deinen Anbieter. „Vorschlag übernehmen“ füllt Bereiche und Gruppen-Feld oben vor, gespeichert wird erst mit „Speichern“.</p>");
