@@ -139,6 +139,8 @@ def sso(page, admin):
     expect(page.locator("h1")).to_have_text("SSO")
     expect(page.get_by_role("heading", name="Passwort-Login")).to_be_visible()
     expect(page.get_by_text("Erst möglich, wenn SSO eingerichtet ist")).to_be_visible()
+    expect(page.get_by_role("heading", name="Client-Secret")).to_be_visible()
+    expect(page.locator("form[action=\"/sso/secret\"] input[type=password]")).to_have_count(1)
     expect(page.locator('form[action="/sso/passwordlogin"]')).to_have_count(0)
     expect(page.locator("details.guide")).to_have_count(7)
     page.goto(admin + "/sso?p=keycloak")

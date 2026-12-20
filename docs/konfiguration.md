@@ -86,7 +86,7 @@ Eine Exportdatei ist JSON mit diesen wählbaren Teilen:
 
 Ohne Auswahl exportiert Ostrich alles außer `admin`. Ein einzelnes Profil exportierst du mit „Profil“ (`--profile`, `profile=`).
 
-**Vertraulich:** Die Datei enthält Hashes von Geräteschlüsseln und Passwörtern. Behandle sie wie ein Passwort. Nie enthalten sind `.env`, `OSTRICH_OIDC_SECRET`, API-Token, Cloudflare-Token, Log, Statistik und Cache. Die musst du auf dem neuen Server selbst setzen.
+**Vertraulich:** Die Datei enthält Hashes von Geräteschlüsseln und Passwörtern. Behandle sie wie ein Passwort. Nie enthalten sind `.env`, `OSTRICH_OIDC_SECRET`, `data/secrets.toml`, API-Token, Cloudflare-Token, Log, Statistik und Cache. Die musst du auf dem neuen Server selbst setzen.
 
 Import: Ostrich prüft die Datei (Kennungen, Adressen, bekannte Kategorien und Dienste, Hashes, Grenzen), zeigt eine Vorschau mit allem, was neu ist, sich ändert oder verworfen wird, und übernimmt erst auf Knopfdruck (`--apply`, `apply=1`). Vor dem Übernehmen liegt der alte Stand unter `data/backup/state-<Zeit>.toml` (die letzten 10 bleiben). Profile, Geräte, Nutzer und Zeitpläne mit gleicher Kennung werden ersetzt, alles andere bleibt. `rules` und `lists` fügen nur hinzu. Zurück geht es, indem du Ostrich beendest, die Sicherung als `data/state.toml` kopierst und neu startest.
 
@@ -119,7 +119,10 @@ oidc_scopes       = "openid profile email"
 oidc_redirect_url = ""                # nur nötig, wenn die Rücksprung-Adresse von https://<Host>/login/oidc/callback abweicht
 ```
 
-Das Client-Secret steht **nie** in der Konfiguration oder Oberfläche, sondern in der Umgebung, bei Compose in `deploy/.env`: `OSTRICH_OIDC_SECRET=…`. Ohne Secret bleibt SSO aus.
+Das Client-Secret steht **nie** in `ostrich.toml` oder `state.toml`. Es gibt zwei Wege. Ohne Secret bleibt SSO aus.
+
+- **Umgebung (hat Vorrang):** bei Compose in `deploy/.env`: `OSTRICH_OIDC_SECRET=…`. Die Seite zeigt dann „aus .env, hier nicht änderbar“.
+- **Oberfläche:** Einstellungen → SSO → Client-Secret. Das Feld ist nur zum Schreiben da, das Secret wird nie wieder angezeigt, nur „Gesetzt ✓“. Du kannst es ersetzen oder löschen. Es liegt getrennt in `data/secrets.toml` (Rechte 0600, nur der Ostrich-Nutzer), nicht im Export, nicht im Log und nicht in API-Antworten. Nur Admins können es setzen.
 
 - Wer in keiner der beiden Gruppen steht, kommt nicht herein. Steht jemand in beiden, wird er Admin. Für Anbieter ohne Gruppen (Google) gibt es in der Oberfläche die „Admin-E-Mail“: Wer sich mit dieser bestätigten Adresse anmeldet, wird Admin.
 - Normale Nutzer werden beim ersten Login angelegt. Die Kennung kommt aus `preferred_username` (nur a-z, 0-9 und „-“). Eine Kennung, die ein Passwort-Nutzer schon hat, wird nicht übernommen, damit niemand ein bestehendes Konto übernehmen kann. Die Anmeldung wird danach an die ID des Anmeldeservers (`sub`) gebunden.

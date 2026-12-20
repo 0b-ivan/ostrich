@@ -91,6 +91,7 @@ async fn run() -> Result<(), String> {
     }
     let client = upstream::https_client();
 
+    ostrich::oidc::init_secret(&cfg.data_dir);
     let store = Store::open(cfg.data_dir.join("state.toml"), seed(&cfg))?;
     if store.snapshot().admin_hash.is_none() {
         match std::env::var("OSTRICH_ADMIN_PASSWORD") {
