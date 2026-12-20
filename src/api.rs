@@ -886,10 +886,40 @@ pub async fn handle(
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(100)
                 .clamp(1, 2000);
-            let items: Vec<String> = app.log.recent(n).iter().map(to_json).collect();
+            let before = query
+                .get("before")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let blocked = match query.get("action").map(String::as_str) {
+                Some("block") => Some(true),
+                Some("allow") => Some(false),
+                _ => None,
+            };
+            let rows = app
+                .log
+                .search(&crate::logdb::Query {
+                    text: query.get("q").cloned().unwrap_or_default(),
+                    device: query.get("device").cloned().unwrap_or_default(),
+                    blocked,
+                    since: query.get("since").and_then(|v| v.parse().ok()).unwrap_or(0),
+                    before,
+                    limit: n,
+                    ..Default::default()
+                })
+                .unwrap_or_default();
+            let items: Vec<String> = rows.iter().map(|r| to_json(&r.1)).collect();
+            let next = if rows.len() == n {
+                rows.last().map(|r| r.0)
+            } else {
+                None
+            };
             (
                 StatusCode::OK,
-                format!("{{\"events\":[{}]}}", items.join(",")),
+                format!(
+                    "{{\"events\":[{}],\"next\":{}}}",
+                    items.join(","),
+                    next.map_or_else(|| "null".to_string(), |v| v.to_string())
+                ),
             )
         }
         (Method::GET, "/api/v1/stats") => {

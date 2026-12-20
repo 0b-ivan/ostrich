@@ -29,6 +29,7 @@ pub mod ident;
 pub mod inspect;
 pub mod lists;
 pub mod live;
+pub mod logdb;
 pub mod mapdata;
 pub mod mapdata_fine;
 pub mod net;

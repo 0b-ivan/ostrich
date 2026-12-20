@@ -8,6 +8,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [0.5.5] - 2026-12-20
 
 ### Geändert
+- Query-Log in SQLite (`data/log.db`) statt Tagesdateien. Die Log-Seite durchsucht mit Filter (Domain, Gerät, Aktion) das ganze gespeicherte Log, mit „Ältere Anfragen“; Nutzer sehen weiter nur ihre eigenen Geräte. Geschrieben wird gebündelt im Hintergrund, der DNS-Pfad bleibt unverändert. Alte Tagesdateien werden beim ersten Start übernommen (danach `log/*.ndjson.gz.imported`, löschbar). REST: `GET /api/v1/log` kennt `q`, `device`, `action`, `since`, `before` und liefert `next`.
 - Gerätenamen gelten pro Nutzer: Jedes Gerät eines Nutzers bekommt eine interne Zufalls-Kennung, der gewählte Name ist nur noch das Anzeige-Label (in Geräteliste, Log, Statistik, Karte, API). Zwei Nutzer können beide „handy“ nennen. Bestehende Geräte, Adressen und QR-Codes ändern sich nicht.
 
 ## [0.5.4] - 2026-12-20
