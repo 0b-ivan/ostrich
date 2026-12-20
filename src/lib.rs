@@ -43,5 +43,6 @@ pub mod sysinfo;
 pub mod tls;
 pub mod tz;
 pub mod upstream;
+pub mod users;
 pub mod views;
 pub mod worldmap;

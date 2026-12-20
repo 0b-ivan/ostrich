@@ -79,6 +79,21 @@ pub struct Profile {
     /// Schutz vor DNS-Rebinding. Leer = Wert aus der Config.
     pub rebinding: Option<bool>,
     pub timings: Vec<Timing>,
+    /// Nutzer, dem das Profil gehört (Kennung aus `State.users`). Leer = Admin.
+    pub owner: Option<String>,
+    /// Kinderprofil: nur der Admin ändert es, und der Admin sieht sein Log immer.
+    pub kid: bool,
+}
+
+/// Ein Nutzer mit eigenem Login. Der Admin steht nicht hier, sondern in der Config (`admin_user`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct User {
+    /// Kennung und Anmeldename (klein, a-z, 0-9, „-“).
+    pub id: String,
+    pub hash: String,
+    /// Darf der Admin das Log dieses Nutzers sehen? (Kinderprofile sieht er immer.)
+    pub share_log: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -88,6 +103,7 @@ pub struct State {
     /// Profile; das erste ist immer „Standard“.
     pub profiles: Vec<Profile>,
     pub schedules: Vec<Schedule>,
+    pub users: Vec<User>,
     /// Der alte gemeinsame Schlüssel ist abgeschaltet.
     pub legacy_off: bool,
     pub admin_hash: Option<String>,
@@ -174,6 +190,50 @@ impl State {
         }
         let i = self.profiles.iter().position(|p| p.id == id).unwrap_or(0);
         &mut self.profiles[i]
+    }
+
+    /// Nur das, was `who` sehen darf: Profile, die ihm gehören, und deren Geräte. `None` = Admin, sieht alles.
+    pub fn scoped(&self, who: Option<&str>) -> State {
+        let Some(u) = who else {
+            return self.clone();
+        };
+        let mut s = self.clone();
+        s.profiles.retain(|p| p.owner.as_deref() == Some(u));
+        let ids: Vec<&str> = s.profiles.iter().map(|p| p.id.as_str()).collect();
+        let keep: Vec<bool> = s
+            .devices
+            .iter()
+            .map(|d| ids.contains(&d.profile.as_str()))
+            .collect();
+        let mut it = keep.into_iter();
+        s.devices.retain(|_| it.next().unwrap_or(false));
+        s
+    }
+
+    /// Das Profil mit genau dieser Kennung (ohne Ausweichen auf „Standard“).
+    pub fn find_profile(&self, id: &str) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
+    /// Darf der Admin das Log dieses Geräts sehen?
+    pub fn admin_sees_device(&self, device: &str) -> bool {
+        let Some(d) = self.devices.iter().find(|d| d.name == device) else {
+            return true;
+        };
+        let Some(p) = self.find_profile(&d.profile) else {
+            return true;
+        };
+        match p.owner.as_deref() {
+            None => true,
+            Some(u) => {
+                p.kid
+                    || self
+                        .users
+                        .iter()
+                        .find(|x| x.id == u)
+                        .is_none_or(|x| x.share_log)
+            }
+        }
     }
 
     /// Das Vorgabe-Profil.

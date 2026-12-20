@@ -1,0 +1,368 @@
+//! Mehrere Nutzer: Rechte-Prüfung für Mitglieder und die Seiten „Nutzer“ (Admin) und „Konto“ (Mitglied).
+//!
+//! Der Admin (Config `admin_user`) darf alles. Ein Mitglied sieht und ändert nur Profile, die ihm gehören,
+//! und die Geräte dieser Profile. Kinderprofile ändert nur der Admin.
+
+use crate::admin::{esc, page, Mode, Resp};
+use crate::state::{State, STANDARD};
+use std::collections::HashMap;
+
+/// Höchstzahl Profile und Geräte je Mitglied.
+pub const MAX_PROFILES: usize = 5;
+pub const MAX_DEVICES: usize = 10;
+pub const MAX_USERS: usize = 20;
+
+/// Seiten, die ein Mitglied aufrufen darf. Alles andere (Einstellungen, Statistik, Karte, Nutzer, Zeitpläne,
+/// Listen neu laden, Altzugang) ist dem Admin vorbehalten.
+const ALLOWED: &[&str] = &[
+    "/",
+    "/log",
+    "/log/entry",
+    "/rules",
+    "/rules/add",
+    "/rules/del",
+    "/lists",
+    "/lists/add",
+    "/lists/del",
+    "/lists/toggle",
+    "/lists/category",
+    "/lists/service",
+    "/lists/timing",
+    "/security",
+    "/security/rebinding",
+    "/safesearch",
+    "/profiles",
+    "/profiles/new",
+    "/profiles/rename",
+    "/profiles/confirm",
+    "/profiles/delete",
+    "/setup",
+    "/devices",
+    "/setup/confirm",
+    "/setup/new",
+    "/setup/rotate",
+    "/setup/delete",
+    "/setup/profile",
+    "/setup/iphone",
+    "/setup/iphone/qr",
+    "/logout",
+    "/account",
+    "/account/password",
+    "/account/share",
+];
+
+/// Pfade, die auf das Profil `p` zugreifen und es verändern.
+fn pid_scoped(path: &str) -> bool {
+    ["/rules", "/lists", "/security", "/safesearch"]
+        .iter()
+        .any(|b| path == *b || path.starts_with(&format!("{b}/")))
+}
+
+fn mine<'a>(st: &'a State, user: &str, id: &str) -> Option<&'a crate::state::Profile> {
+    st.find_profile(id)
+        .filter(|p| p.owner.as_deref() == Some(user))
+}
+
+fn unlocked(st: &State, user: &str, id: &str) -> bool {
+    mine(st, user, id).is_some_and(|p| !p.kid)
+}
+
+fn own_device(st: &State, user: &str, name: &str) -> bool {
+    st.devices
+        .iter()
+        .find(|d| d.name == name)
+        .is_some_and(|d| mine(st, user, &d.profile).is_some())
+}
+
+/// Das Profil, auf das sich eine Anfrage eines Mitglieds bezieht: das gewünschte, wenn es ihm gehört,
+/// sonst sein erstes. `Err` = fremdes Profil gewünscht.
+#[allow(clippy::result_unit_err)]
+pub fn pid_for(st: &State, user: &str, wanted: &str) -> Result<Option<String>, ()> {
+    if !wanted.is_empty() {
+        return mine(st, user, wanted).map(|p| Some(p.id.clone())).ok_or(());
+    }
+    Ok(st
+        .profiles
+        .iter()
+        .find(|p| p.owner.as_deref() == Some(user))
+        .map(|p| p.id.clone()))
+}
+
+/// Darf das Mitglied diese Anfrage stellen? `pid` ist das (schon geprüfte) Profil der Seite.
+pub fn check(
+    st: &State,
+    user: &str,
+    post: bool,
+    path: &str,
+    pid: Option<&str>,
+    form: &HashMap<String, String>,
+    query: &HashMap<String, String>,
+) -> Result<(), &'static str> {
+    if !ALLOWED.contains(&path) {
+        return Err("Nur für den Admin");
+    }
+    let get = |k: &str| {
+        form.get(k)
+            .or(query.get(k))
+            .map(String::as_str)
+            .unwrap_or("")
+    };
+    if post && pid_scoped(path) && !pid.is_some_and(|p| unlocked(st, user, p)) {
+        return Err("Dieses Profil ist gesperrt");
+    }
+    let own_profiles = st
+        .profiles
+        .iter()
+        .filter(|p| p.owner.as_deref() == Some(user))
+        .count();
+    let own_devices = st
+        .devices
+        .iter()
+        .filter(|d| mine(st, user, &d.profile).is_some())
+        .count();
+    match path {
+        "/profiles/new" => {
+            if own_profiles >= MAX_PROFILES {
+                return Err("Zu viele Profile");
+            }
+            if let Some(src) = get("from").strip_prefix("copy:") {
+                if mine(st, user, src).is_none() {
+                    return Err("Fremdes Profil");
+                }
+            }
+        }
+        "/profiles/rename" | "/profiles/delete" | "/profiles/confirm" => {
+            if !unlocked(st, user, get("id")) {
+                return Err("Fremdes oder gesperrtes Profil");
+            }
+        }
+        "/setup/new" => {
+            if own_devices >= MAX_DEVICES {
+                return Err("Zu viele Geräte");
+            }
+            if !unlocked(st, user, get("profile")) {
+                return Err("Fremdes oder gesperrtes Profil");
+            }
+        }
+        "/setup/rotate" | "/setup/delete" => {
+            if !own_device(st, user, get("name")) {
+                return Err("Fremdes Gerät");
+            }
+        }
+        "/setup/confirm" => {
+            if get("action") == "legacy" || !own_device(st, user, get("name")) {
+                return Err("Fremdes Gerät");
+            }
+        }
+        "/setup/profile" => {
+            let cur_ok = st
+                .devices
+                .iter()
+                .find(|d| d.name == get("name"))
+                .is_some_and(|d| unlocked(st, user, &d.profile));
+            if !cur_ok || !unlocked(st, user, get("profile")) {
+                return Err("Fremdes oder gesperrtes Profil");
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Anmeldename: klein, a-z, 0-9 und „-“, 2 bis 20 Zeichen, nicht „admin“-ähnlich zum Admin-Namen.
+pub fn valid_id(s: &str, admin_user: &str) -> bool {
+    (2..=20).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !s.starts_with('-')
+        && s != admin_user.to_lowercase()
+        && s != STANDARD
+}
+
+/// Seite „Nutzer“ (nur Admin).
+pub fn users_page(st: &State, msg: Option<&str>, mode: Mode) -> Resp {
+    let mut o = String::from("<div class=\"row\"><h1>Nutzer</h1></div>");
+    match msg {
+        Some("name") => o.push_str("<p class=\"notice\">Name ungültig oder schon vergeben (a–z, 0–9, „-“, 2–20 Zeichen).</p>"),
+        Some("pw") => o.push_str("<p class=\"notice\">Passwort zu kurz (mindestens 10 Zeichen).</p>"),
+        Some("viele") => o.push_str("<p class=\"notice\">Zu viele Nutzer.</p>"),
+        Some("fehler") => o.push_str("<p class=\"notice\">Speichern fehlgeschlagen.</p>"),
+        Some("ok") => o.push_str("<p class=\"notice\">Gespeichert.</p>"),
+        _ => {}
+    }
+    if st.users.is_empty() {
+        o.push_str("<p class=\"notice\">Noch kein Nutzer. Lege unten einen an. Er bekommt ein eigenes Profil und meldet sich mit Name und Passwort an.</p>");
+    } else {
+        o.push_str("<table class=\"devtab\"><tr><th>Nutzer</th><th>Profile</th><th>Log für Admin</th><th></th></tr>");
+        for u in &st.users {
+            let profs: Vec<String> = st
+                .profiles
+                .iter()
+                .filter(|p| p.owner.as_deref() == Some(u.id.as_str()))
+                .map(|p| format!("{}{}", esc(&p.name), if p.kid { " (Kind)" } else { "" }))
+                .collect();
+            o.push_str(&format!(
+                "<tr><td>{id}</td><td>{profs}</td><td>{share}</td><td><form method=\"post\" action=\"/users/password\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input name=\"password\" type=\"password\" minlength=\"10\" placeholder=\"neues Passwort\" autocomplete=\"new-password\" required><button class=\"btn small\">[ Setzen ]</button></form> <a href=\"/users/confirm?id={id}\">Löschen</a></td></tr>",
+                id = esc(&u.id),
+                profs = if profs.is_empty() { "–".into() } else { profs.join(", ") },
+                share = if u.share_log { "sichtbar" } else { "nur Zähler" },
+            ));
+        }
+        o.push_str("</table>");
+    }
+    o.push_str("<h2>Neuer Nutzer</h2><form method=\"post\" action=\"/users/new\" class=\"fields\"><label>Name<input name=\"id\" autocomplete=\"off\" required></label><label>Passwort (mindestens 10 Zeichen)<input name=\"password\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><label><input type=\"checkbox\" name=\"kid\" value=\"1\"> Kinderprofil (nur ich ändere es, ich sehe das Log)</label><button class=\"btn\">[ Nutzer anlegen ]</button></form>");
+    page("users", "Nutzer", &o, true, mode)
+}
+
+pub fn delete_confirm(id: &str, mode: Mode) -> Resp {
+    let n = esc(id);
+    let body = format!(
+        "<div class=\"row\"><h1>Nutzer löschen</h1></div><p class=\"notice\"><strong>Achtung:</strong> <b>{n}</b> wird gelöscht. Seine Profile und Geräte gehen an dich (Admin) über. Das lässt sich nicht rückgängig machen.</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><button class=\"btn\">[ Löschen ]</button><a href=\"/users\">Abbrechen</a></form>"
+    );
+    page("users", "Nutzer löschen", &body, true, mode)
+}
+
+/// Seite „Konto“ (Mitglied): Passwort und Log-Sichtbarkeit.
+pub fn account_page(st: &State, user: &str, msg: Option<&str>, mode: Mode) -> Resp {
+    let u = st.users.iter().find(|u| u.id == user);
+    let mut o = format!("<div class=\"row\"><h1>Konto: {}</h1></div>", esc(user));
+    match msg {
+        Some("ok") => o.push_str("<p class=\"notice\">Gespeichert.</p>"),
+        Some("falsch") => o.push_str("<p class=\"notice\">Altes Passwort falsch.</p>"),
+        Some("pw") => {
+            o.push_str("<p class=\"notice\">Neues Passwort zu kurz (mindestens 10 Zeichen).</p>")
+        }
+        Some("fehler") => o.push_str("<p class=\"notice\">Speichern fehlgeschlagen.</p>"),
+        _ => {}
+    }
+    let share = u.is_some_and(|u| u.share_log);
+    o.push_str(&format!(
+        "<h2>Log</h2><form method=\"post\" action=\"/account/share\" class=\"fields\"><label><input type=\"checkbox\" name=\"share\" value=\"1\"{}> Der Admin darf meine Abfragen (Domains) sehen. Ohne Haken sieht er nur Zähler. Kinderprofile sieht er immer.</label><button class=\"btn\">[ Speichern ]</button></form>",
+        if share { " checked" } else { "" }
+    ));
+    o.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/account/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort (mindestens 10 Zeichen)<input name=\"new\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
+    page("account", "Konto", &o, true, mode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{DeviceKey, Profile, User};
+
+    fn st() -> State {
+        let mut s = State::default();
+        s.migrate();
+        for (id, owner, kid) in [
+            ("anna", "anna", false),
+            ("tom", "tom", false),
+            ("kind", "anna", true),
+        ] {
+            s.profiles.push(Profile {
+                id: id.into(),
+                name: id.into(),
+                owner: Some(owner.into()),
+                kid,
+                ..Default::default()
+            });
+        }
+        for (n, p) in [
+            ("a1", "anna"),
+            ("t1", "tom"),
+            ("k1", "kind"),
+            ("s1", "standard"),
+        ] {
+            s.devices.push(DeviceKey {
+                name: n.into(),
+                hash: n.into(),
+                created: 0,
+                profile: p.into(),
+            });
+        }
+        s.users = vec![
+            User {
+                id: "anna".into(),
+                hash: String::new(),
+                share_log: false,
+            },
+            User {
+                id: "tom".into(),
+                hash: String::new(),
+                share_log: true,
+            },
+        ];
+        s
+    }
+
+    fn hm(v: &[(&str, &str)]) -> HashMap<String, String> {
+        v.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn sicht_ist_auf_eigene_profile_und_geraete_begrenzt() {
+        let s = st().scoped(Some("anna"));
+        let p: Vec<_> = s.profiles.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(p, ["anna", "kind"]);
+        let d: Vec<_> = s.devices.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(d, ["a1", "k1"]);
+        assert_eq!(st().scoped(None).profiles.len(), 4);
+    }
+
+    #[test]
+    fn fremdes_profil_und_admin_seiten_sind_gesperrt() {
+        let s = st();
+        assert_eq!(pid_for(&s, "anna", "tom"), Err(()));
+        assert_eq!(pid_for(&s, "anna", "standard"), Err(()));
+        assert_eq!(pid_for(&s, "anna", ""), Ok(Some("anna".into())));
+        let no = HashMap::new();
+        assert!(check(&s, "anna", false, "/settings", None, &no, &no).is_err());
+        assert!(check(&s, "anna", false, "/users", None, &no, &no).is_err());
+        assert!(check(&s, "anna", true, "/lists/reload", None, &no, &no).is_err());
+        assert!(check(&s, "anna", true, "/rules/add", Some("anna"), &no, &no).is_ok());
+        // Kinderprofil: lesen ja, schreiben nein
+        assert!(check(&s, "anna", false, "/rules", Some("kind"), &no, &no).is_ok());
+        assert!(check(&s, "anna", true, "/rules/add", Some("kind"), &no, &no).is_err());
+    }
+
+    #[test]
+    fn geraete_nur_in_eigenen_profilen() {
+        let s = st();
+        let no = HashMap::new();
+        let ok =
+            |p: &str, f: &[(&str, &str)]| check(&s, "anna", true, p, None, &hm(f), &no).is_ok();
+        assert!(ok("/setup/new", &[("name", "x"), ("profile", "anna")]));
+        assert!(!ok("/setup/new", &[("name", "x"), ("profile", "tom")]));
+        assert!(!ok("/setup/new", &[("name", "x")]));
+        assert!(!ok("/setup/new", &[("name", "x"), ("profile", "kind")]));
+        assert!(ok("/setup/delete", &[("name", "a1")]));
+        assert!(!ok("/setup/delete", &[("name", "t1")]));
+        assert!(!ok("/setup/delete", &[("name", "s1")]));
+        assert!(!ok("/setup/profile", &[("name", "a1"), ("profile", "tom")]));
+        assert!(!ok(
+            "/setup/profile",
+            &[("name", "k1"), ("profile", "anna")]
+        ));
+        assert!(!ok("/profiles/delete", &[("id", "standard")]));
+        assert!(!ok("/profiles/new", &[("from", "copy:standard")]));
+        assert!(ok("/profiles/new", &[("from", "copy:anna")]));
+    }
+
+    #[test]
+    fn log_fuer_den_admin() {
+        let s = st();
+        assert!(!s.admin_sees_device("a1")); // Anna teilt nicht
+        assert!(s.admin_sees_device("k1")); // Kinderprofil immer
+        assert!(s.admin_sees_device("t1")); // Tom teilt
+        assert!(s.admin_sees_device("s1")); // Admin selbst
+    }
+
+    #[test]
+    fn namen() {
+        assert!(valid_id("anna", "admin"));
+        assert!(!valid_id("Anna", "admin"));
+        assert!(!valid_id("admin", "admin"));
+        assert!(!valid_id("a", "admin"));
+        assert!(!valid_id("standard", "admin"));
+    }
+}

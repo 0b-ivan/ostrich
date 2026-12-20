@@ -157,7 +157,33 @@ fn safe_back(s: &str) -> &str {
     }
 }
 
+tokio::task_local! {
+    /// Angemeldeter Nutzer der laufenden Anfrage (`None` = Admin).
+    static WHO: Option<String>;
+}
+
+/// Mitglied, das gerade anfragt (`None` = Admin).
+pub(crate) fn who() -> Option<String> {
+    WHO.try_with(|w| w.clone()).unwrap_or(None)
+}
+
+/// Der Teil des Stands, den der Anfragende sehen darf.
+pub(crate) fn view_state(app: &App) -> crate::state::State {
+    app.store.snapshot().scoped(who().as_deref())
+}
+
 fn nav_items() -> Vec<(&'static str, &'static str)> {
+    if who().is_some() {
+        return vec![
+            ("log", "Log"),
+            ("rules", "Regeln"),
+            ("lists", "Listen"),
+            ("security", "Sicherheit"),
+            ("profiles", "Profile"),
+            ("devices", "Geräte"),
+            ("account", "Konto"),
+        ];
+    }
     let mut v = vec![("log", "Log")];
     if crate::geo::map_visible() {
         v.push(("map", "Karte"));
@@ -169,6 +195,7 @@ fn nav_items() -> Vec<(&'static str, &'static str)> {
         ("profiles", "Profile"),
         ("devices", "Geräte"),
         ("stats", "Statistik"),
+        ("users", "Nutzer"),
         ("settings", "Einstellungen"),
     ]);
     v
@@ -464,9 +491,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
         return resp(StatusCode::OK, ct, b);
     }
 
-    // Anmeldung
-    let authed = match mode {
-        Mode::Local => cookie_token(&req).is_some_and(|t| app.sessions.valid(&t, now_secs())),
+    // Anmeldung: `session` = Some(None) Admin, Some(Some(id)) Mitglied.
+    let session: Option<Option<String>> = match mode {
+        Mode::Local => cookie_token(&req).and_then(|t| app.sessions.who(&t, now_secs())),
         Mode::Access => {
             if !access_ok(&app, &req).await {
                 return resp(
@@ -475,9 +502,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                     "kein gültiges Access-Token\n",
                 );
             }
-            true
+            Some(None)
         }
     };
+    let authed = session.is_some();
+    let who: Option<String> = session.flatten();
     if method == Method::POST && !same_origin(&req) {
         return resp(StatusCode::FORBIDDEN, "text/plain", "Origin passt nicht\n");
     }
@@ -523,15 +552,37 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             .map(String::as_str)
             .unwrap_or("");
         let st = app.store.snapshot();
-        st.profiles
-            .iter()
-            .find(|p| p.id == want)
-            .map_or(crate::state::STANDARD, |p| p.id.as_str())
-            .to_string()
+        match who.as_deref() {
+            None => st
+                .profiles
+                .iter()
+                .find(|p| p.id == want)
+                .map_or(crate::state::STANDARD, |p| p.id.as_str())
+                .to_string(),
+            Some(u) => match crate::users::pid_for(&st, u, want) {
+                Ok(p) => p.unwrap_or_default(),
+                Err(()) => return resp(StatusCode::FORBIDDEN, "text/plain", "Fremdes Profil\n"),
+            },
+        }
     };
+    if let Some(u) = who.as_deref() {
+        let st = app.store.snapshot();
+        let own = (!pid.is_empty()).then_some(pid.as_str());
+        if let Err(m) =
+            crate::users::check(&st, u, method == Method::POST, &path, own, &form, &query)
+        {
+            return resp(StatusCode::FORBIDDEN, "text/plain", format!("{m}\n"));
+        }
+        let scoped_page = ["/rules", "/lists", "/security"]
+            .iter()
+            .any(|b| path == *b || path.starts_with(&format!("{b}/")));
+        if pid.is_empty() && scoped_page {
+            return redirect("/profiles", None);
+        }
+    }
     let go = |to: &str| redirect(&with_profile_url(to, &pid), None);
 
-    match (method.clone(), path.as_str()) {
+    WHO.scope(who.clone(), async { match (method.clone(), path.as_str()) {
         (Method::GET, "/") => redirect("/log", None),
         (Method::POST, "/logout") => {
             if let Some(t) = token {
@@ -1131,7 +1182,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             go("/lists")
         }
         (Method::GET, "/profiles") => crate::profui::profiles_page(
-            &app.store.snapshot(),
+            &view_state(&app),
             query.get("fehler").map(String::as_str),
             mode,
         ),
@@ -1151,6 +1202,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             };
             new.id = id.clone();
             new.name = name;
+            new.owner = who.clone();
+            new.kid = false;
             if app.store.update(|s| s.profiles.push(new)).is_err() {
                 return redirect("/profiles?fehler=fehler", None);
             }
@@ -1177,7 +1230,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             redirect("/profiles", None)
         }
         (Method::GET, "/profiles/confirm") => crate::profui::delete_confirm(
-            &app.store.snapshot(),
+            &view_state(&app),
             query.get("id").map(String::as_str).unwrap_or(""),
             mode,
         ),
@@ -1190,15 +1243,20 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 .store
                 .update(|s| {
                     s.profiles.retain(|p| p.id != id);
-                    for d in s.devices.iter_mut().filter(|d| d.profile == id) {
-                        d.profile = crate::state::STANDARD.into();
+                    if who.is_some() {
+                        // Geräte eines Mitglieds fallen nie an das Profil des Admins.
+                        s.devices.retain(|d| d.profile != id);
+                    } else {
+                        for d in s.devices.iter_mut().filter(|d| d.profile == id) {
+                            d.profile = crate::state::STANDARD.into();
+                        }
                     }
                 })
                 .is_err()
             {
                 return redirect("/profiles?fehler=fehler", None);
             }
-            app.apply_rules();
+            sync_keys(&app);
             redirect("/profiles", None)
         }
         (Method::POST, "/setup/profile") => {
@@ -1219,12 +1277,157 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             app.apply_rules();
             redirect("/setup", None)
         }
+        (Method::GET, "/users") => {
+            crate::users::users_page(&app.store.snapshot(), query.get("m").map(String::as_str), mode)
+        }
+        (Method::POST, "/users/new") => {
+            let id = f("id").trim().to_lowercase();
+            let st = app.store.snapshot();
+            if !crate::users::valid_id(&id, &app.cfg.admin_user) || st.users.iter().any(|u| u.id == id) {
+                return redirect("/users?m=name", None);
+            }
+            if f("password").chars().count() < 10 {
+                return redirect("/users?m=pw", None);
+            }
+            if st.users.len() >= crate::users::MAX_USERS {
+                return redirect("/users?m=viele", None);
+            }
+            let hash = crate::auth::hash_password(f("password"));
+            let kid = f("kid") == "1";
+            // Startpunkt: Listen, Kategorien und Sichere Suche des Standard-Profils, aber nicht seine persönlichen Regeln.
+            let mut prof = st.std().clone();
+            prof.rules.clear();
+            prof.services.clear();
+            prof.timings.clear();
+            prof.id = crate::profui::new_id(&st, &id);
+            prof.name = id.clone();
+            prof.owner = Some(id.clone());
+            prof.kid = kid;
+            let uid = id.clone();
+            if app
+                .store
+                .update(|s| {
+                    s.users.push(crate::state::User { id: uid, hash, share_log: false });
+                    s.profiles.push(prof);
+                })
+                .is_err()
+            {
+                return redirect("/users?m=fehler", None);
+            }
+            app.reload_lists().await;
+            redirect("/users?m=ok", None)
+        }
+        (Method::POST, "/users/password") => {
+            let id = f("id").to_string();
+            if f("password").chars().count() < 10 {
+                return redirect("/users?m=pw", None);
+            }
+            let hash = crate::auth::hash_password(f("password"));
+            let uid = id.clone();
+            if app
+                .store
+                .update(|s| {
+                    if let Some(u) = s.users.iter_mut().find(|u| u.id == uid) {
+                        u.hash = hash;
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/users?m=fehler", None);
+            }
+            app.sessions.drop_user(&id);
+            redirect("/users?m=ok", None)
+        }
+        (Method::GET, "/users/confirm") => {
+            crate::users::delete_confirm(query.get("id").map(String::as_str).unwrap_or(""), mode)
+        }
+        (Method::POST, "/users/delete") => {
+            let id = f("id").to_string();
+            if app
+                .store
+                .update(|s| {
+                    s.users.retain(|u| u.id != id);
+                    for p in s.profiles.iter_mut().filter(|p| p.owner.as_deref() == Some(id.as_str())) {
+                        p.owner = None;
+                        p.kid = false;
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/users?m=fehler", None);
+            }
+            app.sessions.drop_user(&id);
+            redirect("/users?m=ok", None)
+        }
+        (Method::GET, "/account") => match who.as_deref() {
+            Some(u) => crate::users::account_page(
+                &app.store.snapshot(),
+                u,
+                query.get("m").map(String::as_str),
+                mode,
+            ),
+            None => redirect("/settings", None),
+        },
+        (Method::POST, "/account/share") => {
+            let Some(u) = who.clone() else {
+                return redirect("/settings", None);
+            };
+            let on = f("share") == "1";
+            let saved = app.store.update(|s| {
+                if let Some(x) = s.users.iter_mut().find(|x| x.id == u) {
+                    x.share_log = on;
+                }
+            });
+            redirect(if saved.is_ok() { "/account?m=ok" } else { "/account?m=fehler" }, None)
+        }
+        (Method::POST, "/account/password") => {
+            let Some(u) = who.clone() else {
+                return redirect("/settings", None);
+            };
+            let st = app.store.snapshot();
+            let ok_old = st
+                .users
+                .iter()
+                .find(|x| x.id == u)
+                .is_some_and(|x| verify_password(f("old"), &x.hash));
+            if !ok_old {
+                return redirect("/account?m=falsch", None);
+            }
+            if f("new").chars().count() < 10 {
+                return redirect("/account?m=pw", None);
+            }
+            let hash = crate::auth::hash_password(f("new"));
+            let uid = u.clone();
+            if app
+                .store
+                .update(|s| {
+                    if let Some(x) = s.users.iter_mut().find(|x| x.id == uid) {
+                        x.hash = hash;
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/account?m=fehler", None);
+            }
+            // Alle anderen Sitzungen dieses Nutzers beenden, die aktuelle bleibt.
+            let keep = token.clone();
+            app.sessions.drop_user(&u);
+            let t = app.sessions.create(now_secs(), Some(u));
+            drop(keep);
+            redirect(
+                "/account?m=ok",
+                Some(format!(
+                    "ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{}",
+                    if login_ctx.secure { "; Secure" } else { "" }
+                )),
+            )
+        }
         (Method::POST, "/lists/reload") => {
             app.reload_lists().await;
             go("/lists")
         }
         _ => resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
-    }
+    } }).await
 }
 
 fn profile_response(device: &str, xml: String) -> Resp {
@@ -1331,14 +1534,19 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
                 "zu viele Fehlversuche, später erneut versuchen\n",
             );
         }
-        let user_ok = form.get("user").map(String::as_str) == Some(app.cfg.admin_user.as_str());
-        let hash = app.store.snapshot().admin_hash.unwrap_or_default();
-        let pw_ok = verify_password(
-            form.get("password").map(String::as_str).unwrap_or(""),
-            &hash,
-        );
-        if user_ok && pw_ok {
-            let t = app.sessions.create(now_secs());
+        let name = form.get("user").map(String::as_str).unwrap_or("");
+        let pw = form.get("password").map(String::as_str).unwrap_or("");
+        let st = app.store.snapshot();
+        let admin = name == app.cfg.admin_user
+            && verify_password(pw, &st.admin_hash.clone().unwrap_or_default());
+        let member = st
+            .users
+            .iter()
+            .find(|u| u.id == name.trim().to_lowercase())
+            .is_some_and(|u| verify_password(pw, &u.hash));
+        if admin || member {
+            let who = (!admin).then(|| name.trim().to_lowercase());
+            let t = app.sessions.create(now_secs(), who);
             return redirect(
                 "/log",
                 Some(format!(
@@ -1403,12 +1611,24 @@ fn device_profile(st: &crate::state::State, dev: Option<&str>) -> String {
         .map_or_else(|| crate::state::STANDARD.to_string(), |d| d.profile.clone())
 }
 
+/// Darf der Anfragende diesen Log-Eintrag sehen?
+fn visible_event(st: &crate::state::State, who: Option<&str>, e: &Event) -> bool {
+    match (who, e.device.as_deref()) {
+        (Some(_), None) => false,
+        (Some(_), Some(d)) => st.devices.iter().any(|x| x.name == d),
+        (None, None) => true,
+        (None, Some(d)) => st.admin_sees_device(d),
+    }
+}
+
 fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
     let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let ts: u64 = get("ts").parse().unwrap_or(0);
     let dev = get("d");
+    let (who, vst) = (who(), view_state(app));
     let found = app.log.recent(usize::MAX).into_iter().find(|e| {
-        e.ts == ts
+        visible_event(&vst, who.as_deref(), e)
+            && e.ts == ts
             && e.qname == get("q")
             && e.qtype == get("t")
             && e.device.as_deref().unwrap_or("") == dev
@@ -1491,7 +1711,13 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         .get("q")
         .map(|s| s.trim().to_ascii_lowercase())
         .unwrap_or_default();
-    let all = app.log.recent(usize::MAX);
+    let (who, vst) = (who(), view_state(app));
+    let all: Vec<Event> = app
+        .log
+        .recent(usize::MAX)
+        .into_iter()
+        .filter(|e| visible_event(&vst, who.as_deref(), e))
+        .collect();
     let mut devices: Vec<String> = all.iter().filter_map(|e| e.device.clone()).collect();
     devices.sort();
     devices.dedup();
@@ -1510,7 +1736,12 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         })
         .take(200)
         .collect();
-    let c = app.stats.summary(now_secs(), 1);
+    let mut c = app.stats.summary(now_secs(), 1);
+    if who.is_some() {
+        // Zähler nur aus den eigenen Einträgen im Log, nicht aus der Statistik des ganzen Servers.
+        c.total = all.len() as u64;
+        c.blocked = all.iter().filter(|e| e.blocked).count() as u64;
+    }
     let pct = if c.total > 0 {
         c.blocked as f64 * 100.0 / c.total as f64
     } else {

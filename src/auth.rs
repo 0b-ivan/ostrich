@@ -75,29 +75,42 @@ pub fn verify_password(pw: &str, stored: &str) -> bool {
 const SESSION_SECS: u64 = 12 * 3600;
 
 #[derive(Default)]
-pub struct Sessions(Mutex<HashMap<String, u64>>);
+/// Sitzung: Ablauf und Nutzer (`None` = Admin).
+pub struct Sessions(Mutex<HashMap<String, (u64, Option<String>)>>);
 
 impl Sessions {
-    pub fn create(&self, now: u64) -> String {
+    pub fn create(&self, now: u64, who: Option<String>) -> String {
         let t = random_hex(32);
         let mut g = self.0.lock().unwrap();
-        g.retain(|_, exp| *exp > now);
-        g.insert(t.clone(), now + SESSION_SECS);
+        g.retain(|_, (exp, _)| *exp > now);
+        g.insert(t.clone(), (now + SESSION_SECS, who));
         t
     }
-    pub fn valid(&self, token: &str, now: u64) -> bool {
+    /// Wer ist angemeldet? Äußeres `None` = keine gültige Sitzung, inneres `None` = Admin.
+    pub fn who(&self, token: &str, now: u64) -> Option<Option<String>> {
         self.0
             .lock()
             .unwrap()
             .get(token)
-            .is_some_and(|exp| *exp > now)
+            .filter(|(exp, _)| *exp > now)
+            .map(|(_, w)| w.clone())
+    }
+    pub fn valid(&self, token: &str, now: u64) -> bool {
+        self.who(token, now).is_some()
+    }
+    /// Alle Sitzungen eines Nutzers beenden (Passwort geändert, Nutzer gelöscht).
+    pub fn drop_user(&self, id: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|_, (_, w)| w.as_deref() != Some(id));
     }
     /// Alle Sitzungen außer `keep` beenden.
     pub fn retain_only(&self, keep: Option<&str>) {
         self.0
             .lock()
             .unwrap()
-            .retain(|t, _| Some(t.as_str()) == keep);
+            .retain(|t, (_, w)| Some(t.as_str()) == keep || w.is_some());
     }
     pub fn destroy(&self, token: &str) {
         self.0.lock().unwrap().remove(token);
@@ -122,11 +135,11 @@ mod tests {
         assert!(!verify_password("falsch", &h));
         assert!(!verify_password("x", "müll"));
         let s = Sessions::default();
-        let t = s.create(100);
+        let t = s.create(100, None);
         assert!(s.valid(&t, 101));
         assert!(!s.valid(&t, 100 + SESSION_SECS));
         assert!(!s.valid("nope", 101));
-        let t2 = s.create(100);
+        let t2 = s.create(100, None);
         s.retain_only(Some(&t2));
         assert!(!s.valid(&t, 101) && s.valid(&t2, 101));
         s.destroy(&t2);

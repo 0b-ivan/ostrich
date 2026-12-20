@@ -94,13 +94,13 @@ pub struct Reveal {
 fn table(app: &App) -> String {
     use crate::views::{ago, ms_text, pct};
     let now = crate::querylog::now_secs();
-    let st = app.store.snapshot();
+    let st = crate::admin::view_state(app);
     let agg = app.stats.devices(now, 7);
     let mut o = String::from("<div class=\"row\"><h1>Geräte</h1></div>");
     let mut rows: Vec<(String, bool)> =
         st.devices.iter().map(|d| (d.name.clone(), false)).collect();
     let mut legacy_seen = false;
-    if app.live.legacy_on() {
+    if app.live.legacy_on() && crate::admin::who().is_none() {
         let mut l: Vec<_> = agg
             .iter()
             .filter(|(n, _)| !rows.iter().any(|(r, _)| r == *n))
@@ -185,16 +185,20 @@ fn table(app: &App) -> String {
         }
         o.push_str("</table>");
     }
-    if app.live.legacy_on() {
+    if app.live.legacy_on() && crate::admin::who().is_none() {
         o.push_str(&format!(
             "<p class=\"notice\">Der alte gemeinsame Schlüssel gilt noch.{} Sobald alle Geräte einen eigenen Schlüssel haben, schalte ihn ab. <a class=\"mini\" href=\"/setup/confirm?action=legacy&amp;name=-\">Altzugang abschalten</a></p>",
             if legacy_seen { " Geräte darüber stehen oben." } else { "" }
         ));
     }
     o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label>");
-    if st.profiles.len() > 1 {
+    let member = crate::admin::who().is_some();
+    // Kinderprofile ändert nur der Admin, also bekommt ein Mitglied dort keine neuen Geräte.
+    let opts: Vec<&crate::state::Profile> =
+        st.profiles.iter().filter(|p| !(member && p.kid)).collect();
+    if opts.len() > 1 {
         o.push_str("<label>Profil<select name=\"profile\">");
-        for p in &st.profiles {
+        for p in &opts {
             o.push_str(&format!(
                 "<option value=\"{}\">{}</option>",
                 esc(&p.id),
@@ -202,6 +206,11 @@ fn table(app: &App) -> String {
             ));
         }
         o.push_str("</select></label>");
+    } else if let (true, Some(p)) = (member, opts.first()) {
+        o.push_str(&format!(
+            "<input type=\"hidden\" name=\"profile\" value=\"{}\">",
+            esc(&p.id)
+        ));
     }
     o.push_str("<button class=\"btn small\">[ Anlegen ]</button></form>");
     o.push_str("<script src=\"/static/auto.js\" defer></script>");

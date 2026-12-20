@@ -52,3 +52,14 @@ sync_interval_secs = 60
 ```
 
 Der Folge-Node übernimmt Profile, Geräte (Schlüssel), Regeln, Listen, Zeitpläne, Upstream und den Pfad-Schlüssel. Er behält sein eigenes Admin-Passwort, seine Statistik, sein Log und seinen Cache. Änderungen am Folge-Node werden beim nächsten Abgleich überschrieben, ändere also nur am Haupt-Node. Log-Modus, Aufbewahrung und Blockantwort gelten nach einem Neustart des Folge-Nodes. Für die Clients trägst du beide Adressen als DNS-Server ein (DoT: zwei Hosts, DoH: je Gerät nur eine URL, hier hilft ein DNS-Name mit zwei Adressen).
+
+## Mehrere Nutzer
+
+Unter „Nutzer“ (nur Admin) legst du Nutzer mit Name und Passwort (mindestens 10 Zeichen) an. Jeder Nutzer bekommt ein eigenes Profil mit den Listen und Kategorien des Standard-Profils, aber ohne deine persönlichen Regeln.
+
+- Ein Nutzer sieht und ändert nur seine Profile und deren Geräte. Einstellungen, Statistik, Karte, Upstream und Zeitpläne bleiben dem Admin.
+- Das Log eines Nutzers ist für den Admin standardmäßig nicht lesbar (nur Zähler). Der Nutzer kann es unter „Konto“ freigeben.
+- **Kinderprofil** (Haken beim Anlegen): nur der Admin ändert es, und der Admin sieht sein Log immer.
+- Löscht der Admin einen Nutzer, gehen dessen Profile und Geräte an den Admin über.
+- Die REST-API (`api_token`) gehört dem Admin und sieht alle Profile.
+- Die Statistik (Top-Domains) fasst alle Nutzer zusammen. Wer Domains einzelner Nutzer vor dem Admin verbergen will, muss `log_mode` auf „nur geblockt“ oder „aus“ stellen.

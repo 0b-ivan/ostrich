@@ -6,6 +6,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ## [Unveröffentlicht]
 
 ### Hinzugefügt
+- Mehrere Nutzer: Der Admin legt unter „Nutzer“ weitere Nutzer mit eigenem Passwort an. Jeder bekommt ein eigenes Profil, sieht und ändert nur seine Profile und Geräte (höchstens 5 Profile, 10 Geräte) und hat eine Seite „Konto“ für Passwort und Log-Freigabe. Standardmäßig sieht der Admin von einem Nutzer nur Zähler, keine Domains. Kinderprofile ändert nur der Admin, und er sieht deren Log immer. Anmeldung per OIDC (Authentik) folgt.
 - Zweiter Node: Mit `sync_from` und `sync_token` holt ein Folge-Node Profile, Geräte, Regeln, Zeitpläne und Upstream vom Haupt-Node (alle `sync_interval_secs`, Vorgabe 60 s). Admin-Passwort, Statistik, Log und Cache bleiben je Node.
 - API: Profile anlegen, umbenennen, löschen, Geräte zuordnen; Regeln, Listen, Kategorien, Dienste, Sichere Suche und Rebinding mit `?profile=`.
 - Profile: Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne gelten je Profil statt global. Jedes Gerät gehört zu genau einem Profil. Neue Seite „Profile“, Umschalter oben auf Regeln, Listen und Sicherheit, Spalte „Profil“ in der Geräte-Tabelle (Wechsel gilt sofort). Das bisherige Setup wird beim ersten Start zum Profil „Standard“, alte `state.toml`-Dateien werden ohne Verhaltensänderung übernommen. Die Blocklisten liegen weiterhin nur einmal im Speicher. Regeln, die aus dem Log heraus angelegt werden, gelten für das Profil des Geräts.
