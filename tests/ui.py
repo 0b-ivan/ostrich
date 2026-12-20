@@ -1,3 +1,4 @@
+import re
 import gzip
 import os
 import secrets
@@ -191,7 +192,7 @@ def rule(page, row, action):
 
 def log(page, doh, path):
     page.get_by_role("link", name="Log", exact=True).click()
-    expect(page.locator(".notice")).to_contain_text("Keine Anfragen")
+    expect(page.locator(".notice")).to_contain_text(re.compile("Noch kein"))
     live = page.locator("#livebtn")
     live.click()
     expect(live).to_have_attribute("aria-pressed", "true")
