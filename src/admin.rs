@@ -2191,10 +2191,31 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         format!("{pct:.1}").replace('.', ",")
     );
     if rows.is_empty() {
-        inner.push_str(&format!(
-            "<p class=\"notice\">Keine Anfragen. Stelle ein Gerät auf <code>{}</code> um oder lockere den Filter.</p>",
-            esc(&crate::views::doh_address(app, "<schlüssel>", "gerätename"))
-        ));
+        let filtered = aktion != "alle" || !geraet.is_empty() || !suche.is_empty();
+        if filtered {
+            inner.push_str(
+                "<p class=\"notice\">Keine Treffer für diesen Filter.</p><p><a class=\"btn small\" href=\"/log\">[ Filter lockern ]</a></p>",
+            );
+        } else if profs.devices.is_empty() && who.is_none() {
+            inner.push_str(
+                "<p class=\"notice\">Noch kein Gerät. Ohne Gerät kommen keine Anfragen an.</p><p><a class=\"btn\" href=\"/setup#neu\">[ Erstes Gerät anlegen ]</a></p>",
+            );
+        } else {
+            let mut list = String::new();
+            if who.is_none() {
+                list.push_str("<ul class=\"plain\">");
+                for d in &profs.devices {
+                    list.push_str(&format!(
+                        "<li>{} · <a href=\"/setup\">Einrichtung</a></li>",
+                        esc(&profs.device_label(&d.name))
+                    ));
+                }
+                list.push_str("</ul>");
+            }
+            inner.push_str(&format!(
+                "<p class=\"notice\">Noch keine Anfragen. Ein Gerät muss auf Ostrich umgestellt sein.</p>{list}<p><a class=\"btn\" href=\"/setup\">[ Gerät einrichten ]</a></p>"
+            ));
+        }
     } else {
         inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
         for e in rows {
@@ -2253,7 +2274,7 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
     }
     body.push_str("<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><label>Art<select name=\"kind\"><option value=\"allow\">Erlauben</option><option value=\"deny\">Blocken</option></select></label><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if p.rules.is_empty() {
-        body.push_str("<p class=\"notice\">Noch keine Regeln.</p>");
+        body.push_str("<p class=\"notice\">Noch keine Regeln. Trage oben eine Domain ein, um sie zu erlauben oder zu blocken.</p>");
     } else {
         body.push_str("<table><tr><th>Domain</th><th>Art</th><th></th></tr>");
         for r in &p.rules {
@@ -2608,7 +2629,7 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
     own.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if p.lists.is_empty() {
         own.push_str(
-            "<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>",
+            "<p class=\"notice\">Noch keine eigenen Listen. Füge oben eine Listen-Adresse hinzu, sonst blocken nur Kategorien und deine Regeln.</p>",
         );
     } else {
         own.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");

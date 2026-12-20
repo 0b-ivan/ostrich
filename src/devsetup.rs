@@ -111,7 +111,7 @@ fn table(app: &App) -> String {
         rows.extend(l.into_iter().map(|(n, _)| (n, true)));
     }
     if rows.is_empty() {
-        o.push_str("<p class=\"notice\">Noch kein Gerät. Lege unten eines an.</p>");
+        o.push_str("<p class=\"notice\">Noch kein Gerät. Lege unten eines an: Name eingeben, danach zeigt Ostrich die Adresse für das Gerät.</p><p><a class=\"btn\" href=\"#neu\">[ Erstes Gerät anlegen ]</a></p>");
     } else {
         o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">7 Tage</th><th class=\"w\">Geblockt</th><th class=\"w\">Gespart ≈</th><th class=\"w\">Protokoll</th><th class=\"w\">Median</th><th></th></tr>");
         for (name, legacy) in rows {
@@ -200,7 +200,7 @@ fn table(app: &App) -> String {
             if legacy_seen { " Geräte darüber stehen oben." } else { "" }
         ));
     }
-    o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label>");
+    o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\" id=\"neu\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label>");
     let member = crate::admin::who().is_some();
     // Kinderprofile ändert nur der Admin, also bekommt ein Mitglied dort keine neuen Geräte.
     let opts: Vec<&crate::state::Profile> =
