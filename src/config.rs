@@ -76,6 +76,18 @@ pub struct Config {
     pub rebinding_protection: bool,
     /// Zonen, in denen private Adressen erlaubt sind.
     pub local_zones: Vec<String>,
+    /// Anmeldung per OpenID Connect (z. B. Authentik), zusätzlich zum Passwort. Aussteller-Adresse (Discovery).
+    pub oidc_issuer: String,
+    pub oidc_client_id: String,
+    /// Gruppe im ID-Token, die Admin wird; Gruppe für normale Nutzer. Wer in keiner steht, kommt nicht herein.
+    pub oidc_admin_group: String,
+    pub oidc_user_group: String,
+    /// Name des Gruppen-Claims im ID-Token (Vorgabe `groups`).
+    pub oidc_groups_claim: String,
+    /// Angeforderte Bereiche (Vorgabe `openid profile email`).
+    pub oidc_scopes: String,
+    /// Rücksprung-Adresse, wenn sie von `https://<Host>/login/oidc/callback` abweicht.
+    pub oidc_redirect_url: String,
     /// Lokaler Resolver (Unbound), der mitläuft, vorgewärmt und mit dem aktiven Upstream verglichen wird.
     /// Leer = aus. Ostrich empfiehlt den Wechsel, schaltet aber nie selbst um.
     pub shadow_upstream: String,
@@ -134,6 +146,13 @@ impl Default for Config {
             access_listen: String::new(),
             access_team: String::new(),
             access_aud: String::new(),
+            oidc_issuer: String::new(),
+            oidc_client_id: String::new(),
+            oidc_admin_group: String::new(),
+            oidc_user_group: String::new(),
+            oidc_groups_claim: "groups".into(),
+            oidc_scopes: String::new(),
+            oidc_redirect_url: String::new(),
             shadow_upstream: "dns://127.0.0.1:5335".into(),
             update_check: true,
             map_enabled: false,

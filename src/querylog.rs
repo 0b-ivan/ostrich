@@ -62,6 +62,8 @@ pub struct Detail {
     pub answer: String,
     /// Ort der ersten Adresse (Stadt, Land), wenn die Karte an ist.
     pub place: String,
+    /// Blockquelle: Name der Liste, Kategorie oder des Dienstes (nur bei Treffern aus Listen).
+    pub list: String,
 }
 
 /// Höchstzahl noch nicht geschriebener Einträge.
@@ -263,7 +265,7 @@ fn esc(s: &str) -> String {
 
 pub fn to_json(e: &Event) -> String {
     format!(
-        "{{\"ts\":{},\"device\":{},\"qname\":\"{}\",\"qtype\":\"{}\",\"action\":\"{}\",\"reason\":\"{}\",\"proto\":\"{}\",\"src\":\"{}\",\"ms\":{},\"ttl\":{},\"rcode\":\"{}\",\"answer\":\"{}\"}}",
+        "{{\"ts\":{},\"device\":{},\"qname\":\"{}\",\"qtype\":\"{}\",\"action\":\"{}\",\"reason\":\"{}\",\"proto\":\"{}\",\"src\":\"{}\",\"ms\":{},\"ttl\":{},\"rcode\":\"{}\",\"answer\":\"{}\",\"list\":\"{}\"}}",
         e.ts,
         match &e.device {
             Some(d) => format!("\"{}\"", esc(d)),
@@ -278,7 +280,8 @@ pub fn to_json(e: &Event) -> String {
         e.detail.ms,
         e.detail.ttl,
         e.detail.rcode,
-        esc(&e.detail.answer)
+        esc(&e.detail.answer),
+        esc(&e.detail.list)
     )
 }
 

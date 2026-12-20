@@ -102,6 +102,8 @@ impl Window {
 #[derive(Debug)]
 pub struct Timed {
     pub set: Arc<DomainSet>,
+    /// Anzeigename der Quelle (Liste, Kategorie, Dienst) für den Log.
+    pub label: Arc<str>,
     /// Wofür die Menge gedacht ist (für die Schätzung eingesparter Daten).
     pub kind: Kind,
     pub window: Option<Window>,
@@ -140,12 +142,13 @@ pub struct Filter {
 impl Filter {
     /// Eine Blockliste, die immer gilt. Die Menge selbst wird mit anderen Profilen geteilt.
     pub fn add_list(&mut self, set: DomainSet) {
-        self.add_shared(Arc::new(set));
+        self.add_shared(Arc::new(set), "");
     }
 
-    pub fn add_shared(&mut self, set: Arc<DomainSet>) {
+    pub fn add_shared(&mut self, set: Arc<DomainSet>, label: &str) {
         self.timed.push(Timed {
             set,
+            label: label.into(),
             kind: Kind::Werbung,
             window: None,
             invert: false,
@@ -173,6 +176,17 @@ impl Filter {
             found = t.kind;
         }
         found
+    }
+
+    /// Name der Quelle, die diesen Namen gerade blockt (nur nach `Verdict::Listed` sinnvoll).
+    pub fn block_label(&self, qname: &str) -> Option<Arc<str>> {
+        let q = qname.trim_end_matches('.').to_ascii_lowercase();
+        let local = crate::tz::local(crate::querylog::now_secs());
+        self.timed
+            .iter()
+            .find(|t| t.active(local) && t.set.matches(&q))
+            .map(|t| t.label.clone())
+            .filter(|l| !l.is_empty())
     }
 
     pub fn check(&self, qname: &str) -> Verdict {
@@ -223,6 +237,17 @@ mod tests {
         assert_eq!(f.check("example.com"), Verdict::Pass);
         assert_eq!(f.check("notads.example.com"), Verdict::Pass);
     }
+
+    #[test]
+    fn quelle_des_blocks() {
+        let mut f = Filter::default();
+        let mut l = DomainSet::new();
+        l.insert("ads.example.com");
+        l.finish();
+        f.add_shared(Arc::new(l), "OISD");
+        assert_eq!(f.block_label("x.ads.example.com").as_deref(), Some("OISD"));
+        assert_eq!(f.block_label("example.com"), None);
+    }
 }
 
 #[cfg(test)]
@@ -271,6 +296,7 @@ mod window_tests {
         };
         let mut f = Filter::default();
         f.timed.push(Timed {
+            label: "dienst".into(),
             set: set.clone(),
             kind: Kind::Sonstige,
             window: Some(w),

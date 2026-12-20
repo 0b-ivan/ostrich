@@ -127,10 +127,21 @@ def notices(page, admin):
     expect(page.locator('form[action="/notices/updates"] button')).to_have_text("[ Ausschalten ]")
 
 
+def fold(page, name):
+    """Klappt einen Abschnitt der Listen-Seite auf, falls er nach dem Neuladen zu ist."""
+    closed = page.locator(f"details#f-{name}:not([open]) > summary")
+    if closed.count():
+        closed.click()
+
+
 def lists(page, folder):
+    page.get_by_role("link", name="Filter").click()
     page.get_by_role("link", name="Listen").click()
     category(page, "Werbung und Tracker", "werbung", "/lists")
 
+    # Abschnitte merken sich ihren Zustand im Browser und bleiben nach dem Neuladen offen.
+    fold(page, "zeitplaene")
+    fold(page, "dienste")
     page.locator(".sched").get_by_label("Name").fill("Abends")
     page.locator(".sched button").click()
     page.get_by_text("Soziale Netzwerke", exact=True).click()
@@ -139,6 +150,7 @@ def lists(page, folder):
     expect(service.locator(".tgl")).to_have_attribute("aria-pressed", "true")
     service.get_by_label("Zeitplan").select_option(label="nur Abends")
     expect(service.locator(".cstat")).to_contain_text("gesperrt nur")
+    fold(page, "suche")
     google = page.locator("li.cat", has_text="Google").get_by_role("button")
     google.click()
     expect(google).to_have_attribute("aria-pressed", "true")
@@ -189,7 +201,7 @@ def log(page, doh, path):
     screenshot(page, "log")
     rule(page, rows, "Erlauben")
     query(doh, path, 0)
-    page.get_by_role("link", name="Regeln").click()
+    page.get_by_role("link", name="Filter").click()
     expect(page.get_by_role("row").filter(has_text="www.google.com")).to_contain_text("Erlauben")
     screenshot(page, "regeln")
 
@@ -214,7 +226,7 @@ def reset_stats(page):
     word.fill("löschen")
     confirm.click()
     expect(page.locator(".notice")).to_have_text("Gelöscht.")
-    page.get_by_role("link", name="Statistik", exact=True).click()
+    page.get_by_role("link", name="Übersicht").click()
     page.get_by_role("link", name="7 Tage").click()
     expect(page.locator(".kpi .v").first).to_have_text("0")
     page.get_by_role("link", name="Log", exact=True).click()
@@ -234,15 +246,18 @@ def check_map(page, admin):
         page.goto(admin + "/settings")
         expect(page.locator(f'input[name="map"][value="{value}"]')).to_be_checked()
 
+    page.get_by_role("link", name="Übersicht").click()
     link = page.get_by_role("link", name="Karte", exact=True)
     expect(link).to_have_count(0)
     set_map("an")
+    page.get_by_role("link", name="Übersicht").click()
     link.click()
     expect(page.locator("h1")).to_have_text("Karte")
     expect(page.locator("#mapc svg").first).to_be_visible()
     expect(page.locator(".notice")).to_have_text("Noch keine Anfragen mit Standort.")
     screenshot(page, "karte")
     set_map("aus")
+    page.get_by_role("link", name="Übersicht").click()
     expect(link).to_have_count(0)
     for path in ("/map", "/map/events"):
         assert page.request.get(admin + path, max_redirects=0).status == 404
@@ -258,7 +273,7 @@ def check(page, folder, admin, doh, password):
     page.get_by_label("Passwort").fill(password)
     page.keyboard.press("Enter")
     expect(page.locator("h1")).to_have_text("Log")
-    page.get_by_role("link", name="Statistik").click()
+    page.get_by_role("link", name="Übersicht").click()
     expect(page.locator(".kpi .v").first).to_have_text("0")
 
     devices = page.get_by_role("link", name="Geräte")
@@ -276,7 +291,7 @@ def check(page, folder, admin, doh, password):
     notices(page, admin)
     log(page, doh, path)
 
-    page.get_by_role("link", name="Statistik").click()
+    page.get_by_role("link", name="Übersicht").click()
     page.get_by_role("link", name="7 Tage").click()
     top = page.locator(".kpis").first.locator(".kpi .v")
     expect(top.first).to_have_text("3")

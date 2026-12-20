@@ -29,6 +29,7 @@ const MAPJS: &[u8] = include_bytes!("../assets/map.js");
 const LOGJS: &[u8] = include_bytes!("../assets/log.js");
 const COPYJS: &[u8] = include_bytes!("../assets/copy.js");
 const AUTOJS: &[u8] = include_bytes!("../assets/auto.js");
+const FOLDJS: &[u8] = include_bytes!("../assets/fold.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -172,33 +173,57 @@ pub(crate) fn view_state(app: &App) -> crate::state::State {
     app.store.snapshot().scoped(who().as_deref())
 }
 
-fn nav_items() -> Vec<(&'static str, &'static str)> {
+/// Ein Reiter der Hauptleiste mit seinen Unterseiten (Schlüssel, Beschriftung). Hat er nur eine, gibt es keine
+/// zweite Leiste. Die Adressen der Seiten bleiben, wie sie waren.
+struct Group {
+    label: &'static str,
+    pages: Vec<(&'static str, &'static str)>,
+}
+
+fn nav_groups() -> Vec<Group> {
+    let g = |label, pages| Group { label, pages };
     if who().is_some() {
         return vec![
-            ("log", "Log"),
-            ("rules", "Regeln"),
-            ("lists", "Listen"),
-            ("security", "Sicherheit"),
-            ("profiles", "Profile"),
-            ("devices", "Geräte"),
-            ("account", "Konto"),
+            g("Log", vec![("log", "Log")]),
+            g(
+                "Filter",
+                vec![
+                    ("rules", "Regeln"),
+                    ("lists", "Listen"),
+                    ("security", "Sicherheit"),
+                    ("profiles", "Profile"),
+                ],
+            ),
+            g("Geräte", vec![("devices", "Geräte")]),
+            g("Konto", vec![("account", "Konto")]),
         ];
     }
-    let mut v = vec![("log", "Log")];
+    let mut overview = vec![("stats", "Statistik")];
     if crate::geo::map_visible() {
-        v.push(("map", "Karte"));
+        overview.push(("map", "Karte"));
     }
-    v.extend([
-        ("rules", "Regeln"),
-        ("lists", "Listen"),
-        ("security", "Sicherheit"),
-        ("profiles", "Profile"),
-        ("devices", "Geräte"),
-        ("stats", "Statistik"),
-        ("users", "Nutzer"),
-        ("settings", "Einstellungen"),
-    ]);
-    v
+    vec![
+        g("Log", vec![("log", "Log")]),
+        g("Übersicht", overview),
+        g(
+            "Filter",
+            vec![
+                ("rules", "Regeln"),
+                ("lists", "Listen"),
+                ("security", "Sicherheit"),
+                ("profiles", "Profile"),
+            ],
+        ),
+        g("Geräte", vec![("devices", "Geräte")]),
+        g(
+            "Einstellungen",
+            vec![
+                ("settings", "Allgemein"),
+                ("users", "Nutzer"),
+                ("sso", "SSO"),
+            ],
+        ),
+    ]
 }
 
 pub(crate) fn page(current: &str, title: &str, body: &str, show_nav: bool, mode: Mode) -> Resp {
@@ -213,20 +238,45 @@ pub(crate) fn page_head(
     mode: Mode,
     head: &str,
 ) -> Resp {
+    let mut subnav = String::new();
     let nav = if show_nav {
-        let items: String = nav_items()
+        let groups = nav_groups();
+        let items: String = groups
             .iter()
-            .map(|(k, n)| {
+            .map(|g| {
                 format!(
-                    "<a href=\"/{k}\"{}>{n}</a>",
-                    if *k == current {
+                    "<a href=\"/{}\"{}>{}</a>",
+                    g.pages[0].0,
+                    if g.pages.iter().any(|(k, _)| *k == current) {
                         " aria-current=\"page\""
                     } else {
                         ""
-                    }
+                    },
+                    g.label
                 )
             })
             .collect();
+        subnav = groups
+            .iter()
+            .find(|g| g.pages.len() > 1 && g.pages.iter().any(|(k, _)| *k == current))
+            .map(|g| {
+                let l: String = g
+                    .pages
+                    .iter()
+                    .map(|(k, n)| {
+                        format!(
+                            "<a href=\"/{k}\"{}>{n}</a>",
+                            if *k == current {
+                                " aria-current=\"page\""
+                            } else {
+                                ""
+                            }
+                        )
+                    })
+                    .collect();
+                format!("<nav class=\"sub\" aria-label=\"Unterseiten\">{l}</nav>")
+            })
+            .unwrap_or_default();
         let logout = if mode == Mode::Local {
             "<form method=\"post\" action=\"/logout\"><button class=\"btn small\">Abmelden</button></form>"
         } else {
@@ -260,7 +310,7 @@ pub(crate) fn page_head(
         String::new()
     };
     let html = format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div></header><main>{body}</main><footer class=\"ver\">Ostrich v{ver} · {commit} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungen</a></footer></body></html>",
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div>{subnav}</header><main>{body}</main><footer class=\"ver\">Ostrich v{ver} · {commit} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungen</a></footer></body></html>",
         t = esc(title),
         ver = crate::VERSION,
         commit = crate::COMMIT
@@ -269,12 +319,14 @@ pub(crate) fn page_head(
 }
 
 fn cookie_token(req: &Request<Incoming>) -> Option<String> {
+    cookie_named(req, "ostrich_session")
+}
+
+fn cookie_named(req: &Request<Incoming>, name: &str) -> Option<String> {
     let c = req.headers().get("cookie")?.to_str().ok()?;
-    c.split(';').find_map(|p| {
-        p.trim()
-            .strip_prefix("ostrich_session=")
-            .map(str::to_string)
-    })
+    let prefix = format!("{name}=");
+    c.split(';')
+        .find_map(|p| p.trim().strip_prefix(prefix.as_str()).map(str::to_string))
 }
 
 /// Same-Origin-Prüfung für POST (CSRF): Origin muss zum Host passen.
@@ -509,11 +561,40 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             "log.js" => ("application/javascript", LOGJS),
             "copy.js" => ("application/javascript", COPYJS),
             "auto.js" => ("application/javascript", AUTOJS),
+            "fold.js" => ("application/javascript", FOLDJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
         };
         return resp(StatusCode::OK, ct, b);
+    }
+
+    // Back-Channel-Logout: kommt vom Anmeldeserver, ohne Cookie und ohne Origin. Die Prüfung ist das signierte Token.
+    if mode == Mode::Local && method == Method::POST && path == "/login/oidc/backchannel" {
+        let client = peer.to_string();
+        if locked(&client, now_secs()) {
+            return resp(
+                StatusCode::TOO_MANY_REQUESTS,
+                "text/plain",
+                "zu viele Fehlversuche\n",
+            );
+        }
+        let Ok(body) = Limited::new(req.into_body(), 16 * 1024).collect().await else {
+            return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n");
+        };
+        let form = parse_form(&String::from_utf8_lossy(&body.to_bytes()));
+        let token = form.get("logout_token").map(String::as_str).unwrap_or("");
+        return match crate::oidc::backchannel_logout(&app, token).await {
+            Ok(n) => {
+                eprintln!("oidc: Back-Channel-Logout, {n} Sitzung(en) beendet");
+                resp(StatusCode::OK, "text/plain", "ok\n")
+            }
+            Err(e) => {
+                note_fail(&client, now_secs());
+                eprintln!("oidc: Back-Channel-Logout abgelehnt: {e}");
+                resp(StatusCode::BAD_REQUEST, "text/plain", "abgelehnt\n")
+            }
+        };
     }
 
     // Anmeldung: `session` = Some(None) Admin, Some(Some(id)) Mitglied.
@@ -537,6 +618,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
     }
     let query = parse_form(req.uri().query().unwrap_or(""));
     let token = cookie_token(&req);
+    let oidc_bind = cookie_named(&req, "ostrich_oidc");
     let login_ctx = LoginCtx::from_request(&req, peer, &app);
 
     let form = if method == Method::POST {
@@ -550,6 +632,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
 
     if mode == Mode::Local && path == "/login" {
         return login(&app, &method, &form, &login_ctx).await;
+    }
+    if mode == Mode::Local
+        && method == Method::GET
+        && (path == "/login/oidc" || path == "/login/oidc/callback")
+        && crate::oidc::enabled(&crate::oidc::settings(&app))
+    {
+        return oidc_route(&app, &path, &query, oidc_bind, &login_ctx).await;
     }
     if mode == Mode::Local
         && method == Method::GET
@@ -839,6 +928,41 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             );
             page("devices", "Profil per QR laden", &body, true, mode)
         }
+        (Method::GET, "/sso") => crate::ssoui::sso_page(&app, &login_ctx.base_url, &query, mode),
+        (Method::POST, "/sso/save") => {
+            let t = |k: &str, max: usize| f(k).trim().chars().take(max).collect::<String>();
+            let set = crate::state::OidcSettings {
+                issuer: t("issuer", 300),
+                client_id: t("client_id", 300),
+                admin_group: t("admin_group", 120),
+                user_group: t("user_group", 120),
+                groups_claim: t("groups_claim", 120),
+                scopes: t("scopes", 300),
+                admin_email: t("admin_email", 120).to_lowercase(),
+                redirect_url: t("redirect_url", 300),
+                require_mfa: f("require_mfa") == "1",
+            };
+            if (!set.issuer.is_empty() && !crate::oidc::url_ok(&set.issuer))
+                || (!set.redirect_url.is_empty() && !crate::oidc::url_ok(&set.redirect_url))
+            {
+                return redirect("/sso?m=eingabe", None);
+            }
+            // Alles leer: zurück zu den Werten der Konfigurationsdatei.
+            let empty = set.issuer.is_empty() && set.client_id.is_empty();
+            let ok = app
+                .store
+                .update(|s| s.oidc = if empty { None } else { Some(set.clone()) })
+                .is_ok();
+            redirect(if ok { "/sso?m=ok" } else { "/sso?m=speichern" }, None)
+        }
+        (Method::POST, "/sso/reset") => {
+            let _ = app.store.update(|s| s.oidc = None);
+            redirect("/sso?m=reset", None)
+        }
+        (Method::POST, "/sso/test") => match crate::oidc::test_connection(&app).await {
+            Ok(m) => redirect(&format!("/sso?m=test&e={}", enc(&m)), None),
+            Err(e) => redirect(&format!("/sso?m=fehler&e={}", enc(&e)), None),
+        },
         (Method::GET, "/notices") => crate::watch::notices_page(&app, mode),
         (Method::POST, "/notices/dismiss") => {
             let id = f("id").to_string();
@@ -1383,7 +1507,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             if app
                 .store
                 .update(|s| {
-                    s.users.push(crate::state::User { id: uid, hash, share_log: false });
+                    s.users.push(crate::state::User {
+                        id: uid,
+                        hash,
+                        ..Default::default()
+                    });
                     s.profiles.push(prof);
                 })
                 .is_err()
@@ -1649,8 +1777,13 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         tokio::time::sleep(std::time::Duration::from_secs(1)).await; // bremst Raten
         msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
     }
+    let sso = if crate::oidc::enabled(&crate::oidc::settings(app)) {
+        "<p class=\"mute\">oder</p><p><a class=\"btn\" href=\"/login/oidc\">[ Mit SSO anmelden ]</a></p>"
+    } else {
+        ""
+    };
     let body = format!(
-        "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form></div>"
+        "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form>{sso}</div>"
     );
     page("", "Anmelden", &body, false, Mode::Local)
 }
@@ -1661,6 +1794,14 @@ fn tag(blocked: bool) -> &'static str {
     } else {
         "<span class=\"tag ok\">Erlaubt</span>"
     }
+}
+
+/// Grund eines Blocks als Text. Bei Listen mit dem Namen der Quelle (z. B. „Kategorie: Werbung und Tracker“).
+fn why_text(e: &Event) -> String {
+    if e.reason == "liste" && !e.detail.list.is_empty() {
+        return e.detail.list.clone();
+    }
+    reason_text(e).to_string()
 }
 
 fn reason_text(e: &Event) -> &'static str {
@@ -1749,7 +1890,7 @@ fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         ),
     ));
     t.push_str(&row("Ergebnis", tag(e.blocked).to_string()));
-    t.push_str(&row("Grund", reason_text(&e).to_string()));
+    t.push_str(&row("Grund", esc(&why_text(&e))));
     t.push_str(&row("Protokoll", dash(d.proto)));
     t.push_str(&row("Quelle", src_text(d.src).to_string()));
     if d.ms > 0 {
@@ -1881,7 +2022,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             };
             // Erlaubt = neutral, ohne Text (außer bei einer Regel). Geblockt = markiert, mit Grund.
             let status = if e.blocked {
-                let why = reason_text(e);
+                let why = esc(&why_text(e));
                 format!(
                     "<span class=\"blk\">GEBLOCKT</span>{}",
                     if why == "–" {
@@ -2235,6 +2376,21 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
     o
 }
 
+/// Packt einen Abschnitt, der mit `<h2>…</h2>` beginnt, in ein einklappbares Element (Titel = Kopfzeile).
+/// Ohne führende Überschrift bleibt der Abschnitt unverändert.
+fn fold(id: &str, open: bool, html: &str) -> String {
+    let Some(rest) = html.strip_prefix("<h2>") else {
+        return html.to_string();
+    };
+    let Some((title, rest)) = rest.split_once("</h2>") else {
+        return html.to_string();
+    };
+    format!(
+        "<details class=\"fold\" id=\"f-{id}\"{}><summary><h2>{title}</h2></summary>{rest}</details>",
+        if open { " open" } else { "" }
+    )
+}
+
 fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: Mode) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
@@ -2251,24 +2407,26 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: 
         }
         _ => {}
     }
-    body.push_str(&categories_html(
+    let cats = categories_html(
         &st,
         p,
         &status,
         crate::catalog::Group::Inhalt,
         "<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p>",
         "/lists",
-    ));
-    body.push_str(&services_html(&st, p));
-    body.push_str(&safesearch_html(p));
-    body.push_str(&schedules_html(&st, bad_time));
-    body.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    );
+    body.push_str(&fold("kategorien", true, &cats));
+    body.push_str(&fold("dienste", false, &services_html(&st, p)));
+    body.push_str(&fold("suche", false, &safesearch_html(p)));
+    body.push_str(&fold("zeitplaene", false, &schedules_html(&st, bad_time)));
+    let mut own = String::new();
+    own.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if p.lists.is_empty() {
-        body.push_str(
+        own.push_str(
             "<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>",
         );
     } else {
-        body.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
+        own.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
         for l in &p.lists {
             let u = esc(&l.url);
             let s = status.iter().find(|s| s.name == l.name);
@@ -2283,14 +2441,16 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: 
                 ),
                 (true, None) => ("–".into(), "nicht geladen".into()),
             };
-            body.push_str(&format!(
+            own.push_str(&format!(
                 "<tr><td>{}<br><span class=\"mute\">{u}</span></td><td>{n}</td><td>{state}</td><td><form method=\"post\" action=\"/lists/toggle\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">{}</button></form> <form method=\"post\" action=\"/lists/del\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
                 esc(&l.name),
                 if l.enabled { "Aus" } else { "An" }
             ));
         }
-        body.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+        own.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
     }
+    body.push_str(&fold("eigene", true, &own));
+    body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
     let body = crate::profui::wrap(&st, pid, "/lists", &body);
     page("lists", "Listen", &body, true, mode)
@@ -2356,4 +2516,93 @@ mod tests {
         assert_eq!(safe_back("//evil.com"), "/log");
         assert_eq!(safe_back("/rules"), "/rules");
     }
+}
+
+/// Anmeldung per OIDC: `/login/oidc` schickt zum Anmeldeserver, `/login/oidc/callback` nimmt den Code an.
+async fn oidc_route(
+    app: &App,
+    path: &str,
+    query: &HashMap<String, String>,
+    bind: Option<String>,
+    ctx: &LoginCtx,
+) -> Resp {
+    let secure = if ctx.secure { "; Secure" } else { "" };
+    let fail = |why: &str| {
+        // Grund nur ins Log der Maschine, die Seite nennt ihn knapp (nie Token oder Secret).
+        eprintln!("oidc: Anmeldung abgelehnt: {why}");
+        let body = format!(
+            "<div class=\"login\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\">{}</p><p><a class=\"btn\" href=\"/login\">[ Zurück ]</a></p></div>",
+            esc(why)
+        );
+        let mut r = page("", "Anmelden", &body, false, Mode::Local);
+        *r.status_mut() = StatusCode::FORBIDDEN;
+        r.headers_mut().append(
+            "set-cookie",
+            format!("ostrich_oidc=; Path=/login/oidc; Max-Age=0; HttpOnly; SameSite=Lax{secure}")
+                .parse()
+                .unwrap(),
+        );
+        r
+    };
+    if locked(&ctx.client, now_secs()) {
+        return resp(
+            StatusCode::TOO_MANY_REQUESTS,
+            "text/plain",
+            "zu viele Fehlversuche, später erneut versuchen\n",
+        );
+    }
+    if path == "/login/oidc" {
+        return match crate::oidc::start(app, &ctx.base_url).await {
+            Ok((url, state)) => redirect(
+                &url,
+                Some(format!(
+                    "ostrich_oidc={state}; Path=/login/oidc; Max-Age=600; HttpOnly; SameSite=Lax{secure}"
+                )),
+            ),
+            Err(e) => fail(&e),
+        };
+    }
+    let get = |k: &str| query.get(k).map(String::as_str).unwrap_or("");
+    let (state, code) = (get("state"), get("code"));
+    // Das Cookie bindet die Anmeldung an diesen Browser (sonst könnte jemand fremde Anmeldungen unterschieben).
+    if state.is_empty() || bind.as_deref() != Some(state) {
+        note_fail(&ctx.client, now_secs());
+        return fail("Anmeldung gehört nicht zu diesem Browser oder ist abgelaufen");
+    }
+    if !get("error").is_empty() || code.is_empty() {
+        return fail("Der Anmeldeserver hat die Anmeldung abgelehnt");
+    }
+    let id = match crate::oidc::finish(app, state, code).await {
+        Ok(i) => i,
+        Err(e) => {
+            note_fail(&ctx.client, now_secs());
+            return fail(&e);
+        }
+    };
+    let who = match &id.role {
+        crate::oidc::Role::Admin => None,
+        crate::oidc::Role::Member(name) => match crate::oidc::provision(app, &id, name).await {
+            Ok(u) => Some(u),
+            Err(e) => return fail(&e),
+        },
+    };
+    let t = app.sessions.create_for(now_secs(), who, &id.sub);
+    // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
+    // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
+    let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/log\">[ Weiter ]</a></p></div>";
+    let mut r = page_head(
+        "",
+        "Angemeldet",
+        body,
+        false,
+        Mode::Local,
+        "<meta http-equiv=\"refresh\" content=\"0;url=/log\">",
+    );
+    for c in [
+        format!("ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{secure}"),
+        format!("ostrich_oidc=; Path=/login/oidc; Max-Age=0; HttpOnly; SameSite=Lax{secure}"),
+    ] {
+        r.headers_mut().append("set-cookie", c.parse().unwrap());
+    }
+    r
 }

@@ -184,7 +184,7 @@ pub fn notices_page(app: &App, mode: crate::admin::Mode) -> crate::admin::Resp {
             )
         });
         b.push_str(&format!(
-            "<section class=\"notice\"><h2>{}</h2><p>{}</p><div class=\"noticeact\">{act}<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">[ Ausblenden ]</button></form></div></section>",
+            "<section class=\"meldung\"><h2>{}</h2><p>{}</p><div class=\"noticeact\">{act}<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">[ Ausblenden ]</button></form></div></section>",
             esc(&n.title),
             esc(&n.text),
             esc(&n.id)

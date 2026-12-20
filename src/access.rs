@@ -16,7 +16,15 @@ pub fn token_kid(token: &str) -> Option<String> {
     v.get("kid")?.as_str().map(str::to_string)
 }
 
-pub fn verify(token: &str, jwks: &str, aud: &str, iss: &str, now: u64) -> Result<(), String> {
+/// Das Signatur-Verfahren (`alg`) des Tokens, ohne etwas zu prüfen.
+pub fn token_alg(token: &str) -> Option<String> {
+    let h = token.split('.').next()?;
+    let v: Value = serde_json::from_slice(&b64(h).ok()?).ok()?;
+    v.get("alg")?.as_str().map(str::to_string)
+}
+
+/// RS256-Signatur gegen das JWKS prüfen; liefert die Claims. Aussteller, Zielgruppe und Ablauf prüft der Aufrufer.
+pub fn verify_signature(token: &str, jwks: &str) -> Result<Value, String> {
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 3 {
         return Err("format".into());
@@ -41,8 +49,11 @@ pub fn verify(token: &str, jwks: &str, aud: &str, iss: &str, now: u64) -> Result
     RsaPublicKeyComponents { n: &n, e: &e }
         .verify(&RSA_PKCS1_2048_8192_SHA256, msg.as_bytes(), &b64(parts[2])?)
         .map_err(|_| "signatur".to_string())?;
+    serde_json::from_slice(&b64(parts[1])?).map_err(|_| "payload".to_string())
+}
 
-    let claims: Value = serde_json::from_slice(&b64(parts[1])?).map_err(|_| "payload")?;
+pub fn verify(token: &str, jwks: &str, aud: &str, iss: &str, now: u64) -> Result<(), String> {
+    let claims = verify_signature(token, jwks)?;
     let aud_ok = match claims.get("aud") {
         Some(Value::String(s)) => s == aud,
         Some(Value::Array(a)) => a.iter().any(|v| v.as_str() == Some(aud)),

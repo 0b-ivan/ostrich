@@ -467,7 +467,7 @@ pub async fn handle(
                     s.users.push(crate::state::User {
                         id: uid,
                         hash,
-                        share_log: false,
+                        ..Default::default()
                     });
                     s.profiles.push(prof);
                 })

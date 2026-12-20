@@ -5,7 +5,19 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.5.0] - 2026-12-20
+### Hinzugefügt
+- Anmeldung per SSO (OpenID Connect, z. B. Authentik, Keycloak, Authelia, Zitadel, Entra ID, Google, Pocket ID) zusätzlich zum Passwort: Authorization-Code-Fluss mit PKCE, Secret nur aus `OSTRICH_OIDC_SECRET`, Rolle aus Gruppen oder Admin-Mail. Neue Nutzer werden beim ersten Login mit eigenem Profil angelegt.
+- Einstellungen → SSO: Eingabefelder, Rücksprung-Adresse zum Kopieren, Verbindungstest und Anleitung je Anbieter.
+- Optionale Angaben aus dem ID-Token: `ostrich_profile`, `ostrich_max_profiles`, `ostrich_max_devices`, `ostrich_locked`, `ostrich_log`, dazu Name und Mail. Back-Channel-Logout beendet Sitzungen sofort. Optional Admin nur mit zweitem Faktor (`amr`).
+- Log: Der Grund eines Blocks nennt jetzt die Quelle (Name der Liste, „Kategorie: …“ oder „Dienst: …“), auch in der Detailansicht und in der Tagesdatei (Feld `list`).
+
 ### Geändert
+- Log am Handy: „Erlauben“ und „Blocken“ stehen in jeder Zeile (vorher nur mit Maus erreichbar).
+- Listen: Abschnitte (Kategorien, Dienste, Sichere Suche, Zeitpläne, Eigene Listen) sind einklappbar. Die Seite ist am Handy etwa halb so lang. Der Zustand bleibt in der Sitzung erhalten.
+- Doku: README und Doku zur neuen Navigation, Glocke und Unbound angepasst, Hinweise zur Erzeugung entfernt. Bilder neu, mit der Listen-Seite. `tests/shots.py` läuft aus einem frischen Klon (Testdaten `tests/data` waren durch `.gitignore` ausgeschlossen).
+- Navigation: fünf Reiter statt zehn (Log, Übersicht, Filter, Geräte, Einstellungen) mit einer zweiten Leiste für die Unterseiten (Übersicht: Statistik, Karte · Filter: Regeln, Listen, Sicherheit, Profile · Einstellungen: Allgemein, Nutzer). Alle Adressen bleiben gleich. Passt am Handy in eine Zeile.
+- Fehler behoben: Die Meldungsseite überschrieb das Aussehen anderer Hinweisboxen.
 - Meldungen: Glocke im Kopf neben „Abmelden“, immer sichtbar, mit Zähler bei offenen Meldungen (statt eines Menüpunkts, der nur bei offenen Meldungen erschien). Unbound ohne das Modul subnetcache.
 
 ## [0.4.0] - 2026-12-20

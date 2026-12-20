@@ -36,20 +36,21 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 |---|---|
 | **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
 | **Profile** | Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne je Profil. Jedes Gerät gehört zu genau einem Profil, der Wechsel gilt sofort |
-| **Nutzer** | eigenes Login (Passwort), eigene Profile und Geräte, Log-Freigabe je Nutzer, Kinderprofile nur vom Admin änderbar. Authentik (OIDC) folgt |
+| **Nutzer** | eigenes Login (Passwort), eigene Profile und Geräte, Log-Freigabe je Nutzer, Kinderprofile nur vom Admin änderbar. zusätzlich Anmeldung per SSO (OIDC, z. B. Authentik) mit Rollen aus Gruppen |
 | **Filter** | Blocklisten (Hosts, AdBlock, Domainlisten) mit Auto-Update, Allow- und Denylist, Block-Antwort einstellbar |
 | **Kategorien** | Schalter für Werbung und Tracker, Erwachsenes, Glücksspiel (HaGeZi-Listen), je Kategorie ein Zeitplan möglich |
 | **Dienste** | 18 Dienste sperren (TikTok, Instagram, YouTube, Netflix, Discord …), mit Zeitplänen („außer 18–20 Uhr“) |
 | **Sicherheit** | Bedrohungsfeeds, neu registrierte Domains, DynDNS, Schadsoftware-Hoster, Missbrauchs-Endungen, Krypto-Mining, Tunnel-Dienste, IPFS-Gateways, Rebinding-Schutz |
 | **Sichere Suche** | Google, Bing, DuckDuckGo und YouTube (moderat oder streng) per DNS erzwungen |
 | **Schutz** | CNAME-Tarnung, HTTPS/SVCB-Ziele und DNS-Rebinding werden geprüft, Upstream-Antworten werden validiert |
-| **Upstream** | Quad9, Cloudflare, NextDNS oder eigener DoH-Server, mit Ausweichziel und Test vor dem Speichern |
+| **Upstream** | Quad9, Cloudflare, NextDNS, eigener DoH-Server oder lokales Unbound (rekursiv, DNSSEC, liegt der Compose-Datei bei), mit Ausweichziel und Test vor dem Speichern |
 | **Zweiter Node** | Ein Folge-Node holt Profile, Geräte und Regeln vom Haupt-Node und springt bei einem Ausfall ein |
-| **Log** | RAM-Puffer plus Tagesdatei, live, filterbar, Aufbewahrung einstellbar oder aus |
+| **Log** | RAM-Puffer plus Tagesdatei, live, filterbar, Aufbewahrung einstellbar oder aus. Ein Block nennt seine Quelle (Liste, Kategorie, Dienst), und jede Zeile hat „Erlauben“ oder „Blocken“ auch am Handy |
 | **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde, geschätzte eingesparte Datenmenge insgesamt, je Profil und je Gerät (Schätzung, keine Messung) |
 | **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
 | **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser |
-| **Bedienung** | Web-Oberfläche (auch am Handy), REST-API, `ostrich ctl`, Prometheus-Metriken |
+| **Bedienung** | Web-Oberfläche (auch am Handy) mit fünf Reitern (Log, Übersicht, Filter, Geräte, Einstellungen), REST-API, `ostrich ctl`, Prometheus-Metriken |
+| **Meldungen** | Glocke im Kopf: neue Version, Empfehlung für den lokalen Resolver (Unbound) |
 | **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
 
 Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Betrieb als Dienst für Fremde.
@@ -64,19 +65,23 @@ Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Betrieb als Dienst für Fremd
 |---|---|
 | ![Regeln](docs/img/regeln.png) | ![Nutzer](docs/img/nutzer.png) |
 
-| Karte | Statistik |
+| Listen (Kategorien, Dienste, Zeitpläne einklappbar) | Statistik |
 |---|---|
-| ![Karte](docs/img/karte.png) | ![Statistik](docs/img/statistik.png) |
+| ![Listen](docs/img/listen.png) | ![Statistik](docs/img/statistik.png) |
 
-| Geräte | Einstellungen |
+| Karte | Geräte |
 |---|---|
-| ![Geräte](docs/img/geraete.png) | ![Einstellungen](docs/img/einstellungen.png) |
+| ![Karte](docs/img/karte.png) | ![Geräte](docs/img/geraete.png) |
+
+| Einstellungen |
+|---|
+| ![Einstellungen](docs/img/einstellungen.png) |
 
 Am Handy:
 
-<img src="docs/img/log-handy.png" width="180" alt="Log am Handy"> <img src="docs/img/karte-handy.png" width="180" alt="Karte am Handy"> <img src="docs/img/geraete-handy.png" width="180" alt="Geräte am Handy"> <img src="docs/img/profile-handy.png" width="180" alt="Profile am Handy">
+<img src="docs/img/log-handy.png" width="180" alt="Log am Handy"> <img src="docs/img/listen-handy.png" width="180" alt="Listen am Handy"> <img src="docs/img/karte-handy.png" width="180" alt="Karte am Handy"> <img src="docs/img/geraete-handy.png" width="180" alt="Geräte am Handy"> <img src="docs/img/profile-handy.png" width="180" alt="Profile am Handy">
 
-Die Bilder entstehen automatisch aus einer Testinstanz (`tests/shots.py`) und zeigen Demodaten, keine echten Schlüssel oder Adressen.
+Die Bilder zeigen Demodaten, keine echten Schlüssel oder Adressen.
 
 ## Schnellstart
 
@@ -106,7 +111,7 @@ Admin-Oberfläche auf `http://127.0.0.1:8080` (SSH-Tunnel) öffnen, unter „Ger
 
 **4. Profile und Nutzer (optional)**
 
-Unter „Profile“ legst du weitere Profile an (zum Beispiel „Kinder“ als Kopie von „Standard“) und ordnest Geräte unter „Geräte“ zu. Unter „Nutzer“ legst du Familie oder Freunde mit eigenem Login an. Mehr in [Konfiguration](docs/konfiguration.md#mehrere-nutzer).
+Unter „Filter“ › „Profile“ legst du weitere Profile an (zum Beispiel „Kinder“ als Kopie von „Standard“) und ordnest Geräte unter „Geräte“ zu. Unter „Einstellungen“ › „Nutzer“ legst du Familie oder Freunde mit eigenem Login an. Mehr in [Konfiguration](docs/konfiguration.md#mehrere-nutzer).
 
 **Aktualisieren**
 
@@ -132,11 +137,11 @@ Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseite
 
 - [Konfiguration](docs/konfiguration.md): alle Optionen
 - [Betrieb](docs/betrieb.md): Ports, Reverse-Proxy, Sicherheit, Updates, Fehlersuche
-- [REST-API, CLI, Monitoring](docs/api.md): alle Aufrufe und Befehle (aus dem Code erzeugt)
+- [REST-API, CLI, Monitoring](docs/api.md): alle Aufrufe und Befehle
 - [Changelog](CHANGELOG.md) und [Roadmap](docs/roadmap.md)
 - [Architektur](docs/architektur.md): Ablauf einer Anfrage, Filter, Cache, Log, Karte
 - [Messwerte](docs/messwerte.md)
-- [Entwicklung](docs/entwicklung.md): Bauen, Tests, CI, Release und wie die Doku aktuell bleibt
+- [Entwicklung](docs/entwicklung.md): Bauen, Tests, CI und Release
 
 ## Lizenz
 

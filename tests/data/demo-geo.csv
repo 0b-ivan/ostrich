@@ -1,0 +1,14 @@
+50.0.0.0,50.0.255.255,EU,DE,Hessen,Frankfurt,50.11,8.68
+50.1.0.0,50.1.255.255,NA,US,Virginia,Ashburn,39.04,-77.49
+50.2.0.0,50.2.255.255,EU,IE,Leinster,Dublin,53.35,-6.26
+50.3.0.0,50.3.255.255,EU,NL,Noord-Holland,Amsterdam,52.37,4.9
+50.4.0.0,50.4.255.255,EU,GB,England,London,51.5,-0.12
+50.5.0.0,50.5.255.255,EU,FR,Île-de-France,Paris,48.85,2.35
+50.6.0.0,50.6.255.255,EU,SE,Stockholm,Stockholm,59.33,18.07
+50.7.0.0,50.7.255.255,AS,JP,Tokyo,Tokyo,35.68,139.69
+50.8.0.0,50.8.255.255,AS,SG,Singapore,Singapore,1.35,103.82
+50.9.0.0,50.9.255.255,SA,BR,São Paulo,São Paulo,-23.55,-46.63
+50.10.0.0,50.10.255.255,OC,AU,NSW,Sydney,-33.87,151.21
+50.11.0.0,50.11.255.255,NA,CA,Ontario,Toronto,43.65,-79.38
+50.12.0.0,50.12.255.255,AS,IN,Maharashtra,Mumbai,19.07,72.88
+50.13.0.0,50.13.255.255,AF,ZA,Gauteng,Johannesburg,-26.2,28.04

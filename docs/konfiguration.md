@@ -20,7 +20,7 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `cache_size` | 4096 | Einträge im Antwort-Cache (0 = aus) |
 | `serve_stale_hours` | 24 | abgelaufene Antworten so lange noch liefern (0 = aus) |
 | `shadow_upstream` | `dns://127.0.0.1:5335` | lokaler Resolver (Unbound), der vorgewärmt und mit dem aktiven Upstream verglichen wird; leer = aus. Ostrich empfiehlt nur, schaltet nie selbst um |
-| `update_check` | an | alle 6 Std. bei GitHub nach einer neuen Version fragen (auch unter „Meldungen“ abschaltbar) |
+| `update_check` | an | alle 6 Std. bei GitHub nach einer neuen Version fragen (auch auf der Meldungsseite abschaltbar, erreichbar über die Glocke) |
 | `preheat_top` | 500 | nach dem Start so viele der meistgefragten Domains vorab auflösen (0 = aus) |
 | `prefetch_max` | 4 | gleichzeitige Erneuerungen im Hintergrund (0 = aus) |
 | `rebinding_protection`, `local_zones` | an, lokale Zonen | private Adressen für öffentliche Namen verwerfen, Ausnahmen |
@@ -40,7 +40,7 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 
 - Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre nach mehreren Fehlversuchen, Secure-Cookie hinter HTTPS-Proxy.
 - Hinter Cloudflare Access: `access_listen`, `access_team`, `access_aud` setzen. Ostrich prüft das Access-JWT selbst.
-- Seiten: Log (mit Detailansicht und Live-Schalter), Karte, Regeln, Listen, Sicherheit, Geräte, Statistik, Einstellungen.
+- Fünf Reiter mit zweiter Leiste: Log (mit Detailansicht und Live-Schalter), Übersicht (Statistik, Karte), Filter (Regeln, Listen, Sicherheit, Profile), Geräte, Einstellungen (Allgemein, Nutzer). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
 
 
 ## Zweiter Node
@@ -65,3 +65,46 @@ Unter „Nutzer“ (nur Admin) legst du Nutzer mit Name und Passwort (mindestens
 - Löscht der Admin einen Nutzer, gehen dessen Profile und Geräte an den Admin über.
 - Die REST-API (`api_token`) gehört dem Admin und sieht alle Profile.
 - Die Statistik (Top-Domains) fasst alle Nutzer zusammen. Wer Domains einzelner Nutzer vor dem Admin verbergen will, muss `log_mode` auf „nur geblockt“ oder „aus“ stellen.
+
+## Anmeldung per SSO (OIDC)
+
+Zusätzlich zum Passwort, zum Beispiel mit Authentik, Keycloak, Authelia, Zitadel, Microsoft Entra ID, Google oder Pocket ID. Auf der Anmeldeseite erscheint „Mit SSO anmelden“. Das Passwort bleibt gültig, auch wenn der Anmeldeserver ausfällt.
+
+**Am einfachsten in der Oberfläche:** Einstellungen → SSO. Dort stehen die Rücksprung-Adresse zum Kopieren, die Eingabefelder, ein Verbindungstest und eine Schritt-für-Schritt-Anleitung je Anbieter. Werte von dort gelten statt der Konfigurationsdatei. Alternativ in `ostrich.toml`:
+
+```toml
+oidc_issuer       = "https://auth.example.com/application/o/ostrich/"   # Aussteller (Discovery)
+oidc_client_id    = "…"
+oidc_admin_group  = "ostrich-admin"   # Mitglieder werden Admin
+oidc_user_group   = "ostrich-user"    # Mitglieder werden normale Nutzer (eigenes Profil wie beim Anlegen durch den Admin)
+oidc_groups_claim = "groups"          # Feld mit den Gruppen im ID-Token
+oidc_scopes       = "openid profile email"
+oidc_redirect_url = ""                # nur nötig, wenn die Rücksprung-Adresse von https://<Host>/login/oidc/callback abweicht
+```
+
+Das Client-Secret steht **nie** in der Konfiguration oder Oberfläche, sondern in der Umgebung, bei Compose in `deploy/.env`: `OSTRICH_OIDC_SECRET=…`. Ohne Secret bleibt SSO aus.
+
+- Wer in keiner der beiden Gruppen steht, kommt nicht herein. Steht jemand in beiden, wird er Admin. Für Anbieter ohne Gruppen (Google) gibt es in der Oberfläche die „Admin-E-Mail“: Wer sich mit dieser bestätigten Adresse anmeldet, wird Admin.
+- Normale Nutzer werden beim ersten Login angelegt. Die Kennung kommt aus `preferred_username` (nur a-z, 0-9 und „-“). Eine Kennung, die ein Passwort-Nutzer schon hat, wird nicht übernommen, damit niemand ein bestehendes Konto übernehmen kann. Die Anmeldung wird danach an die ID des Anmeldeservers (`sub`) gebunden.
+- Ostrich prüft Signatur (RS256 oder HS256), Aussteller, Zielgruppe, Ablauf und Nonce und nutzt PKCE. Eine Anmeldung gilt nur im Browser, der sie begonnen hat. Fehlversuche zählen für die Login-Sperre. Die Adresse des Anmeldeservers muss `https://` sein.
+- Die DNS-Anfragen der Geräte laufen weiter über den Geräteschlüssel in der Adresse. Handys können für DNS kein SSO.
+
+### Optionale Angaben im ID-Token
+
+Fehlt ein Wert, gilt, was in Ostrich eingestellt ist. Die Werte werden bei jedem Login übernommen, außer dem Startprofil.
+
+| Feld | Wirkung |
+|---|---|
+| `name`, `email` | Anzeige unter „Nutzer“ |
+| `ostrich_profile` | Name oder Kennung eines Profils des Admins als Vorlage für das erste Profil des Nutzers. Persönliche Regeln, Dienste und Zeitpläne gehen nicht mit. |
+| `ostrich_max_profiles`, `ostrich_max_devices` | Grenzen für diesen Nutzer (1 bis 100) statt 5 Profile und 10 Geräte |
+| `ostrich_locked` | `true`: seine Profile sind Kinderprofile, nur der Admin ändert sie und sieht ihr Log |
+| `ostrich_log` | `true`: der Admin darf sein Log lesen, `false`: nur Zähler |
+| `amr` | zweiter Faktor, nötig für „Admin nur mit zweitem Faktor“ |
+
+Zahlen und Ja/Nein dürfen auch als Text kommen (`"25"`, `"true"`), wie es Anbieter bei Attributen oft liefern.
+
+### Abmeldung und zweiter Faktor
+
+- **Back-Channel-Logout:** Trage `https://<Host>/login/oidc/backchannel` beim Anmeldeserver ein. Wird dort jemand abgemeldet oder gesperrt, enden seine Sitzungen in Ostrich sofort (sonst nach 12 Stunden). Das Logout-Token wird wie das ID-Token geprüft. Nicht jeder Anbieter kann das, die Anleitungen sagen es dazu.
+- **2FA-Pflicht für Admin:** Mit „Admin nur mit zweitem Faktor“ wird nur Admin, wer im Token einen zweiten Faktor meldet (`amr` mit `mfa`, `otp`, `hwk`, `swk` u. ä.). Meldet der Anbieter `amr` nicht, kommt niemand mehr als Admin herein. Das Passwort-Login bleibt als Notzugang.
