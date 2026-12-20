@@ -5,17 +5,18 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
-### Geändert
-- Sicherheitsprüfung (`RustSec und Paketquellen`) läuft bei jedem Pull Request, damit sie als Pflicht-Check taugt.
+## [0.5.3] - 2026-12-20
 
 ### Hinzugefügt
 - SSO-Client-Secret über die Oberfläche setzbar (Einstellungen → SSO): Nur-Schreiben-Feld, danach nur „Gesetzt ✓“, ersetzen oder löschen. Ablage getrennt in `data/secrets.toml` (0600), nie im Export. `OSTRICH_OIDC_SECRET` in `.env` hat Vorrang und ist dann hier nicht änderbar.
 - Qualitätsprüfungen: `deny.toml` mit Lizenzprüfung (nur freizügige Lizenzen), CodeQL für Rust und Workflows, Abdeckung im PR mit Untergrenze gegen Rückschritt, nächtliches Fuzzing (10 Minuten je Ziel, Funde als Artefakt), ausgewählte Pedantic-Lints in Clippy.
 
 ### Geändert
+- Sicherheitsprüfung (`RustSec und Paketquellen`) läuft bei jedem Pull Request, damit sie als Pflicht-Check taugt.
 - Oberfläche: dezente Trennlinien über jeder Abschnittsüberschrift (Einstellungen, Listen, Sicherheit, Statistik, Sicherung, Nutzer, SSO). Doppelte Linien am Ende von Listen entfallen.
 - Einstellungen: Auswahlfelder (Block-Antwort, Log-Umfang, Aufbewahrung, Karte) sind Segment-Schalter statt untereinander stehender Radiobuttons. Es bleiben echte Radiobuttons, die Bedienung per Tastatur und Screenreader ändert sich nicht. Am Handy stehen lange Beschriftungen untereinander.
 - Ablauf: Feature-Branch und Pull Request gegen `main`, Squash-Merge durch den Maintainer. Doku in CONTRIBUTING und `docs/entwicklung.md` angepasst.
+- Abhängigkeiten: `toml` 1.2 (TOML-Spezifikation 1.1.0) und neue Hauptversionen der GitHub-Actions (checkout, upload/download-artifact, docker/*) aus den Dependabot-Vorschlägen.
 
 ## [0.5.2] - 2026-12-20
 
