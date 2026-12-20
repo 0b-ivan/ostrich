@@ -1,7 +1,6 @@
 services:
   ostrich:
-    image: ghcr.io/0b-ivan/ostrich:${OSTRICH_VERSION:-0.7.1}   # fester Stand. Der Update-Knopf setzt OSTRICH_VERSION in .env; von Hand: dort ändern, dann docker compose pull && docker compose up -d
-    build: ..                              # Fallback: docker compose up -d --build
+    image: ghcr.io/0b-ivan/ostrich:${OSTRICH_VERSION:-0.7.2}   # fester Stand, wird nie lokal gebaut. Update: ./update.sh X.Y.Z (oder der Knopf in Ostrich)
     restart: unless-stopped
     network_mode: host        # DoH direkt auf dem Host-Port, keine NAT-Schicht
     volumes:

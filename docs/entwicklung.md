@@ -3,7 +3,7 @@
 ## Bauen
 
 - Entwicklung: `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`.
-- Container: `deploy/docker-compose.yml` baut das `Dockerfile` (Alpine, musl, läuft als Nutzer 65534).
+- Container: Das `Dockerfile` (Alpine, musl, läuft als Nutzer 65534) baut die CI zum Image; `deploy/docker-compose.yml` zieht nur fertige Images und baut nie selbst. Lokal bauen: `docker build -t ostrich:dev .`.
 - Statische Binaries: `pip install cargo-zigbuild ziglang`, dann `deploy/build.sh amd64|arm64` (Zig ersetzt die C-Toolchain).
 
 Die Karte ist in beiden Binaries enthalten. Mit `map_enabled` oder in den Einstellungen schaltest du sie ein.
