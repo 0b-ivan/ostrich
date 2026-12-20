@@ -297,6 +297,7 @@ async fn access_ok(app: &App, req: &Request<Incoming>) -> bool {
         match crate::upstream::fetch_text(
             &app.client,
             &format!("https://{team}/cdn-cgi/access/certs"),
+            1 << 20,
         )
         .await
         {
@@ -319,8 +320,9 @@ pub async fn handle(
     req: Request<Incoming>,
     app: Arc<App>,
     mode: Mode,
+    peer: std::net::IpAddr,
 ) -> Result<Resp, std::convert::Infallible> {
-    Ok(route(req, app, mode).await)
+    Ok(route(req, app, mode, peer).await)
 }
 
 fn latency_metrics(out: &mut String, cache: &[u32], upstream: &[u32]) {
@@ -446,7 +448,7 @@ pub fn first_password_file(data_dir: &std::path::Path) -> std::path::PathBuf {
     data_dir.join("erststart-passwort.txt")
 }
 
-async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
+async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net::IpAddr) -> Resp {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     if path == "/healthz" {
@@ -512,7 +514,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
     }
     let query = parse_form(req.uri().query().unwrap_or(""));
     let token = cookie_token(&req);
-    let login_ctx = LoginCtx::from_request(&req);
+    let login_ctx = LoginCtx::from_request(&req, peer, &app);
 
     let form = if method == Method::POST {
         match Limited::new(req.into_body(), 16 * 1024).collect().await {
@@ -601,6 +603,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
             &app,
             &pid,
             query.get("m").is_some_and(|m| m == "zeit"),
+            query.get("fehler").map(String::as_str),
             mode,
         ),
         (Method::GET, "/setup") => {
@@ -846,14 +849,16 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                 let Some(up) = pick(f("up"), f("up_url")) else {
                     return redirect("/settings?m=up_url", None);
                 };
-                let Ok(up) = crate::upstream::validate_url(&up) else {
+                let Ok(up) = crate::upstream::validate_public(&up, 200).await else {
                     return redirect("/settings?m=up_url", None);
                 };
-                let fb = match pick(f("fb"), f("fb_url")).map(|u| crate::upstream::validate_url(&u))
-                {
-                    Some(Err(_)) => return redirect("/settings?m=up_url", None),
-                    Some(Ok(u)) if u != up => Some(u),
-                    _ => None,
+                let fb = match pick(f("fb"), f("fb_url")) {
+                    Some(u) => match crate::upstream::validate_public(&u, 200).await {
+                        Err(_) => return redirect("/settings?m=up_url", None),
+                        Ok(u) if u != up => Some(u),
+                        Ok(_) => None,
+                    },
+                    None => None,
                 };
                 let ms_up = match app.upstream.probe(&up).await {
                     Ok(ms) => ms,
@@ -1008,6 +1013,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode) -> Resp {
                     || url.starts_with('/'));
             if !ok {
                 return go("/lists?fehler=eingabe");
+            }
+            // Mitglieder dürfen nur öffentliche https-Adressen eintragen: keine Dateipfade (Server lesen)
+            // und keine internen Adressen (Server als Sprungbrett benutzen).
+            if who.is_some() && crate::upstream::validate_public(&url, 500).await.is_err() {
+                return go("/lists?fehler=adresse");
             }
             let _ = app.store.update(|s| {
                 if !s.profile_mut(&pid).lists.iter().any(|l| l.url == url) {
@@ -1455,18 +1465,32 @@ struct LoginCtx {
 }
 
 impl LoginCtx {
-    fn from_request(req: &Request<Incoming>) -> Self {
+    /// X-Forwarded-* zählt nur, wenn die Verbindung von einem vertrauten Proxy kommt (`trusted_proxies`).
+    /// Sonst könnte jeder die Login-Sperre umgehen, indem er bei jedem Versuch eine andere Adresse einträgt.
+    fn from_request(req: &Request<Incoming>, peer: std::net::IpAddr, app: &App) -> Self {
+        static TRUSTED: std::sync::OnceLock<crate::acl::Acl> = std::sync::OnceLock::new();
+        let trusted = TRUSTED.get_or_init(|| {
+            let nets = if app.cfg.trusted_proxies.is_empty() {
+                crate::acl::default_nets()
+            } else {
+                app.cfg.trusted_proxies.clone()
+            };
+            crate::acl::Acl::parse(&nets).unwrap_or_default()
+        });
+        let via_proxy = trusted.allows(peer);
         let h = |n: &str| req.headers().get(n).and_then(|v| v.to_str().ok());
-        let client = h("x-forwarded-for")
+        let fwd = |n: &str| if via_proxy { h(n) } else { None };
+        let client = fwd("x-forwarded-for")
             .and_then(|v| v.rsplit(',').next())
             .map(|v| v.trim().to_string())
-            .unwrap_or_default();
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| peer.to_string());
         LoginCtx {
             client,
-            secure: h("x-forwarded-proto") == Some("https"),
+            secure: fwd("x-forwarded-proto") == Some("https"),
             base_url: format!(
                 "{}://{}",
-                if h("x-forwarded-proto") == Some("https") {
+                if fwd("x-forwarded-proto") == Some("https") {
                     "https"
                 } else {
                     "http"
@@ -2135,7 +2159,7 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
     o
 }
 
-fn lists_page(app: &App, pid: &str, bad_time: bool, mode: Mode) -> Resp {
+fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: Mode) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
     let status = app.list_status.lock().unwrap().clone();
@@ -2144,6 +2168,13 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, mode: Mode) -> Resp {
         "<div class=\"row\"><h1>Listen</h1><span class=\"meta\">{total} Domains aktiv</span></div><p class=\"mute\">Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle {} Std.</p>",
         app.cfg.list_update_hours
     );
+    match fehler {
+        Some("eingabe") => body.push_str("<p class=\"notice\">Name oder Adresse ungültig.</p>"),
+        Some("adresse") => {
+            body.push_str("<p class=\"notice\">Nur öffentliche https-Adressen sind erlaubt.</p>")
+        }
+        _ => {}
+    }
     body.push_str(&categories_html(
         &st,
         p,
@@ -2218,12 +2249,13 @@ fn sync_keys(app: &App) {
 
 pub async fn serve(listener: TcpListener, app: Arc<App>, mode: Mode) {
     loop {
-        let Ok((tcp, _)) = listener.accept().await else {
+        let Ok((tcp, peer)) = listener.accept().await else {
             continue;
         };
         let app = app.clone();
         tokio::spawn(async move {
-            let svc = hyper::service::service_fn(move |r| handle(r, app.clone(), mode));
+            let ip = peer.ip();
+            let svc = hyper::service::service_fn(move |r| handle(r, app.clone(), mode, ip));
             let _ = Builder::new(TokioExecutor::new())
                 .serve_connection(TokioIo::new(tcp), svc)
                 .await;

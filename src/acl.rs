@@ -53,7 +53,7 @@ fn mask_eq(a: &[u8], b: &[u8], prefix: u8) -> bool {
     rest == 0 || (a[full] ^ b[full]) >> (8 - rest) == 0
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Acl(Vec<Cidr>);
 
 impl Acl {
