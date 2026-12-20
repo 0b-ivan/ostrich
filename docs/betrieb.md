@@ -68,7 +68,7 @@ Wichtig:
 
 ## Updates und Sicherung
 
-- Update mit dem fertigen Image: `docker compose pull && docker compose up -d` im Ordner `deploy/`. `data/` bleibt erhalten. Das Compose-File nutzt `ghcr.io/0b-ivan/ostrich:main`. Für einen festen Stand ein Versions-Tag (`:0.2.0`) oder die SHA eintragen. `:latest` gibt es nur für geprüfte Releases.
+- Update mit dem fertigen Image: `docker compose pull && docker compose up -d` im Ordner `deploy/`. Hat sich etwas in `deploy/` geändert (neue Dienste wie Unbound, Konfigurationsdateien), vorher im Checkout `git pull`, sonst fehlen sie. `data/` bleibt erhalten. Das Compose-File nutzt `ghcr.io/0b-ivan/ostrich:main`. Für einen festen Stand ein Versions-Tag (`:0.2.0`) oder die SHA eintragen. `:latest` gibt es nur für geprüfte Releases.
 - Sicherung vor jedem Update: `data/state.toml` (Profile, Geräte, Nutzer, Passwörter als Hash, Einstellungen) und `ostrich.toml`. Stats, Cache und Log sind verzichtbar.
 - Beim ersten Start einer Version mit Profilen wird die alte `state.toml` zum Profil „Standard“ übernommen, ohne Verhaltensänderung. Danach lässt sie sich nicht mehr von einer Version ohne Profile lesen. Rollback also mit dem Backup von vorher.
 - Rollback: Backup von `state.toml` zurückkopieren und das Image-Tag auf den vorherigen Stand setzen.

@@ -25,5 +25,11 @@ services:
     network_mode: host        # lauscht nur auf 127.0.0.1:5335 (siehe unbound/unbound.conf)
     volumes:
       - ./unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+    healthcheck:           # das Image prüft sonst Port 53
+      test: ["CMD", "drill", "-p", "5335", "@127.0.0.1", "example.com"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
     security_opt:
       - no-new-privileges:true
