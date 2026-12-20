@@ -200,7 +200,7 @@ def seed_and_shoot(admin, doh, password, ads_file):
         traffic(doh, keys, 260)
         time.sleep(1)
         pages = [("log", "/log"), ("karte", "/map"), ("statistik", "/stats?tage=7"), ("geraete", "/setup"),
-                 ("profile", "/profiles"), ("regeln", "/rules?p=kinder"), ("nutzer", "/users"),
+                 ("profile", "/profiles"), ("listen", "/lists"), ("regeln", "/rules?p=kinder"), ("nutzer", "/users"),
                  ("einstellungen", "/settings")]
         for name, path in pages:
             page.goto(admin + path)
@@ -219,10 +219,11 @@ def seed_and_shoot(admin, doh, password, ads_file):
         p.fill('input[name="user"]', "admin")
         p.fill('input[name="password"]', password)
         p.click("button.btn")
-        for name, path in [("log", "/log"), ("karte", "/map"), ("geraete", "/setup"), ("profile", "/profiles")]:
+        for name, path in [("log", "/log"), ("karte", "/map"), ("geraete", "/setup"), ("profile", "/profiles"),
+                           ("listen", "/lists")]:
             p.goto(admin + path)
             p.wait_for_timeout(1500)
-            p.screenshot(path=str(OUT / f"{name}-handy.png"))
+            p.screenshot(path=str(OUT / f"{name}-handy.png"), full_page=(name == "listen"))
         browser.close()
 
 

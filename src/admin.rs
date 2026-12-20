@@ -29,6 +29,7 @@ const MAPJS: &[u8] = include_bytes!("../assets/map.js");
 const LOGJS: &[u8] = include_bytes!("../assets/log.js");
 const COPYJS: &[u8] = include_bytes!("../assets/copy.js");
 const AUTOJS: &[u8] = include_bytes!("../assets/auto.js");
+const FOLDJS: &[u8] = include_bytes!("../assets/fold.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
 
@@ -556,6 +557,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, mode: Mode, peer: std::net
             "log.js" => ("application/javascript", LOGJS),
             "copy.js" => ("application/javascript", COPYJS),
             "auto.js" => ("application/javascript", AUTOJS),
+            "fold.js" => ("application/javascript", FOLDJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
             _ => return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
@@ -1728,6 +1730,14 @@ fn tag(blocked: bool) -> &'static str {
     }
 }
 
+/// Grund eines Blocks als Text. Bei Listen mit dem Namen der Quelle (z. B. „Kategorie: Werbung und Tracker“).
+fn why_text(e: &Event) -> String {
+    if e.reason == "liste" && !e.detail.list.is_empty() {
+        return e.detail.list.clone();
+    }
+    reason_text(e).to_string()
+}
+
 fn reason_text(e: &Event) -> &'static str {
     match e.reason {
         "liste" => "Liste",
@@ -1814,7 +1824,7 @@ fn entry_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
         ),
     ));
     t.push_str(&row("Ergebnis", tag(e.blocked).to_string()));
-    t.push_str(&row("Grund", reason_text(&e).to_string()));
+    t.push_str(&row("Grund", esc(&why_text(&e))));
     t.push_str(&row("Protokoll", dash(d.proto)));
     t.push_str(&row("Quelle", src_text(d.src).to_string()));
     if d.ms > 0 {
@@ -1946,7 +1956,7 @@ fn log_page(app: &App, q: &HashMap<String, String>, mode: Mode) -> Resp {
             };
             // Erlaubt = neutral, ohne Text (außer bei einer Regel). Geblockt = markiert, mit Grund.
             let status = if e.blocked {
-                let why = reason_text(e);
+                let why = esc(&why_text(e));
                 format!(
                     "<span class=\"blk\">GEBLOCKT</span>{}",
                     if why == "–" {
@@ -2300,6 +2310,21 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
     o
 }
 
+/// Packt einen Abschnitt, der mit `<h2>…</h2>` beginnt, in ein einklappbares Element (Titel = Kopfzeile).
+/// Ohne führende Überschrift bleibt der Abschnitt unverändert.
+fn fold(id: &str, open: bool, html: &str) -> String {
+    let Some(rest) = html.strip_prefix("<h2>") else {
+        return html.to_string();
+    };
+    let Some((title, rest)) = rest.split_once("</h2>") else {
+        return html.to_string();
+    };
+    format!(
+        "<details class=\"fold\" id=\"f-{id}\"{}><summary><h2>{title}</h2></summary>{rest}</details>",
+        if open { " open" } else { "" }
+    )
+}
+
 fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: Mode) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
@@ -2316,24 +2341,26 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: 
         }
         _ => {}
     }
-    body.push_str(&categories_html(
+    let cats = categories_html(
         &st,
         p,
         &status,
         crate::catalog::Group::Inhalt,
         "<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p>",
         "/lists",
-    ));
-    body.push_str(&services_html(&st, p));
-    body.push_str(&safesearch_html(p));
-    body.push_str(&schedules_html(&st, bad_time));
-    body.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    );
+    body.push_str(&fold("kategorien", true, &cats));
+    body.push_str(&fold("dienste", false, &services_html(&st, p)));
+    body.push_str(&fold("suche", false, &safesearch_html(p)));
+    body.push_str(&fold("zeitplaene", false, &schedules_html(&st, bad_time)));
+    let mut own = String::new();
+    own.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
     if p.lists.is_empty() {
-        body.push_str(
+        own.push_str(
             "<p class=\"notice\">Noch keine Listen. Ohne Liste blockt nur deine Regelmenge.</p>",
         );
     } else {
-        body.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
+        own.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
         for l in &p.lists {
             let u = esc(&l.url);
             let s = status.iter().find(|s| s.name == l.name);
@@ -2348,14 +2375,16 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>, mode: 
                 ),
                 (true, None) => ("–".into(), "nicht geladen".into()),
             };
-            body.push_str(&format!(
+            own.push_str(&format!(
                 "<tr><td>{}<br><span class=\"mute\">{u}</span></td><td>{n}</td><td>{state}</td><td><form method=\"post\" action=\"/lists/toggle\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">{}</button></form> <form method=\"post\" action=\"/lists/del\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
                 esc(&l.name),
                 if l.enabled { "Aus" } else { "An" }
             ));
         }
-        body.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+        own.push_str("</table><form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
     }
+    body.push_str(&fold("eigene", true, &own));
+    body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
     let body = crate::profui::wrap(&st, pid, "/lists", &body);
     page("lists", "Listen", &body, true, mode)

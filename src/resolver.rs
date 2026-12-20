@@ -162,6 +162,7 @@ impl Resolver {
             rcode,
             answer,
             place,
+            ..Default::default()
         }
     }
 
@@ -217,9 +218,18 @@ impl Resolver {
             } else {
                 "liste"
             };
+            let list = if verdict == Verdict::Listed {
+                prof.filter
+                    .block_label(&name)
+                    .map(|l| l.to_string())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             let detail = Detail {
                 proto,
                 src: "filter",
+                list,
                 ..Default::default()
             };
             self.log_event(now, device, &name, qt, true, why, detail);

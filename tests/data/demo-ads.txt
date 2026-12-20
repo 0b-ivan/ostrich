@@ -1,0 +1,12 @@
+doubleclick.net
+googlesyndication.com
+adservice.google.com
+criteo.com
+taboola.com
+outbrain.com
+adnxs.com
+scorecardresearch.com
+hotjar.com
+tracking.example.net
+ads.example.com
+pixel.example.org

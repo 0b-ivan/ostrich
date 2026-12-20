@@ -80,13 +80,14 @@ pub fn build_filter(st: &State, p: &Profile, sets: &SetCache) -> Filter {
     f.deny.finish();
     for l in p.lists.iter().filter(|l| l.enabled) {
         if let Some(set) = sets.get(&l.url) {
-            f.add_shared(set.clone());
+            f.add_shared(set.clone(), &l.name);
         }
     }
     for id in &p.services {
         if let Some(sv) = crate::catalog::service(id) {
             let (window, invert) = window_for(st, p, id);
             f.timed.push(Timed {
+                label: format!("Dienst: {}", sv.name).into(),
                 set: Arc::new(crate::catalog::service_set(sv)),
                 kind: Kind::Sonstige,
                 window,
@@ -101,6 +102,7 @@ pub fn build_filter(st: &State, p: &Profile, sets: &SetCache) -> Filter {
         if let Some(set) = sets.get(c.url) {
             let (window, invert) = window_for(st, p, c.id);
             f.timed.push(Timed {
+                label: format!("Kategorie: {}", c.name).into(),
                 set: set.clone(),
                 kind: if c.id == "werbung" {
                     Kind::Werbung
