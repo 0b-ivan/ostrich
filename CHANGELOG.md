@@ -7,6 +7,7 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ### Hinzugefügt
 - Empfehlung „auf Unbound umschalten“ auch je Profil: Ostrich legt Unbound die eigenen meistgefragten Domains eines Profils vor (aus dessen Log der letzten 7 Tage, höchstens 150, mindestens 30) und vergleicht stichprobenweise mit dem Upstream des Profils. Ist Unbound nach mindestens 30 Minuten und 30 Proben zu 98 % antwortbereit und höchstens 1,25 × so langsam + 10 ms, erscheint die Meldung in der Glocke des Nutzers mit dem Knopf „Profil auf Unbound umschalten“ (setzt den Upstream des Profils). Ohne Log gibt es keine Empfehlung. Die Domains stehen nirgends in der Oberfläche. Kinderprofile sind ausgenommen.
+## [0.7.1] - 2026-12-20
 
 ### Geändert
 - Karten-Zoom ruhiger: kleinere Stufen bei [+]/[−] (×1,25), Doppelklick ×1,5, Mausrad und Pinch weich und begrenzt. Das Mausrad zoomt nur nach einem Klick in die Karte oder mit Strg/Cmd, sonst scrollt die Seite.
