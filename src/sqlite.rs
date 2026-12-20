@@ -1,17 +1,64 @@
 //! SQLite als Speicher für den Zustand (`State`). Eine Datei `ostrich.db`, WAL.
 //!
-//! Aufbau bewusst schlicht und für Postgres übertragbar: Sammlungen (Profile, Geräte, Nutzer, Zeitpläne) liegen
-//! als eine Zeile je Eintrag mit JSON-Inhalt in `items`, alle übrigen Einstellungen als JSON je Schlüssel in
-//! `settings`. Neue Felder in `State` brauchen so keine Schemaänderung. Jede Speicherung ist eine Transaktion.
-use crate::state::{Backend, State};
-use rusqlite::{Connection, OpenFlags, params};
+//! Echte Tabellen mit Schlüsseln: `profiles`, `devices`, `users`, `schedules`, je Profil `profile_rules`,
+//! `profile_lists`, `profile_categories`, `profile_services`, `profile_timings`. Fremdschlüssel halten die
+//! Verweise zusammen (Gerät → Profil, Profil → Besitzer), `UNIQUE` verhindert doppelte Namen und Regeln.
+//! Einzelwerte (Upstream, Log, SSO …) stehen als JSON je Schlüssel in `settings`; sie haben keine Beziehungen.
+//! Jede Speicherung ist eine Transaktion über den ganzen Zustand (er ist klein), der Rest des Programms
+//! kennt nur `state::Backend`.
+use crate::safesearch::SafeSearch;
+use crate::state::{
+    Backend, DeviceKey, ListSrc, Profile, Rule, RuleKind, STANDARD, Schedule, State, Timing, User,
+};
+use rusqlite::{Connection, OpenFlags, Transaction, params};
 use serde_json::{Map, Value};
 use std::path::Path;
 
-/// Sammlungen in `State`, die zeilenweise gespeichert werden (Reihenfolge bleibt über `pos` erhalten).
-const COLLECTIONS: [&str; 4] = ["profiles", "devices", "users", "schedules"];
 /// Version des Tabellenaufbaus.
 pub const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS dismissed (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY, pos INTEGER NOT NULL, name TEXT NOT NULL,
+    days INTEGER NOT NULL, from_min INTEGER NOT NULL, to_min INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, share_log INTEGER NOT NULL,
+    oidc TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL,
+    max_profiles INTEGER NOT NULL, max_devices INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS users_oidc ON users (oidc) WHERE oidc <> '';
+CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY, pos INTEGER NOT NULL, name TEXT NOT NULL,
+    owner TEXT REFERENCES users (id) ON DELETE SET NULL, kid INTEGER NOT NULL,
+    rebinding INTEGER, ss_google INTEGER NOT NULL, ss_bing INTEGER NOT NULL,
+    ss_duckduckgo INTEGER NOT NULL, ss_youtube INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS profiles_owner ON profiles (owner);
+CREATE TABLE IF NOT EXISTS devices (
+    name TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL,
+    profile TEXT NOT NULL REFERENCES profiles (id));
+CREATE INDEX IF NOT EXISTS devices_hash ON devices (hash);
+CREATE INDEX IF NOT EXISTS devices_profile ON devices (profile);
+CREATE TABLE IF NOT EXISTS profile_rules (
+    profile TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, pos INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('allow', 'deny')), pattern TEXT NOT NULL,
+    PRIMARY KEY (profile, pos), UNIQUE (profile, kind, pattern));
+CREATE TABLE IF NOT EXISTS profile_lists (
+    profile TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, pos INTEGER NOT NULL,
+    name TEXT NOT NULL, url TEXT NOT NULL, enabled INTEGER NOT NULL,
+    PRIMARY KEY (profile, pos));
+CREATE TABLE IF NOT EXISTS profile_categories (
+    profile TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, pos INTEGER NOT NULL,
+    category TEXT NOT NULL, PRIMARY KEY (profile, pos), UNIQUE (profile, category));
+CREATE TABLE IF NOT EXISTS profile_services (
+    profile TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, pos INTEGER NOT NULL,
+    service TEXT NOT NULL, PRIMARY KEY (profile, pos), UNIQUE (profile, service));
+CREATE TABLE IF NOT EXISTS profile_timings (
+    profile TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, pos INTEGER NOT NULL,
+    id TEXT NOT NULL, schedule TEXT NOT NULL, invert INTEGER NOT NULL,
+    PRIMARY KEY (profile, pos), UNIQUE (profile, id));
+";
 
 pub struct SqliteBackend {
     conn: Connection,
@@ -30,7 +77,7 @@ pub fn connect(path: &Path) -> Result<Connection, String> {
     )
     .map_err(|e| format!("{path:?}: {e}"))?;
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;",
+        "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
     )
     .map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -41,17 +88,14 @@ pub fn connect(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
+fn err(e: impl std::fmt::Display) -> String {
+    format!("Datenbank: {e}")
+}
+
 impl SqliteBackend {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = connect(path)?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS items (
-                 kind TEXT NOT NULL, pos INTEGER NOT NULL, data TEXT NOT NULL,
-                 PRIMARY KEY (kind, pos));
-             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-        )
-        .map_err(|e| e.to_string())?;
+        conn.execute_batch(SCHEMA).map_err(err)?;
         let v: Option<i64> = conn
             .query_row(
                 "SELECT value FROM meta WHERE key='schema_version'",
@@ -66,7 +110,7 @@ impl SqliteBackend {
                     "INSERT INTO meta (key, value) VALUES ('schema_version', ?1)",
                     [SCHEMA_VERSION.to_string()],
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(err)?;
             }
             Some(v) if v > SCHEMA_VERSION => {
                 return Err(format!(
@@ -77,78 +121,355 @@ impl SqliteBackend {
         }
         Ok(Self { conn })
     }
+
+    fn strings(&self, sql: &str, profile: &str) -> Result<Vec<String>, String> {
+        let mut q = self.conn.prepare_cached(sql).map_err(err)?;
+        q.query_map([profile], |r| r.get(0))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)
+    }
 }
 
-fn err(e: impl std::fmt::Display) -> String {
-    format!("Datenbank: {e}")
+/// Verweise reparieren, die die Datenbank sonst ablehnt: Gerät mit unbekanntem Profil geht ins Standardprofil,
+/// Profil mit unbekanntem Besitzer gehört dem Admin (wie beim Löschen eines Nutzers), doppelte Regeln,
+/// Kategorien, Dienste und Zeitsperren entfallen.
+fn sanitize(st: &State) -> State {
+    let mut st = st.clone();
+    let users: Vec<String> = st.users.iter().map(|u| u.id.clone()).collect();
+    let ids: Vec<String> = st.profiles.iter().map(|p| p.id.clone()).collect();
+    for p in &mut st.profiles {
+        if p.owner.as_ref().is_some_and(|o| !users.contains(o)) {
+            p.owner = None;
+        }
+        let mut seen = std::collections::HashSet::new();
+        p.rules
+            .retain(|r| seen.insert((r.kind == RuleKind::Allow, r.pattern.clone())));
+        let mut seen = std::collections::HashSet::new();
+        p.categories.retain(|c| seen.insert(c.clone()));
+        let mut seen = std::collections::HashSet::new();
+        p.services.retain(|c| seen.insert(c.clone()));
+        let mut seen = std::collections::HashSet::new();
+        p.timings.retain(|t| seen.insert(t.id.clone()));
+    }
+    let mut names = std::collections::HashSet::new();
+    st.devices.retain(|d| names.insert(d.name.clone()));
+    for d in &mut st.devices {
+        if !ids.contains(&d.profile) {
+            d.profile = STANDARD.into();
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    st.schedules.retain(|s| seen.insert(s.id.clone()));
+    let mut seen = std::collections::HashSet::new();
+    st.users.retain(|u| seen.insert(u.id.clone()));
+    let mut seen = std::collections::HashSet::new();
+    for u in &mut st.users {
+        if !u.oidc.is_empty() && !seen.insert(u.oidc.clone()) {
+            u.oidc.clear();
+        }
+    }
+    st
+}
+
+fn save_settings(tx: &Transaction, st: &State) -> Result<(), String> {
+    let Value::Object(mut map) = serde_json::to_value(st).map_err(err)? else {
+        return Err("Zustand ist kein Objekt".into());
+    };
+    for k in ["profiles", "devices", "users", "schedules", "dismissed"] {
+        map.remove(k);
+    }
+    for (k, v) in &map {
+        tx.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+            params![k, v.to_string()],
+        )
+        .map_err(err)?;
+    }
+    for d in &st.dismissed {
+        tx.execute("INSERT OR IGNORE INTO dismissed (id) VALUES (?1)", [d])
+            .map_err(err)?;
+    }
+    Ok(())
 }
 
 impl Backend for SqliteBackend {
     fn load(&mut self) -> Result<Option<State>, String> {
-        let initialized: bool = self
+        if self
             .conn
             .query_row("SELECT 1 FROM meta WHERE key='initialized'", [], |_| Ok(()))
-            .is_ok();
-        if !initialized {
+            .is_err()
+        {
             return Ok(None);
         }
         let mut map = Map::new();
-        let mut q = self
-            .conn
-            .prepare("SELECT key, value FROM settings")
-            .map_err(err)?;
-        for row in q
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            .map_err(err)?
         {
-            let (k, v) = row.map_err(err)?;
-            let val = serde_json::from_str(&v).map_err(|e| format!("{k}: {e}"))?;
-            map.insert(k, val);
-        }
-        for kind in COLLECTIONS {
             let mut q = self
                 .conn
-                .prepare("SELECT data FROM items WHERE kind = ?1 ORDER BY pos")
+                .prepare("SELECT key, value FROM settings")
                 .map_err(err)?;
-            let mut list = vec![];
             for row in q
-                .query_map([kind], |r| r.get::<_, String>(0))
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
                 .map_err(err)?
             {
-                list.push(
-                    serde_json::from_str(&row.map_err(err)?).map_err(|e| format!("{kind}: {e}"))?,
-                );
+                let (k, v) = row.map_err(err)?;
+                let val = serde_json::from_str(&v).map_err(|e| format!("{k}: {e}"))?;
+                map.insert(k, val);
             }
-            map.insert(kind.into(), Value::Array(list));
         }
-        serde_json::from_value(Value::Object(map))
-            .map(Some)
-            .map_err(|e| format!("Zustand: {e}"))
+        let mut st: State =
+            serde_json::from_value(Value::Object(map)).map_err(|e| format!("Zustand: {e}"))?;
+        st.dismissed = self
+            .conn
+            .prepare("SELECT id FROM dismissed ORDER BY rowid")
+            .map_err(err)?
+            .query_map([], |r| r.get(0))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        st.schedules = self
+            .conn
+            .prepare("SELECT id, name, days, from_min, to_min FROM schedules ORDER BY pos")
+            .map_err(err)?
+            .query_map([], |r| {
+                Ok(Schedule {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    days: r.get(2)?,
+                    from: r.get(3)?,
+                    to: r.get(4)?,
+                })
+            })
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        st.users = self
+            .conn
+            .prepare(
+                "SELECT id, hash, share_log, oidc, name, email, max_profiles, max_devices FROM users ORDER BY pos",
+            )
+            .map_err(err)?
+            .query_map([], |r| {
+                Ok(User {
+                    id: r.get(0)?,
+                    hash: r.get(1)?,
+                    share_log: r.get(2)?,
+                    oidc: r.get(3)?,
+                    name: r.get(4)?,
+                    email: r.get(5)?,
+                    max_profiles: r.get(6)?,
+                    max_devices: r.get(7)?,
+                })
+            })
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        st.devices = self
+            .conn
+            .prepare("SELECT name, hash, created, profile FROM devices ORDER BY pos")
+            .map_err(err)?
+            .query_map([], |r| {
+                Ok(DeviceKey {
+                    name: r.get(0)?,
+                    hash: r.get(1)?,
+                    created: r.get::<_, i64>(2)? as u64,
+                    profile: r.get(3)?,
+                })
+            })
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        let mut profiles = vec![];
+        {
+            let mut q = self
+                .conn
+                .prepare(
+                    "SELECT id, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube
+                     FROM profiles ORDER BY pos",
+                )
+                .map_err(err)?;
+            for row in q
+                .query_map([], |r| {
+                    Ok(Profile {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        owner: r.get(2)?,
+                        kid: r.get(3)?,
+                        rebinding: r.get(4)?,
+                        safesearch: SafeSearch {
+                            google: r.get(5)?,
+                            bing: r.get(6)?,
+                            duckduckgo: r.get(7)?,
+                            youtube: r.get(8)?,
+                        },
+                        ..Default::default()
+                    })
+                })
+                .map_err(err)?
+            {
+                profiles.push(row.map_err(err)?);
+            }
+        }
+        for p in &mut profiles {
+            let id = p.id.clone();
+            p.rules = {
+                let mut q = self
+                    .conn
+                    .prepare_cached(
+                        "SELECT kind, pattern FROM profile_rules WHERE profile = ?1 ORDER BY pos",
+                    )
+                    .map_err(err)?;
+                q.query_map([&id], |r| {
+                    Ok(Rule {
+                        kind: if r.get::<_, String>(0)? == "allow" {
+                            RuleKind::Allow
+                        } else {
+                            RuleKind::Deny
+                        },
+                        pattern: r.get(1)?,
+                    })
+                })
+                .map_err(err)?
+                .collect::<Result<_, _>>()
+                .map_err(err)?
+            };
+            p.lists = {
+                let mut q = self
+                    .conn
+                    .prepare_cached("SELECT name, url, enabled FROM profile_lists WHERE profile = ?1 ORDER BY pos")
+                    .map_err(err)?;
+                q.query_map([&id], |r| {
+                    Ok(ListSrc {
+                        name: r.get(0)?,
+                        url: r.get(1)?,
+                        enabled: r.get(2)?,
+                    })
+                })
+                .map_err(err)?
+                .collect::<Result<_, _>>()
+                .map_err(err)?
+            };
+            p.categories = self.strings(
+                "SELECT category FROM profile_categories WHERE profile = ?1 ORDER BY pos",
+                &id,
+            )?;
+            p.services = self.strings(
+                "SELECT service FROM profile_services WHERE profile = ?1 ORDER BY pos",
+                &id,
+            )?;
+            p.timings = {
+                let mut q = self
+                    .conn
+                    .prepare_cached("SELECT id, schedule, invert FROM profile_timings WHERE profile = ?1 ORDER BY pos")
+                    .map_err(err)?;
+                q.query_map([&id], |r| {
+                    Ok(Timing {
+                        id: r.get(0)?,
+                        schedule: r.get(1)?,
+                        invert: r.get(2)?,
+                    })
+                })
+                .map_err(err)?
+                .collect::<Result<_, _>>()
+                .map_err(err)?
+            };
+        }
+        st.profiles = profiles;
+        Ok(Some(st))
     }
 
     fn save(&mut self, st: &State) -> Result<(), String> {
-        let Value::Object(mut map) = serde_json::to_value(st).map_err(err)? else {
-            return Err("Zustand ist kein Objekt".into());
-        };
+        let st = sanitize(st);
         let tx = self.conn.transaction().map_err(err)?;
-        tx.execute("DELETE FROM items", []).map_err(err)?;
-        for kind in COLLECTIONS {
-            let Some(Value::Array(list)) = map.remove(kind) else {
-                continue;
-            };
-            for (i, item) in list.iter().enumerate() {
+        // Verweise werden erst beim Commit geprüft, die Reihenfolge beim Einfügen ist dann egal.
+        tx.execute_batch("PRAGMA defer_foreign_keys = ON;")
+            .map_err(err)?;
+        for t in [
+            "settings",
+            "dismissed",
+            "devices",
+            "profile_rules",
+            "profile_lists",
+            "profile_categories",
+            "profile_services",
+            "profile_timings",
+            "profiles",
+            "users",
+            "schedules",
+        ] {
+            tx.execute(&format!("DELETE FROM {t}"), []).map_err(err)?;
+        }
+        save_settings(&tx, &st)?;
+        for (i, s) in st.schedules.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO schedules (id, pos, name, days, from_min, to_min) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![s.id, i as i64, s.name, s.days, s.from, s.to],
+            )
+            .map_err(err)?;
+        }
+        for (i, u) in st.users.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO users (id, pos, hash, share_log, oidc, name, email, max_profiles, max_devices)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![u.id, i as i64, u.hash, u.share_log, u.oidc, u.name, u.email, u.max_profiles, u.max_devices],
+            )
+            .map_err(err)?;
+        }
+        for (i, p) in st.profiles.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO profiles (id, pos, name, owner, kid, rebinding, ss_google, ss_bing, ss_duckduckgo, ss_youtube)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                params![
+                    p.id, i as i64, p.name, p.owner, p.kid, p.rebinding, p.safesearch.google, p.safesearch.bing,
+                    p.safesearch.duckduckgo, p.safesearch.youtube
+                ],
+            )
+            .map_err(err)?;
+            for (j, r) in p.rules.iter().enumerate() {
+                let kind = if r.kind == RuleKind::Allow {
+                    "allow"
+                } else {
+                    "deny"
+                };
                 tx.execute(
-                    "INSERT INTO items (kind, pos, data) VALUES (?1, ?2, ?3)",
-                    params![kind, i as i64, item.to_string()],
+                    "INSERT INTO profile_rules (profile, pos, kind, pattern) VALUES (?1,?2,?3,?4)",
+                    params![p.id, j as i64, kind, r.pattern],
+                )
+                .map_err(err)?;
+            }
+            for (j, l) in p.lists.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO profile_lists (profile, pos, name, url, enabled) VALUES (?1,?2,?3,?4,?5)",
+                    params![p.id, j as i64, l.name, l.url, l.enabled],
+                )
+                .map_err(err)?;
+            }
+            for (j, c) in p.categories.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO profile_categories (profile, pos, category) VALUES (?1,?2,?3)",
+                    params![p.id, j as i64, c],
+                )
+                .map_err(err)?;
+            }
+            for (j, c) in p.services.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO profile_services (profile, pos, service) VALUES (?1,?2,?3)",
+                    params![p.id, j as i64, c],
+                )
+                .map_err(err)?;
+            }
+            for (j, t) in p.timings.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO profile_timings (profile, pos, id, schedule, invert) VALUES (?1,?2,?3,?4,?5)",
+                    params![p.id, j as i64, t.id, t.schedule, t.invert],
                 )
                 .map_err(err)?;
             }
         }
-        tx.execute("DELETE FROM settings", []).map_err(err)?;
-        for (k, v) in &map {
+        for (i, d) in st.devices.iter().enumerate() {
             tx.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2)",
-                params![k, v.to_string()],
+                "INSERT INTO devices (name, pos, hash, created, profile) VALUES (?1,?2,?3,?4,?5)",
+                params![d.name, i as i64, d.hash, d.created as i64, d.profile],
             )
             .map_err(err)?;
         }
@@ -158,5 +479,116 @@ impl Backend for SqliteBackend {
         )
         .map_err(err)?;
         tx.commit().map_err(err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn voll() -> State {
+        let mut st: State = toml::from_str(
+            r#"
+legacy_off = true
+upstream = "quad9"
+dismissed = ["a", "b"]
+block_response = "null"
+[oidc]
+issuer = "https://auth"
+[[users]]
+id = "anna"
+hash = "h"
+oidc = "sub1"
+max_profiles = 3
+[[schedules]]
+id = "abends"
+name = "Abends"
+days = 31
+from = 1080
+to = 1200
+[[profiles]]
+id = "standard"
+name = "Standard"
+categories = ["ads", "malware"]
+services = ["tiktok"]
+rebinding = true
+rules = [{ kind = "deny", pattern = "x.com" }, { kind = "allow", pattern = "y.com" }]
+lists = [{ name = "L", url = "https://l", enabled = true }]
+timings = [{ id = "tiktok", schedule = "abends", invert = true }]
+[profiles.safesearch]
+google = true
+youtube = 2
+[[profiles]]
+id = "kind"
+name = "Kind"
+owner = "anna"
+kid = true
+[[devices]]
+name = "pixel"
+hash = "ab"
+created = 5
+profile = "kind"
+"#,
+        )
+        .unwrap();
+        st.migrate();
+        st
+    }
+
+    #[test]
+    fn roundtrip_ueber_echte_tabellen() {
+        let d = std::env::temp_dir().join(crate::auth::random_hex(8));
+        let mut b = SqliteBackend::open(&d.join("t.db")).unwrap();
+        assert!(b.load().unwrap().is_none());
+        let st = voll();
+        b.save(&st).unwrap();
+        let back = b.load().unwrap().unwrap();
+        assert_eq!(
+            toml::to_string(&back).unwrap(),
+            toml::to_string(&st).unwrap()
+        );
+        let n: i64 = b
+            .conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(n, 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn kaputte_verweise_werden_repariert_statt_abgelehnt() {
+        let d = std::env::temp_dir().join(crate::auth::random_hex(8));
+        let mut b = SqliteBackend::open(&d.join("t.db")).unwrap();
+        let mut st = voll();
+        st.devices[0].profile = "gibt-es-nicht".into();
+        st.profiles[1].owner = Some("niemand".into());
+        let dup = st.profiles[0].rules[0].clone();
+        st.profiles[0].rules.push(dup);
+        b.save(&st).unwrap();
+        let back = b.load().unwrap().unwrap();
+        assert_eq!(back.devices[0].profile, "standard");
+        assert_eq!(back.profiles[1].owner, None);
+        assert_eq!(back.profiles[0].rules.len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn datenbank_lehnt_doppelte_namen_ab() {
+        let d = std::env::temp_dir().join(crate::auth::random_hex(8));
+        let b = SqliteBackend::open(&d.join("t.db")).unwrap();
+        b.conn
+            .execute("INSERT INTO profiles (id,pos,name,kid,ss_google,ss_bing,ss_duckduckgo,ss_youtube) VALUES ('p',0,'P',0,0,0,0,0)", [])
+            .unwrap();
+        let ins = "INSERT INTO devices (name,pos,hash,created,profile) VALUES ('d',0,'h',0,'p')";
+        b.conn.execute(ins, []).unwrap();
+        assert!(b.conn.execute(ins, []).is_err());
+        assert!(
+            b.conn
+                .execute("INSERT INTO devices (name,pos,hash,created,profile) VALUES ('e',1,'h',0,'weg')", [])
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
