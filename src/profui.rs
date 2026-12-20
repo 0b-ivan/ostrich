@@ -159,6 +159,29 @@ pub fn profiles_page(st: &State, error: Option<&str>) -> Resp {
                 format!("<a class=\"btn sm\" href=\"/profiles/confirm?id={q}\">[ Löschen ]</a>")
             }
         ));
+        let mut opts = format!(
+            "<option value=\"\"{}>Vorgabe des Servers</option>",
+            if p.upstream.is_none() {
+                " selected"
+            } else {
+                ""
+            }
+        );
+        for (k, l) in crate::views::UPSTREAM_LABELS {
+            opts.push_str(&format!(
+                "<option value=\"{k}\"{}>{}</option>",
+                if p.upstream.as_deref() == Some(k) {
+                    " selected"
+                } else {
+                    ""
+                },
+                esc(l)
+            ));
+        }
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/profiles/upstream\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Upstream<select name=\"upstream\">{opts}</select></label><button class=\"btn sm\">[ Speichern ]</button></form>",
+            esc(&p.id)
+        ));
         body.push_str(&format!(
             "<form method=\"post\" action=\"/profiles/rename\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Name<input name=\"name\" value=\"{}\" maxlength=\"30\" required></label><button class=\"btn sm\">[ Umbenennen ]</button></form></section>",
             esc(&p.id),

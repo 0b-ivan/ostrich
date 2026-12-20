@@ -1244,6 +1244,27 @@ pub const UPSTREAM_PRESETS: &[(&str, &str)] = &[
     ("unbound", "dns://127.0.0.1:5335"),
 ];
 
+/// Beschriftung der Voreinstellungen in der Oberfläche.
+pub const UPSTREAM_LABELS: [(&str, &str); 5] = [
+    ("quad9", "Quad9 (filtert Schadseiten)"),
+    ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
+    ("cloudflare", "Cloudflare (ohne Filter)"),
+    ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
+    (
+        "unbound",
+        "Unbound (lokal, fragt selbst nach, kein Anbieter)",
+    ),
+];
+
+/// Auswahl eines Profils: Nummer (ab 1, für den Cache-Schlüssel) und Adresse. Nur feste Voreinstellungen,
+/// nie eine frei eingegebene Adresse (sonst könnte jeder Nutzer den Server beliebige Ziele abfragen lassen).
+pub fn preset_choice(key: &str) -> Option<(u8, String)> {
+    UPSTREAM_PRESETS
+        .iter()
+        .position(|(k, _)| *k == key)
+        .map(|i| (i as u8 + 1, UPSTREAM_PRESETS[i].1.to_string()))
+}
+
 pub fn preset_url(key: &str) -> Option<&'static str> {
     UPSTREAM_PRESETS
         .iter()
@@ -1255,16 +1276,7 @@ pub fn preset_url(key: &str) -> Option<&'static str> {
 /// unter der Auswahl und erscheint, wenn „Eigene Adresse“ gewählt ist (CSS, ohne Skript).
 fn upstream_fields(app: &App) -> String {
     let st = app.upstream.status_full();
-    let names = [
-        ("quad9", "Quad9 (filtert Schadseiten)"),
-        ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
-        ("cloudflare", "Cloudflare (ohne Filter)"),
-        ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
-        (
-            "unbound",
-            "Unbound (lokal, fragt selbst nach, kein Anbieter)",
-        ),
-    ];
+    let names = UPSTREAM_LABELS;
     let row = |title: &str, name: &str, cur: Option<&crate::upstream::TargetStatus>| {
         let preset = cur.and_then(|c| UPSTREAM_PRESETS.iter().find(|(_, u)| *u == c.url));
         let mut o = String::new();

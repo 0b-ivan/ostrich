@@ -77,6 +77,7 @@ fn cache_format_und_restlaufzeit_nach_neustart() {
         qtype: 1,
         qclass: 1,
         dnssec: false,
+        up: 0,
     };
     let Lookup::Fresh { wire, .. } = cache.get(&key, 2, now) else {
         panic!("Treffer fehlt")

@@ -1661,6 +1661,31 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             }
             redirect("/profiles", None)
         }
+        (Method::POST, "/profiles/upstream") => {
+            let id = f("id").to_string();
+            // Nur feste Voreinstellungen, nie eine freie Adresse. Leer = Vorgabe des Servers.
+            let choice = f("upstream").to_string();
+            let up = if choice.is_empty() {
+                None
+            } else if crate::views::preset_choice(&choice).is_some() {
+                Some(choice)
+            } else {
+                return redirect("/profiles?fehler=fehler", None);
+            };
+            if app
+                .store
+                .update(|s| {
+                    if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
+                        p.upstream = up;
+                    }
+                })
+                .is_err()
+            {
+                return redirect("/profiles?fehler=fehler", None);
+            }
+            app.apply_rules();
+            redirect("/profiles", None)
+        }
         (Method::GET, "/profiles/confirm") => crate::profui::delete_confirm(
             &view_state(&app),
             query.get("id").map(String::as_str).unwrap_or(""),
