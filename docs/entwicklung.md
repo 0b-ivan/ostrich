@@ -67,6 +67,7 @@ Ziel auf Linux x86_64 bei freier CPU sind p50 unter 25 µs und p95 unter 80 µs.
 
 - Bei jedem PR und auf main laufen Format, Clippy und Tests. Danach laufen Compose, Playwright, Fuzzing und Abdeckung parallel. Der Docker-Build nutzt den Cache des Image-Workflows. Die CI hält die Bilder sieben Tage vor.
 - Bei PRs mit Änderungen an Cargo.toml, Cargo.lock oder dem Prüfablauf selbst laufen zusätzlich Audit und Deny. Beide Workflows lassen sich auch von Hand starten.
+- Der Workflow „Release-Tag“ legt bei neuer Version in `Cargo.toml` den Tag an und stößt den Release-Workflow an. Das Image bekommt `latest` und `X.Y.Z` erst, wenn Tests und Rauchtest bestanden sind. Aus `main` kommt nur der Tag `main` (und die SHA), aus `staging` der Tag `staging`.
 - Bei einem Tag `v*` baut die CI Binaries und ein Multi-Arch-Image für amd64 und arm64. Sie prüft beide Binaries per DoH, arm64 unter QEMU. Das Image liegt unter `ghcr.io/0b-ivan/ostrich`, die Archive und Prüfsummen im GitHub-Release.
 
 ## Versionen und Releases

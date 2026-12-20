@@ -1,16 +1,31 @@
 name: Release
 
-# Läuft nur bei einem Tag v*. Es wird nichts automatisch getaggt.
+# Läuft bei einem Tag v* (von Hand gesetzt) und wird vom Workflow „Release-Tag“ angestoßen, weil Tags, die mit
+# dem Workflow-Token entstehen, keine anderen Workflows auslösen. Erst nach Tests und Rauchtest bekommt das
+# Image die Tags `X.Y.Z` und `latest`.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+
   build:
     name: Binary ${{ matrix.dir }}
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,15 +128,17 @@ jobs:
             tar -C "$d" -czf "out/ostrich-${GITHUB_REF_NAME}-$n.tar.gz" ostrich
           done
           (cd out && sha256sum *.tar.gz > SHA256SUMS)
-          prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
-          {
-            echo "## Änderungen"
-            if [ -n "$prev" ]; then git log --no-merges --pretty='- %s' "$prev..${GITHUB_REF_NAME}"; else git log --no-merges --pretty='- %s' "${GITHUB_REF_NAME}"; fi
-            echo
-            echo "Image: \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/ostrich:${GITHUB_REF_NAME#v}\`"
-          } > CHANGELOG.md
+          v="${GITHUB_REF_NAME#v}"
+          # Notizen aus dem Abschnitt der Version in CHANGELOG.md, sonst aus den Commit-Titeln.
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+            echo "## Änderungen" > notes.md
+            if [ -n "$prev" ]; then git log --no-merges --pretty='- %s' "$prev..${GITHUB_REF_NAME}" >> notes.md; else git log --no-merges --pretty='- %s' "${GITHUB_REF_NAME}" >> notes.md; fi
+          fi
+          printf '\nImage: `ghcr.io/%s/ostrich:%s`\n' "${GITHUB_REPOSITORY_OWNER}" "$v" >> notes.md
       - uses: softprops/action-gh-release@v2
         with:
-          body_path: CHANGELOG.md
+          body_path: notes.md
           files: out/*
           prerelease: ${{ contains(github.ref_name, '-') }}

@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   tag:
@@ -31,3 +32,5 @@ jobs:
             exit 1
           fi
           gh release create "$tag" --target "$GITHUB_SHA" --title "Ostrich $tag" --notes-file notes.md
+          # Tags, die mit dem Workflow-Token entstehen, lösen den Release-Workflow nicht aus: also von Hand anstoßen.
+          gh workflow run release.yml --ref "$tag"
