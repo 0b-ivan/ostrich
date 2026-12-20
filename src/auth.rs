@@ -159,6 +159,17 @@ impl Sessions {
         g.retain(|_, (_, _, s, _)| s != sub);
         n - g.len()
     }
+    /// Bei einer neuen Anmeldung: ältere Sitzungen derselben `sub` mit anderer Rolle beenden. Wurde jemand
+    /// zurückgestuft (oder befördert), gilt das so sofort auch für Browser, die noch eine alte Sitzung haben.
+    pub fn drop_sub_other_role(&self, sub: &str, who: &Option<String>) -> usize {
+        if sub.is_empty() {
+            return 0;
+        }
+        let mut g = self.0.lock().unwrap();
+        let n = g.len();
+        g.retain(|_, (_, w, s, _)| s != sub || w == who);
+        n - g.len()
+    }
     /// Wer ist angemeldet? Äußeres `None` = keine gültige Sitzung, inneres `None` = Admin.
     pub fn who(&self, token: &str, now: u64) -> Option<Option<String>> {
         self.0
@@ -215,6 +226,19 @@ mod tests {
         let text = hex(&bytes);
         assert!(text.bytes().all(|b| !b.is_ascii_uppercase()));
         assert_eq!(unhex(&text), Some(bytes));
+    }
+
+    #[test]
+    fn neue_anmeldung_beendet_sitzungen_mit_anderer_rolle() {
+        let s = Sessions::default();
+        let admin = s.create_as(100, None, "sub1", Some("a".into()));
+        let member = s.create_as(100, Some("m".into()), "sub1", None);
+        let other = s.create_as(100, None, "sub2", Some("b".into()));
+        // sub1 meldet sich jetzt als Mitglied an: die Admin-Sitzung von sub1 endet, die anderen bleiben.
+        assert_eq!(s.drop_sub_other_role("sub1", &Some("m".into())), 1);
+        assert!(s.who(&admin, 101).is_none());
+        assert!(s.who(&member, 101).is_some());
+        assert!(s.who(&other, 101).is_some());
     }
 
     #[test]

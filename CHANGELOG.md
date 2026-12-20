@@ -8,6 +8,19 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 ### Hinzugefügt
 - Empfehlung „auf Unbound umschalten“ auch je Profil: Ostrich legt Unbound die eigenen meistgefragten Domains eines Profils vor (aus dessen Log der letzten 7 Tage, höchstens 150, mindestens 30) und vergleicht stichprobenweise mit dem Upstream des Profils. Ist Unbound nach mindestens 30 Minuten und 30 Proben zu 98 % antwortbereit und höchstens 1,25 × so langsam + 10 ms, erscheint die Meldung in der Glocke des Nutzers mit dem Knopf „Profil auf Unbound umschalten“ (setzt den Upstream des Profils). Ohne Log gibt es keine Empfehlung. Die Domains stehen nirgends in der Oberfläche. Kinderprofile sind ausgenommen.
 
+### Geändert
+- Karten-Zoom ruhiger: kleinere Stufen bei [+]/[−] (×1,25), Doppelklick ×1,5, Mausrad und Pinch weich und begrenzt. Das Mausrad zoomt nur nach einem Klick in die Karte oder mit Strg/Cmd, sonst scrollt die Seite.
+- Der Reiter „Übersicht“ heißt jetzt „Statistik“ und hat keine zweite Leiste mehr. Die Karte steht auf der Startseite (mit Zoom, Zeitraum, Live und allen Feldern), der Unterreiter „Karte“ entfällt. Die Seite `/map` bleibt für die Karte selbst erhalten.
+- Statistik und Start rechnen die Ersparnis für Nutzer aus den Profil-Zählern, wie die Tabelle darunter. Vorher passten Kachel und Tabelle nicht zusammen, wenn ein Gerät früher unter anderem Namen lief (zum Beispiel vor dem Umstieg auf zufällige Kennungen): Der Rest steht jetzt als Zeile „Frühere Geräte“ in der Tabelle.
+- Log verdichtet: Gleiche Anfragen derselben Domain vom selben Gerät mit gleicher Aktion innerhalb von 2 Minuten stehen in einer Zeile mit Zähler („A, AAAA, HTTPS · ×3“) statt in mehreren. Wechselt die Aktion (erlaubt, geblockt), beginnt eine neue Zeile.
+- Statistik ruhiger: Oben stehen die Zahlen, Ersparnis, das Anfragen-Diagramm und die Ranglisten. Antwortzeit, Verteilung, Upstream und die Nebenwerte sind unter „Technik“ eingeklappt. Die Kachel „Gespart“ zeigt ohne Werbe-Blocks „noch keine Werbe-Blocks“ statt einer Spanne von 0.
+- Das Nutzer-Menü oben rechts nennt oben das Konto (Anmeldename) und die Rolle („Admin“ oder „Nutzer“). So sieht man, als wer man angemeldet ist, auch wenn zwei Konten denselben Anzeigenamen haben.
+- Das SSO-Log nennt je Anmeldung den Anfang der `sub` und die Rolle (`oidc: Konto (sub …) als Admin`), ohne Namen oder Mail. Zusammen mit der Zeile davor mit den Gruppen und dem Namen im Nutzer-Menü zeigt das, wer sich angemeldet hat.
+
+### Behoben
+- Karte: Geräte tragen ihren Namen („iphone-15-pro“) statt der internen Kennung, auf der Karte, im Hover-Text und in der Geräteauswahl.
+- Meldet sich dieselbe SSO-Person neu an und hat jetzt eine andere Rolle (zurückgestuft oder befördert), enden ihre älteren Sitzungen mit der alten Rolle sofort. Vorher blieben sie bis zu 12 Stunden gültig.
+
 ## [0.7.0] - 2026-12-20
 
 ### Wichtig beim Update

@@ -89,7 +89,10 @@ pub struct Target {
 }
 
 pub struct Client {
+    /// Interne Kennungen der Geräte (für Auswahl und Verknüpfung, nie zur Anzeige).
     pub names: Vec<String>,
+    /// Anzeigenamen, gleiche Reihenfolge wie `names`.
+    pub labels: Vec<String>,
     pub city: String,
     pub lat: f32,
     pub lon: f32,
@@ -356,7 +359,7 @@ pub fn render(sc: &Scene) -> String {
             2.0 * h,
             2.0 * h,
             if sel { " sel" } else { "" },
-            esc(&c.names.join(", ")),
+            esc(&c.labels.join(", ")),
             esc(&if c.city.is_empty() {
                 "Land".to_string()
             } else {
@@ -365,10 +368,10 @@ pub fn render(sc: &Scene) -> String {
             if c.coarse { ", nur grob" } else { "" }
         );
         if wide {
-            let text = match c.names.len() {
+            let text = match c.labels.len() {
                 0 => String::new(),
-                1 => c.names[0].clone(),
-                n => format!("{} +{}", c.names[0], n - 1),
+                1 => c.labels[0].clone(),
+                n => format!("{} +{}", c.labels[0], n - 1),
             };
             pl.label(
                 p.0,
@@ -518,7 +521,8 @@ mod tests {
             age: 10,
         }];
         let c = [Client {
-            names: vec!["mac<book".into()],
+            names: vec!["tp7g7hqncrc3".into()],
+            labels: vec!["mac<book".into()],
             city: "Berlin".into(),
             lat: 52.5,
             lon: 13.4,
@@ -539,8 +543,14 @@ mod tests {
         assert!(s.contains("OSTRICH · FALKENSTEIN"));
         assert!(s.contains("class=\"a cl old\""));
         assert!(s.contains("class=\"a hot\""));
-        assert!(s.contains("data-t=\"Ashburn|US\"") && s.contains("data-d=\"mac&lt;book\""));
+        assert!(s.contains("data-t=\"Ashburn|US\"") && s.contains("data-d=\"tp7g7hqncrc3\""));
         assert!(s.contains("mac&lt;book"));
+        // Angezeigt wird der Name des Geräts, nie die interne Kennung (nur im data-Attribut).
+        assert!(
+            !s.replace("data-d=\"tp7g7hqncrc3\"", "")
+                .replace("dev=tp7g7hqncrc3", "")
+                .contains("tp7g7hqncrc3")
+        );
         assert!(!s.contains("mac<book"));
         assert!(s.contains("class=\"rough\""));
     }
