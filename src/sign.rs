@@ -66,7 +66,7 @@ enum Key {
 
 impl Key {
     fn parse(pem: &Path) -> Result<Self, String> {
-        let der = PrivateKeyDer::from_pem_file(pem).map_err(|e| format!("{pem:?}: {e}"))?;
+        let der = PrivateKeyDer::from_pem_file(pem).map_err(|_| "Schlüsseldatei nicht lesbar")?;
         let rng = SystemRandom::new();
         let bytes = der.secret_der();
         if let Ok(k) = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, bytes, &rng) {
@@ -132,7 +132,7 @@ pub fn sign_or_plain(cfg: &Config, xml: String) -> Vec<u8> {
     match sign_profile(xml.as_bytes(), &cert, &key) {
         Ok(der) => der,
         Err(e) => {
-            eprintln!("profil: Signatur fehlgeschlagen, liefere unsigniert aus: {e}");
+            eprintln!("profil: Signatur fehlgeschlagen, liefere unsigniert aus ({e})");
             xml.into_bytes()
         }
     }
@@ -142,11 +142,12 @@ pub fn sign_or_plain(cfg: &Config, xml: String) -> Vec<u8> {
 /// (Blatt zuerst), `key_pem` der zugehörige private Schlüssel.
 pub fn sign_profile(content: &[u8], chain_pem: &Path, key_pem: &Path) -> Result<Vec<u8>, String> {
     let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(chain_pem)
-        .map_err(|e| format!("{chain_pem:?}: {e}"))?
+        .map_err(|_| "Zertifikatsdatei nicht lesbar")?
         .collect::<Result<_, _>>()
-        .map_err(|e| format!("{chain_pem:?}: {e}"))?;
+        .map_err(|_| "Zertifikatsdatei nicht lesbar")?;
     let leaf = chain.first().ok_or("Zertifikatskette leer")?;
-    let (_, x509) = x509_parser::parse_x509_certificate(leaf).map_err(|e| e.to_string())?;
+    let (_, x509) =
+        x509_parser::parse_x509_certificate(leaf).map_err(|_| "Zertifikat nicht lesbar")?;
     let key = Key::parse(key_pem)?;
     let (hash_oid, sig_oid, null, digest_alg) = key.algs();
 
