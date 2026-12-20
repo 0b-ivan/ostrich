@@ -234,7 +234,7 @@ pub struct Plan {
     pub warnings: Vec<String>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct Count {
     new: usize,
     replaced: usize,
@@ -556,7 +556,7 @@ pub async fn plan(
                 match crate::upstream::validate_upstream(f, 200).await {
                     Ok(f) => ok.push(f),
                     Err(_) => {
-                        warn.push("Ein Ausweichziel aus der Datei ist ungültig und fehlt".into())
+                        warn.push("Ein Ausweichziel aus der Datei ist ungültig und fehlt".into());
                     }
                 }
             }

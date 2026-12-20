@@ -27,7 +27,10 @@ pub fn start() {
 }
 
 pub fn uptime() -> Duration {
-    START.get().map(|s| s.elapsed()).unwrap_or_default()
+    START
+        .get()
+        .map(std::time::Instant::elapsed)
+        .unwrap_or_default()
 }
 
 /// Wert einer Zeile wie `VmRSS:   12345 kB` aus `/proc/self/status`.

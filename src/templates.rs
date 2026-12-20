@@ -61,7 +61,7 @@ const FOKUS_DIENSTE: [&str; 10] = [
 ];
 
 fn ids(v: &[&str]) -> Vec<String> {
-    v.iter().map(|s| s.to_string()).collect()
+    v.iter().map(std::string::ToString::to_string).collect()
 }
 
 /// Das Profil aus der Vorlage (ohne Kennung, Name und Besitzer). Legt bei Bedarf den Zeitplan „Arbeitszeit“ an.

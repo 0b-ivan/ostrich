@@ -148,7 +148,7 @@ pub fn sso_page(
     let mut o = String::from("<div class=\"row\"><h1>SSO</h1></div>");
     if let Some(m) = q.get("m") {
         let (ok, text) = match m.as_str() {
-            "ok" => (true, "Gespeichert.".to_string()),
+            "ok" | "pw" => (true, "Gespeichert.".to_string()),
             "reset" => (
                 true,
                 "Zurückgesetzt. Es gelten die Werte aus der Konfigurationsdatei.".into(),
@@ -159,7 +159,6 @@ pub fn sso_page(
                 "Verbindungstest fehlgeschlagen: ".to_string()
                     + q.get("e").map(String::as_str).unwrap_or(""),
             ),
-            "pw" => (true, "Gespeichert.".to_string()),
             "pwsperre" => (false, "Nicht abgeschaltet: Das geht nur, wenn SSO läuft und du gerade per SSO angemeldet bist.".into()),
             "eingabe" => (
                 false,

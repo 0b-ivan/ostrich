@@ -200,7 +200,7 @@ fn days_in_month(y: i64, m: u32) -> u32 {
 
 impl Rule {
     /// Lokale Sekunden seit Epoche des Wechsels im Jahr `y`.
-    fn local_switch(&self, y: i64, r: (u32, u32, u32, i64)) -> i64 {
+    fn local_switch(y: i64, r: (u32, u32, u32, i64)) -> i64 {
         let (m, w, d, secs) = r;
         let first = days_from_civil(y, m, 1);
         let wd = (first + 4).rem_euclid(7) as u32;
@@ -216,8 +216,8 @@ impl Rule {
             return self.std;
         }
         let (y, _, _) = crate::querylog::civil((ts + self.std as i64).max(0) as u64);
-        let start = self.local_switch(y, self.start) - self.std as i64;
-        let end = self.local_switch(y, self.end) - self.dst as i64;
+        let start = Self::local_switch(y, self.start) - self.std as i64;
+        let end = Self::local_switch(y, self.end) - self.dst as i64;
         let dst = if start < end {
             ts >= start && ts < end
         } else {
@@ -234,7 +234,7 @@ fn parse_posix(s: &str) -> Option<Rule> {
             let i = r.find('>')?;
             return Some(&r[i + 1..]);
         }
-        let n = s.chars().take_while(|c| c.is_ascii_alphabetic()).count();
+        let n = s.chars().take_while(char::is_ascii_alphabetic).count();
         if n < 3 {
             return None;
         }

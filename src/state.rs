@@ -358,7 +358,7 @@ mod tests {
             st.std_mut().rules.push(Rule {
                 kind: RuleKind::Deny,
                 pattern: "x.com".into(),
-            })
+            });
         })
         .unwrap();
         s.update(|st| {
@@ -366,7 +366,7 @@ mod tests {
                 name: "L".into(),
                 url: "https://l".into(),
                 enabled: true,
-            })
+            });
         })
         .unwrap();
         let s2 = Store::open(p.clone(), State::default()).unwrap();

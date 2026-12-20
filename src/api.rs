@@ -25,6 +25,7 @@ fn err(code: StatusCode, msg: &str) -> (StatusCode, String) {
     (code, json!({ "error": msg }).to_string())
 }
 
+#[allow(clippy::needless_pass_by_value)] // Aufrufer übergeben fast immer ein frisches `json!`
 fn ok(v: Value) -> (StatusCode, String) {
     (StatusCode::OK, v.to_string())
 }
@@ -479,7 +480,7 @@ pub async fn handle(
                         s.schedules.push(sc);
                     }
                 }
-                s.profiles.push(new)
+                s.profiles.push(new);
             });
             if saved.is_err() {
                 return err(

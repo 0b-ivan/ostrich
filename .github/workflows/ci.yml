@@ -83,3 +83,34 @@ jobs:
           for target in dns doh; do
             cargo +nightly fuzz run --dev --target x86_64-unknown-linux-gnu "$target" -- -max_total_time=10 -max_len=6000
           done
+
+  coverage:
+    name: Abdeckung
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      # Kein festes Ziel: die Untergrenze schützt nur vor Rückschritt. Gemessen am 20.12.2026: 47,6 % der Zeilen.
+      - run: |
+          cargo llvm-cov --locked --lcov --output-path lcov.info --fail-under-lines 45
+          {
+            echo "### Abdeckung"
+            echo '```'
+            cargo llvm-cov report --summary-only | awk 'NR==1 || /TOTAL/' | cut -c1-200
+            echo '```'
+            echo "Untergrenze: 45 % der Zeilen (nur Schutz vor Rückschritt)."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abdeckung
+          path: lcov.info
+          retention-days: 14

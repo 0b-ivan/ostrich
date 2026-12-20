@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Qualitätsprüfungen: `deny.toml` mit Lizenzprüfung (nur freizügige Lizenzen), CodeQL für Rust und Workflows, Abdeckung im PR mit Untergrenze gegen Rückschritt, nächtliches Fuzzing (10 Minuten je Ziel, Funde als Artefakt), ausgewählte Pedantic-Lints in Clippy.
+
 ## [0.5.2] - 2026-12-20
 
 ### Hinzugefügt
