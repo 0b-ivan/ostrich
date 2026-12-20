@@ -267,7 +267,10 @@ pub fn delete_confirm(id: &str) -> Resp {
 /// Seite „Konto“ (Mitglied): Passwort und Log-Sichtbarkeit.
 pub fn account_page(st: &State, user: &str, msg: Option<&str>) -> Resp {
     let u = st.users.iter().find(|u| u.id == user);
-    let mut o = format!("<div class=\"row\"><h1>Konto: {}</h1></div>", esc(user));
+    let mut o = format!(
+        "<div class=\"row\"><h1>Einstellungen</h1></div><p class=\"mute\">Angemeldet als {}.</p>",
+        esc(user)
+    );
     match msg {
         Some("ok") => o.push_str("<p class=\"notice\">Gespeichert.</p>"),
         Some("falsch") => o.push_str("<p class=\"notice\">Altes Passwort falsch.</p>"),
@@ -279,11 +282,15 @@ pub fn account_page(st: &State, user: &str, msg: Option<&str>) -> Resp {
     }
     let share = u.is_some_and(|u| u.share_log);
     o.push_str(&format!(
-        "<h2>Log</h2><form method=\"post\" action=\"/account/share\" class=\"fields\"><label><input type=\"checkbox\" name=\"share\" value=\"1\"{}> Der Admin darf meine Abfragen (Domains) sehen. Ohne Haken sieht er nur Zähler. Kinderprofile sieht er immer.</label><button class=\"btn\">[ Speichern ]</button></form>",
+        "<h2>Log</h2><form method=\"post\" action=\"/account/share\" class=\"fields\"><label class=\"chk\"><input type=\"checkbox\" name=\"share\" value=\"1\"{}><span>Der Admin darf meine Abfragen (Domains) sehen. Ohne Haken sieht er nur Zähler. Kinderprofile sieht er immer.</span></label><button class=\"btn\">[ Speichern ]</button></form>",
         if share { " checked" } else { "" }
     ));
-    o.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/account/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort (mindestens 10 Zeichen)<input name=\"new\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
-    page("account", "Konto", &o, true)
+    if u.is_some_and(|u| !u.oidc.is_empty()) {
+        o.push_str("<h2>Anmeldung</h2><p class=\"mute\">Du meldest dich über SSO an. Passwort und zweiter Faktor verwaltest du beim Anmeldeserver.</p>");
+    } else {
+        o.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/account/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort (mindestens 10 Zeichen)<input name=\"new\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
+    }
+    page("account", "Einstellungen", &o, true)
 }
 
 #[cfg(test)]
