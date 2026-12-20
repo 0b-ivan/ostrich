@@ -5,8 +5,6 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
-## [0.5.8] - 2026-12-20
-
 ### Behoben
 - Sicherheit: Die globale Login-Sperre (30 Fehlversuche von beliebigen Adressen) konnte jeder auslösen und damit den Admin 15 Minuten aussperren. Gesperrt wird nur noch je Adresse (5 Fehlversuche). Bei vielen Fehlversuchen von vielen Adressen wird jeder weitere Fehlversuch stärker gebremst (4 statt 1 Sekunde). Ein erfolgreicher Login setzt die Zählung der Adresse zurück.
 - Sicherheit: Die Antwortzeit beim Login verriet, ob ein Benutzername existiert. Bei unbekanntem Namen wird jetzt gegen einen Dummy-Hash gerechnet.
