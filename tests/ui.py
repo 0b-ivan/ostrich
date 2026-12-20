@@ -127,11 +127,21 @@ def notices(page, admin):
     expect(page.locator('form[action="/notices/updates"] button')).to_have_text("[ Ausschalten ]")
 
 
+def fold(page, name):
+    """Klappt einen Abschnitt der Listen-Seite auf, falls er nach dem Neuladen zu ist."""
+    closed = page.locator(f"details#f-{name}:not([open]) > summary")
+    if closed.count():
+        closed.click()
+
+
 def lists(page, folder):
     page.get_by_role("link", name="Filter").click()
     page.get_by_role("link", name="Listen").click()
     category(page, "Werbung und Tracker", "werbung", "/lists")
 
+    # Abschnitte merken sich ihren Zustand im Browser und bleiben nach dem Neuladen offen.
+    fold(page, "zeitplaene")
+    fold(page, "dienste")
     page.locator(".sched").get_by_label("Name").fill("Abends")
     page.locator(".sched button").click()
     page.get_by_text("Soziale Netzwerke", exact=True).click()
@@ -140,6 +150,7 @@ def lists(page, folder):
     expect(service.locator(".tgl")).to_have_attribute("aria-pressed", "true")
     service.get_by_label("Zeitplan").select_option(label="nur Abends")
     expect(service.locator(".cstat")).to_contain_text("gesperrt nur")
+    fold(page, "suche")
     google = page.locator("li.cat", has_text="Google").get_by_role("button")
     google.click()
     expect(google).to_have_attribute("aria-pressed", "true")
