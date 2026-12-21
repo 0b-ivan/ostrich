@@ -106,13 +106,15 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
         }
     );
     let pause = if s.enabled && s.configured {
+        let now_btn = "<form method=\"post\" action=\"/ai/action\" class=\"inline\"><input type=\"hidden\" name=\"action\" value=\"now\"><button class=\"btn\">".to_string() + tx("[ Jetzt einordnen ]") + "</button></form>";
         let (a, l) = if s.running {
             ("stop", tx("[ Pausieren (Not-Aus) ]"))
         } else {
             ("start", tx("[ Fortsetzen ]"))
         };
         format!(
-            "<form method=\"post\" action=\"/ai/action\" class=\"inline\"><input type=\"hidden\" name=\"action\" value=\"{a}\"><button class=\"btn\">{l}</button></form>"
+            "{}<form method=\"post\" action=\"/ai/action\" class=\"inline\"><input type=\"hidden\" name=\"action\" value=\"{a}\"><button class=\"btn\">{l}</button></form>",
+            if s.running { now_btn } else { String::new() }
         )
     } else {
         String::new()

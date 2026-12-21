@@ -260,6 +260,7 @@ pub struct Ai {
     set: RwLock<Settings>,
     loaded: AtomicBool,
     models: Mutex<(u64, Vec<Model>)>,
+    kick: tokio::sync::Notify,
 }
 
 fn open_db(dir: &Path) -> Result<rusqlite::Connection, String> {
@@ -289,6 +290,7 @@ impl Ai {
             set: RwLock::default(),
             loaded: AtomicBool::new(false),
             models: Mutex::default(),
+            kick: tokio::sync::Notify::new(),
         };
         if let Ok(t) = std::fs::read_to_string(ai.dir.join(SETTINGS_FILE)) {
             match serde_json::from_str::<Settings>(&t) {
@@ -573,6 +575,16 @@ impl Ai {
             },
             src: Src::Ai,
         })
+    }
+
+    /// Sofort einordnen: Wartezeit nach Fehlern und Fehlerzähler zurücksetzen, den Hintergrundjob wecken.
+    pub fn run_now(&self) {
+        {
+            let mut rt = self.rt.lock().unwrap();
+            rt.pause_until = 0;
+            rt.fails = 0;
+        }
+        self.kick.notify_one();
     }
 
     pub fn is_running(&self) -> bool {
@@ -968,12 +980,20 @@ pub fn parse_response(body: &str, sent_chars: usize) -> Result<(String, u64, i64
     Ok((content, tokens, micro))
 }
 
+/// Wartet `secs` Sekunden oder bis `run_now` den Job weckt.
+async fn nap(app: &App, secs: u64) {
+    tokio::select! {
+        () = tokio::time::sleep(std::time::Duration::from_secs(secs)) => {}
+        () = app.svc.ai.kick.notified() => {}
+    }
+}
+
 /// Hintergrundjob. Prüft bei jedem Durchlauf neu, ob die KI an ist, damit der Schalter in der Oberfläche sofort wirkt.
 pub async fn run(app: std::sync::Arc<App>) {
-    tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+    nap(&app, 120).await;
     loop {
         let wait = step(&app).await;
-        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        nap(&app, wait).await;
     }
 }
 

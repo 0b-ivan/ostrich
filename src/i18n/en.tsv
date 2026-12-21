@@ -1150,3 +1150,4 @@ Schlüssel gültig:	Key valid:
 Schlüssel abgelehnt oder nicht prüfbar:	Key rejected or not testable:
 Bei HTTP 401 oder 402 ist der Schlüssel ungültig oder das Guthaben bei OpenRouter aufgebraucht (es meldet das teils als „User not found“). Prüfe Credits und Keys bei OpenRouter.	With HTTP 401 or 402 the key is invalid or your OpenRouter credit is used up (it sometimes reports that as “User not found”). Check credits and keys at OpenRouter.
 Zeichen	characters
+[ Jetzt einordnen ]	[ Classify now ]

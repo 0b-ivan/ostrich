@@ -1577,6 +1577,10 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             let done = match f("action") {
                 "stop" => app.svc.ai.set_running(false),
                 "start" => app.svc.ai.set_running(true),
+                "now" => {
+                    app.svc.ai.run_now();
+                    Ok(())
+                }
                 "clear" => app.svc.ai.clear(),
                 _ => return redirect("/ai?m=eingabe", None),
             };
@@ -1624,6 +1628,10 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                     }
                 })
                 .is_ok();
+            // Ein neuer Schlüssel oder Endpunkt hebt die Wartezeit nach Fehlern auf.
+            if ok && !delete {
+                app.svc.ai.run_now();
+            }
             // Nach einem neuen Schlüssel oder Endpunkt gleich die Modellliste holen (Fehler sind hier nicht schlimm).
             if ok && !delete && app.svc.ai.models().1.is_empty() {
                 let _ = app.svc.ai.refresh_models(&app.client, &app.cfg).await;
