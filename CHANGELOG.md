@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Code-Scanning (CodeQL) bereinigt: TLS-Fehlermeldungen zum privaten Schlüssel enthalten weder Pfad noch Inhalt (fester Text), die OIDC-Tests nutzen zufällige statt fest eingetragener HMAC-Geheimnisse. Kein Verhaltensunterschied im Betrieb, außer dass das Log bei einem fehlerhaften Schlüssel keinen Pfad mehr nennt.
+
 ## [0.14.0] - 2026-12-21
 
 ### Hinzugefügt

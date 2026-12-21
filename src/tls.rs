@@ -14,18 +14,19 @@ pub fn server_config(
         .map_err(|e| format!("{cert:?}: {e}"))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
+    // Fehlertexte zum Schlüssel sind bewusst fest: nichts aus Pfad oder Inhalt gelangt ins Log.
     let key = PrivateKeyDer::pem_file_iter(key)
-        .map_err(|e| format!("{key:?}: {e}"))?
+        .map_err(|_| "Schlüsseldatei nicht lesbar")?
         .next()
         .ok_or("kein privater Schlüssel gefunden")?
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Schlüsseldatei ungültig")?;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
         .with_no_client_auth()
         .with_single_cert(certs, key)
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Zertifikat und Schlüssel passen nicht zusammen")?;
     cfg.alpn_protocols = alpn.iter().map(|a| a.as_bytes().to_vec()).collect();
     Ok(cfg)
 }
