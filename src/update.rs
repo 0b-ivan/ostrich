@@ -3,6 +3,7 @@
 //! prüft die Version gegen die GitHub-Releases, sichert `data/`, tauscht das Image und rollt bei Fehlschlag
 //! zurück. Sein Ergebnis steht in `data/update/status.json`, sein Lebenszeichen ist die Datei `alive`.
 use crate::admin::esc;
+use crate::i18n::{tx, txf, txh};
 use crate::watch::parse_version;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -102,9 +103,9 @@ pub fn panel(data_dir: &Path, latest: Option<&str>, now: u64) -> String {
             .map(|s| (s.to.as_str(), s.step.as_str()))
             .unwrap_or(("", "Anfrage wartet"));
         h.push_str(&format!(
-            "<meta http-equiv=\"refresh\" content=\"5\"><p><strong>Update{} läuft:</strong> {}. Die Seite lädt sich neu. Ostrich ist beim Neustart kurz nicht erreichbar, DNS-Anfragen kommen für ein paar Sekunden nicht durch.</p>",
-            if to.is_empty() { String::new() } else { format!(" auf {}", esc(to)) },
-            esc(step)
+            "<meta http-equiv=\"refresh\" content=\"5\"><p><strong>{t1}{} {t2}</strong> {}{t3}</p>",
+            if to.is_empty() { String::new() } else { txf(" auf {0}", &[&esc(to)]) },
+            esc(step), t1 = tx("Update"), t2 = tx("läuft:"), t3 = tx(". Die Seite lädt sich neu. Ostrich ist beim Neustart kurz nicht erreichbar, DNS-Anfragen kommen für ein paar Sekunden nicht durch.")
         ));
         return h;
     }
@@ -113,35 +114,38 @@ pub fn panel(data_dir: &Path, latest: Option<&str>, now: u64) -> String {
             && matches!(s.state.as_str(), "ok" | "failed" | "rolledback" | "running")
     }) {
         let (label, hint) = match s.state.as_str() {
-            "ok" => ("Aktualisiert", ""),
-            "rolledback" => ("Zurückgerollt", ""),
+            "ok" => (tx("Aktualisiert"), String::new()),
+            "rolledback" => (tx("Zurückgerollt"), String::new()),
             "running" => (
-                "Hängt",
-                " Der Updater meldet seit über 15 Minuten keinen Fortschritt. Auf dem Server nachsehen: <code>docker compose logs updater</code>.",
+                tx("Hängt"),
+                txh(
+                    " Der Updater meldet seit über 15 Minuten keinen Fortschritt. Auf dem Server nachsehen: <code>docker compose logs updater</code>.",
+                ),
             ),
-            _ => ("Fehlgeschlagen", ""),
+            _ => (tx("Fehlgeschlagen"), String::new()),
         };
         h.push_str(&format!(
-            "<p><strong>Letztes Update ({} → {}): {}.</strong> {}{}</p>",
+            "<p><strong>{t1}{} → {}): {}.</strong> {}{}</p>",
             esc(&s.from),
             esc(&s.to),
             label,
             esc(&s.message),
-            hint
+            hint,
+            t1 = tx("Letztes Update (")
         ));
     }
     let newer = latest.filter(|l| is_newer(l, crate::VERSION));
     if let Some(l) = newer.map(|l| l.trim_start_matches('v')) {
         if alive {
             h.push_str(&format!(
-                "<form method=\"post\" action=\"/update/start\"><input type=\"hidden\" name=\"version\" value=\"{0}\"><button class=\"btn\">[ Auf {0} aktualisieren ]</button></form><p class=\"mute\">Ostrich wird dafür angehalten, <code>data/</code> gesichert und das neue Image gestartet (etwa eine Minute). Wird die neue Version nicht gesund, geht der Updater von selbst auf {1} und die gesicherten Daten zurück. Geändert wird nur das Image, nicht die Dateien in <code>deploy/</code>: Steht in den Release-Notizen eine Änderung dort, vorher auf dem Server <code>git pull</code>.</p>",
+                "<form method=\"post\" action=\"/update/start\"><input type=\"hidden\" name=\"version\" value=\"{0}\"><button class=\"btn\">{t1} {0} {t2}</button></form><p class=\"mute\">{t3} <code>{t4}</code> {t5} {1} {t6} <code>{t7}</code>{t8} <code>{t9}</code>.</p>",
                 esc(l),
-                esc(crate::VERSION)
+                esc(crate::VERSION), t1 = tx("[ Auf"), t2 = tx("aktualisieren ]"), t3 = tx("Ostrich wird dafür angehalten,"), t4 = tx("data/"), t5 = tx("gesichert und das neue Image gestartet (etwa eine Minute). Wird die neue Version nicht gesund, geht der Updater von selbst auf"), t6 = tx("und die gesicherten Daten zurück. Geändert wird nur das Image, nicht die Dateien in"), t7 = tx("deploy/"), t8 = tx(": Steht in den Release-Notizen eine Änderung dort, vorher auf dem Server"), t9 = tx("git pull")
             ));
         } else {
             h.push_str(&format!(
-                "<p class=\"mute\">Der Update-Knopf ist aus: Der Updater-Container läuft nicht. Von Hand: im Verzeichnis <code>deploy</code> <code>git pull</code>, dann in <code>.env</code> <code>OSTRICH_VERSION={}</code> setzen und <code>docker compose pull && docker compose up -d</code>.</p>",
-                esc(l)
+                "<p class=\"mute\">{t1} <code>{t2}</code> <code>{t3}</code>{t4} <code>{t5}</code> <code>OSTRICH_VERSION={}</code> {t6} <code>{t7}</code>.</p>",
+                esc(l), t1 = tx("Der Update-Knopf ist aus: Der Updater-Container läuft nicht. Von Hand: im Verzeichnis"), t2 = tx("deploy"), t3 = tx("git pull"), t4 = tx(", dann in"), t5 = tx(".env"), t6 = tx("setzen und"), t7 = tx("docker compose pull && docker compose up -d")
             ));
         }
     }

@@ -196,7 +196,7 @@ def einrichtungslink(page, link_path):
     android = (
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     )
-    ctx = page.context.browser.new_context(user_agent=android)
+    ctx = page.context.browser.new_context(user_agent=android, locale="de-DE")
     anon = ctx.new_page()
     anon.goto(origin + link_path)
     expect(anon.locator("h1")).to_have_text("Einrichtung")
@@ -271,6 +271,26 @@ def reset_stats(page):
     expect(page.locator(".loglist li:not(.head)")).to_have_count(3)
 
 
+def reduced_motion(page, admin):
+    """Mit „Bewegung reduzieren“ im System laufen weder Animationen noch Übergänge."""
+    probe = """() => {
+        const e = document.createElement('div');
+        e.style.transition = 'color 5s';
+        e.style.animation = 'x 5s infinite';
+        document.body.appendChild(e);
+        const c = getComputedStyle(e);
+        const r = [c.transitionDuration, c.animationName];
+        e.remove();
+        return r;
+    }"""
+    page.goto(admin + "/start")
+    page.emulate_media(reduced_motion="no-preference")
+    assert page.evaluate(probe) == ["5s", "x"]
+    page.emulate_media(reduced_motion="reduce")
+    assert page.evaluate(probe) == ["0s", "none"]
+    page.emulate_media(reduced_motion="no-preference")
+
+
 def check_map(page, admin):
     def set_map(value):
         # Ohne Upstream-Felder löst das Speichern keine externe Testanfrage aus.
@@ -312,7 +332,7 @@ def meldungen_nutzer(page, admin):
         max_redirects=0,
     )
     assert res.status == 303, res.status
-    ctx = page.context.browser.new_context()
+    ctx = page.context.browser.new_context(locale="de-DE")
     m = ctx.new_page()
     m.goto(admin + "/login")
     m.get_by_label("Benutzer").fill("meldeuser")
@@ -359,7 +379,7 @@ def konto_loeschen(page, admin):
             form["kid"] = "1"
         res = page.request.post(admin + "/users/new", headers={"Origin": admin}, form=form, max_redirects=0)
         assert res.status == 303, res.status
-    ctx = page.context.browser.new_context()
+    ctx = page.context.browser.new_context(locale="de-DE")
     m = ctx.new_page()
 
     def login(who):
@@ -428,7 +448,7 @@ def karte_nutzer(page, admin):
         max_redirects=0,
     )
     assert res.status == 303, (res.status, res.headers.get("location"))
-    ctx = page.context.browser.new_context()
+    ctx = page.context.browser.new_context(locale="de-DE")
     m = ctx.new_page()
     m.goto(admin + "/login")
     m.get_by_label("Benutzer").fill("kartenuser")
@@ -517,6 +537,84 @@ def backup(page, folder, admin):
     expect(page.locator(".notice").first).to_contain_text("nicht geklappt")
 
 
+# Reste deutscher Wörter in der englischen Oberfläche: Umlaute und häufige Wörter, die es im Englischen nicht gibt.
+GERMAN = re.compile(
+    r"[äöüÄÖÜß]|\b(?:und|oder|nicht|der|das|ein|eine|einen|für|mit|von|ist|sind|noch|keine?|alle|wird|werden"
+    r"|auf|ohne|nur|dein\w*|Gerät\w*|Anfrage\w*|Regel\w*|Liste\w*|Einstellung\w*|Nutzer|Sicherheit|Schlüssel"
+    r"|Passwort|Fehler|Löschen|Speichern|heute|Tage|Zeitplan\w*)\b"
+)
+
+
+def english_pages(page, admin, doh):
+    post = lambda path, **form: page.request.post(admin + path, headers={"Origin": admin}, form=form, max_redirects=0)
+    post("/settings/save", value="nxdomain", mode="alles", days="7", map="an")
+    post("/schedules/add", name="Abends", **{"from": "18:00", "to": "20:00", "d0": "1"})
+    post("/profiles/new", name="Kinder", **{"from": "standard"})
+    post("/users/new", id="tom", password="abcdefghijkl1")
+    post("/safesearch", id="google", p="standard")
+    location = post("/setup/new", name="handy").headers["location"]
+    pages = ["/start", "/log", "/rules", "/lists", "/security", "/profiles", "/stats", "/stats?tage=7", "/settings",
+             "/settings?rotate=1", "/notices", "/users", "/users/confirm?id=tom", "/sso", "/backup", "/account",
+             "/account/delete", "/map", "/map?server=1", "/setup", "/profiles/confirm?id=standard",
+             "/setup/confirm?action=delete&name=handy", "/setup/confirm?action=rotate&name=handy",
+             "/setup/confirm?action=legacy", "/data/confirm?action=stats", "/data/confirm?action=all",
+             "/log/entry?ts=0&q=www.google.com&t=HTTPS&d=handy"]
+    pages += [re.sub(r"os=\w+", f"os={os_}", location) for os_ in ("apple", "android", "windows", "linux", "browser")]
+    page.goto(admin + pages[-1])
+    path = urlsplit(page.locator('[data-copy*="/dns-query/"]').first.get_attribute("data-copy")).path
+    query(doh, path, 0)
+    post("/rules/add", domain="www.google.com", kind="deny", p="standard", back="/rules")
+    query(doh, path, 3)
+    for url in pages:
+        page.goto(admin + url)
+        page.wait_for_load_state()
+        text = page.locator("body").inner_text()
+        # Texte aus Attributen (Tooltips, Beschriftungen) gehören dazu.
+        attrs = page.evaluate(
+            "() => [...document.querySelectorAll('[title],[aria-label],[placeholder],[alt]')]"
+            ".flatMap(e => [e.title, e.getAttribute('aria-label'), e.placeholder, e.alt])"
+        )
+        text += " ".join(a for a in attrs if a)
+        found = GERMAN.findall(text.replace("bücher.de", ""))
+        assert not found, f"{url}: deutsche Wörter {sorted(set(found))}"
+        assert page.locator("html").get_attribute("lang") == "en"
+
+
+def english(page, admin, doh, password):
+    page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(admin + "/") else r.abort())
+    # Der Browser fragt nach Englisch: Anmeldeseite, Umschalter, Wahl bleibt nach der Anmeldung.
+    page.goto(admin + "/login")
+    expect(page.locator("h1")).to_have_text("Sign in")
+    page.get_by_label("User").fill("admin")
+    page.get_by_label("Password").fill(password)
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Start")
+    english_pages(page, admin, doh)
+    # Umstellen auf Deutsch gilt sofort, bleibt nach Abmelden und Anmelden und überstimmt den Browser.
+    page.goto(admin + "/rules")
+    page.get_by_role("button", name="DE", exact=True).click()
+    expect(page.locator("h1")).to_have_text("Regeln")
+    page.locator("details.user summary").click()
+    page.get_by_role("button", name="Abmelden").click()
+    expect(page.locator("h1")).to_have_text("Anmelden")
+    page.get_by_label("Benutzer").fill("admin")
+    page.get_by_label("Passwort").fill(password)
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Start")
+    # Ohne Cookies zeigt die Anmeldeseite wieder die Browsersprache, nach der Anmeldung gilt die gespeicherte Wahl.
+    page.context.clear_cookies()
+    page.goto(admin + "/login")
+    expect(page.locator("h1")).to_have_text("Sign in")
+    page.get_by_label("User").fill("admin")
+    page.get_by_label("Password").fill(password)
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Start")
+    page.goto(admin + "/rules")
+    expect(page.locator("h1")).to_have_text("Regeln")
+    page.get_by_role("button", name="EN", exact=True).click()
+    expect(page.locator("h1")).to_have_text("Rules")
+
+
 def check(page, folder, admin, doh, password):
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(admin + "/") else r.abort())
     # Den Formularversand prüfen, ohne den externen Listenabruf auszulösen.
@@ -585,6 +683,7 @@ def check(page, folder, admin, doh, password):
     page.reload()
     expect(page.locator(".loglist li:not(.head)")).to_have_count(3)
     expect(page.locator(".loglist li:not(.head)").first).to_contain_text("×2")
+    reduced_motion(page, admin)
     check_map(page, admin)
     meldungen_nutzer(page, admin)
     konto_loeschen(page, admin)
@@ -599,7 +698,9 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
         for width in (1280, 390):
             page = browser.new_page(
-                viewport={"width": width, "height": 844}, has_touch=width == 390
+                viewport={"width": width, "height": 844},
+                has_touch=width == 390,
+                locale="de-DE",
             )
             try:
                 with TemporaryDirectory(dir=TARGET) as tmp:
@@ -616,4 +717,17 @@ if __name__ == "__main__":
             finally:
                 page.close()
             print(f"UI {width} px bestanden")
+        page = browser.new_page(viewport={"width": 1280, "height": 844}, locale="en-US")
+        try:
+            with TemporaryDirectory(dir=TARGET) as tmp:
+                folder = Path(tmp).resolve()
+                with ostrich(folder) as server:
+                    english(page, *server)
+        except Exception as error:
+            frames = traceback.extract_tb(error.__traceback__)
+            frame = next(f for f in reversed(frames) if f.filename == __file__)
+            raise SystemExit(f"UI englisch, {frame.name}, Zeile {frame.lineno} ({type(error).__name__}): {error}") from None
+        finally:
+            page.close()
+        print("UI englisch bestanden")
         browser.close()

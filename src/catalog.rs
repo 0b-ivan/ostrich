@@ -1,6 +1,8 @@
 //! Kategorien (eine gepflegte Liste je Thema, HaGeZi) und Dienste (von Hand gepflegte Domains).
 //! Beides läuft zeitgesteuert durch den Filter; Kategorien laden wie eigene Listen.
 
+use crate::i18n::txk;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     /// Seite „Listen“.
@@ -22,64 +24,72 @@ pub struct Category {
 pub const CATEGORIES: [Category; 9] = [
     Category {
         id: "werbung",
-        name: "Werbung und Tracker",
-        desc: "Werbenetze, Tracker, Telemetrie. HaGeZi „Pro“.",
+        name: txk("Werbung und Tracker"),
+        desc: txk("Werbenetze, Tracker, Telemetrie. HaGeZi „Pro“."),
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt",
         allow_url: None,
         group: Group::Inhalt,
     },
     Category {
         id: "malware",
-        name: "Malware und Phishing",
-        desc: "Schadseiten, Phishing, Betrug. HaGeZi „Threat Intelligence“ (mittlere Größe).",
+        name: txk("Malware und Phishing"),
+        desc: txk("Schadseiten, Phishing, Betrug. HaGeZi „Threat Intelligence“ (mittlere Größe)."),
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium-onlydomains.txt",
         allow_url: None,
         group: Group::Sicherheit,
     },
     Category {
         id: "adult",
-        name: "Erwachseneninhalte",
-        desc: "Pornografie und Verwandtes. HaGeZi „NSFW“.",
+        name: txk("Erwachseneninhalte"),
+        desc: txk("Pornografie und Verwandtes. HaGeZi „NSFW“."),
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/nsfw-onlydomains.txt",
         allow_url: None,
         group: Group::Inhalt,
     },
     Category {
         id: "gluecksspiel",
-        name: "Glücksspiel",
-        desc: "Wettanbieter, Online-Casinos. HaGeZi „Gambling“ (mittlere Größe).",
+        name: txk("Glücksspiel"),
+        desc: txk("Wettanbieter, Online-Casinos. HaGeZi „Gambling“ (mittlere Größe)."),
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/gambling.medium-onlydomains.txt",
         allow_url: None,
         group: Group::Inhalt,
     },
     Category {
         id: "nrd7",
-        name: "Neu registrierte Domains",
-        desc: "Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.",
+        name: txk("Neu registrierte Domains"),
+        desc: txk(
+            "Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.",
+        ),
         url: "https://raw.githubusercontent.com/hagezi/nrd/main/domains/nrd7.txt",
         allow_url: None,
         group: Group::Sicherheit,
     },
     Category {
         id: "dyndns",
-        name: "Dynamisches DNS",
-        desc: "Anbieter für wechselnde Adressen (DynDNS), oft für Phishing missbraucht. Sperrt auch eigene DynDNS-Adressen, falls du welche nutzt. HaGeZi DynDNS.",
+        name: txk("Dynamisches DNS"),
+        desc: txk(
+            "Anbieter für wechselnde Adressen (DynDNS), oft für Phishing missbraucht. Sperrt auch eigene DynDNS-Adressen, falls du welche nutzt. HaGeZi DynDNS.",
+        ),
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/dyndns-onlydomains.txt",
         allow_url: None,
         group: Group::Sicherheit,
     },
     Category {
         id: "hoster",
-        name: "Schadsoftware-Hoster",
-        desc: "Hosting-Anbieter, bei denen immer wieder Schadsoftware aus Nutzer-Uploads liegt. HaGeZi Badware Hoster.",
+        name: txk("Schadsoftware-Hoster"),
+        desc: txk(
+            "Hosting-Anbieter, bei denen immer wieder Schadsoftware aus Nutzer-Uploads liegt. HaGeZi Badware Hoster.",
+        ),
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/hoster-onlydomains.txt",
         allow_url: None,
         group: Group::Sicherheit,
     },
     Category {
         id: "tlds",
-        name: "Hochrisiko-Domainendungen",
-        desc: "Ganze Endungen mit überwiegend Missbrauch (.icu, .cfd, .top und viele mehr), mit Ausnahmeliste für bekannte gute Seiten. HaGeZi Most Abused TLDs. Kann legitime Seiten treffen.",
+        name: txk("Hochrisiko-Domainendungen"),
+        desc: txk(
+            "Ganze Endungen mit überwiegend Missbrauch (.icu, .cfd, .top und viele mehr), mit Ausnahmeliste für bekannte gute Seiten. HaGeZi Most Abused TLDs. Kann legitime Seiten treffen.",
+        ),
         url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/spam-tlds-onlydomains.txt",
         allow_url: Some(
             "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/spam-tlds-allow-onlydomains.txt",
@@ -88,8 +98,10 @@ pub const CATEGORIES: [Category; 9] = [
     },
     Category {
         id: "crypto",
-        name: "Krypto-Mining",
-        desc: "Seiten, die im Browser heimlich Kryptowährung schürfen (Cryptojacking). Block List Project „Crypto“.",
+        name: txk("Krypto-Mining"),
+        desc: txk(
+            "Seiten, die im Browser heimlich Kryptowährung schürfen (Cryptojacking). Block List Project „Crypto“.",
+        ),
         url: "https://raw.githubusercontent.com/blocklistproject/Lists/master/crypto.txt",
         allow_url: None,
         group: Group::Sicherheit,
@@ -135,7 +147,7 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "tiktok",
         name: "TikTok",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &[
             "tiktok.com",
             "tiktokv.com",
@@ -151,13 +163,13 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "instagram",
         name: "Instagram",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &["instagram.com", "cdninstagram.com"],
     },
     Service {
         id: "facebook",
         name: "Facebook",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &[
             "facebook.com",
             "fb.com",
@@ -170,13 +182,13 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "snapchat",
         name: "Snapchat",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &["snapchat.com", "sc-cdn.net", "snap.com", "snapkit.com"],
     },
     Service {
         id: "x",
         name: "X (Twitter)",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &[
             "twitter.com",
             "x.com",
@@ -188,7 +200,7 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "reddit",
         name: "Reddit",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &[
             "reddit.com",
             "redd.it",
@@ -199,25 +211,25 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "pinterest",
         name: "Pinterest",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &["pinterest.com", "pinimg.com"],
     },
     Service {
         id: "linkedin",
         name: "LinkedIn",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &["linkedin.com", "licdn.com"],
     },
     Service {
         id: "bluesky",
         name: "Bluesky",
-        group: "Soziale Netzwerke",
+        group: txk("Soziale Netzwerke"),
         domains: &["bsky.app", "bsky.social"],
     },
     Service {
         id: "youtube",
         name: "YouTube",
-        group: "Streaming",
+        group: txk("Streaming"),
         domains: &[
             "youtube.com",
             "youtu.be",
@@ -230,7 +242,7 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "netflix",
         name: "Netflix",
-        group: "Streaming",
+        group: txk("Streaming"),
         domains: &[
             "netflix.com",
             "nflxvideo.net",
@@ -242,7 +254,7 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "disney",
         name: "Disney+",
-        group: "Streaming",
+        group: txk("Streaming"),
         domains: &[
             "disneyplus.com",
             "disney-plus.net",
@@ -253,25 +265,25 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "twitch",
         name: "Twitch",
-        group: "Streaming",
+        group: txk("Streaming"),
         domains: &["twitch.tv", "ttvnw.net", "twitchcdn.net", "jtvnw.net"],
     },
     Service {
         id: "spotify",
         name: "Spotify",
-        group: "Streaming",
+        group: txk("Streaming"),
         domains: &["spotify.com", "scdn.co", "spotifycdn.com"],
     },
     Service {
         id: "whatsapp",
         name: "WhatsApp",
-        group: "Chat und Spiele",
+        group: txk("Chat und Spiele"),
         domains: &["whatsapp.com", "whatsapp.net", "wa.me"],
     },
     Service {
         id: "discord",
         name: "Discord",
-        group: "Chat und Spiele",
+        group: txk("Chat und Spiele"),
         domains: &[
             "discord.com",
             "discordapp.com",
@@ -283,19 +295,19 @@ pub const SERVICES: [Service; 20] = [
     Service {
         id: "telegram",
         name: "Telegram",
-        group: "Chat und Spiele",
+        group: txk("Chat und Spiele"),
         domains: &["telegram.org", "t.me", "telegram.me", "tdesktop.com"],
     },
     Service {
         id: "roblox",
         name: "Roblox",
-        group: "Chat und Spiele",
+        group: txk("Chat und Spiele"),
         domains: &["roblox.com", "rbxcdn.com"],
     },
     Service {
         id: "tunnel",
-        name: "Tunnel-Dienste (ngrok und Co.)",
-        group: "Sicherheit",
+        name: txk("Tunnel-Dienste (ngrok und Co.)"),
+        group: txk("Sicherheit"),
         domains: &[
             "ngrok.io",
             "ngrok.com",
@@ -320,8 +332,8 @@ pub const SERVICES: [Service; 20] = [
     },
     Service {
         id: "ipfs",
-        name: "IPFS-Gateways",
-        group: "Sicherheit",
+        name: txk("IPFS-Gateways"),
+        group: txk("Sicherheit"),
         domains: &[
             "ipfs.io",
             "dweb.link",

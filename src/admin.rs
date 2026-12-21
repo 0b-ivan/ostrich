@@ -1,6 +1,7 @@
 //! Admin-Oberfläche: serverseitiges HTML, kein JavaScript. Seiten: Log, Regeln, Listen, Geräte.
 use crate::app::App;
 use crate::auth::verify_password;
+use crate::i18n::{Lang, tx, txf, txh, txk};
 use crate::querylog::{Event, now_secs, time_string};
 use crate::state::{ListSrc, Rule, RuleKind, normalize_pattern};
 use http_body_util::{BodyExt, Full, Limited};
@@ -203,53 +204,74 @@ fn nav_groups() -> Vec<Group> {
     };
     if who().is_some() {
         let mut v = vec![
-            g("Start", vec![("start", "Start")]),
+            g(tx("Start"), vec![("start", tx("Start"))]),
             g("Log", vec![("log", "Log")]),
             g(
-                "Filter",
+                tx("Filter"),
                 vec![
-                    ("rules", "Regeln"),
-                    ("lists", "Listen"),
-                    ("security", "Sicherheit"),
-                    ("profiles", "Profile"),
+                    ("rules", tx("Regeln")),
+                    ("lists", tx("Listen")),
+                    ("security", tx("Sicherheit")),
+                    ("profiles", tx("Profile")),
                 ],
             ),
-            g("Geräte", vec![("devices", "Geräte")]),
+            g(tx("Geräte"), vec![("devices", tx("Geräte"))]),
         ];
-        v.insert(2, g("Statistik", vec![("stats", "Statistik")]));
+        v.insert(2, g(tx("Statistik"), vec![("stats", tx("Statistik"))]));
         v.push(Group {
             menu: true,
-            ..g("Einstellungen", vec![("account", "Einstellungen")])
+            ..g(tx("Einstellungen"), vec![("account", tx("Einstellungen"))])
         });
         return v;
     }
     vec![
-        g("Start", vec![("start", "Start")]),
+        g(tx("Start"), vec![("start", tx("Start"))]),
         g("Log", vec![("log", "Log")]),
-        g("Statistik", vec![("stats", "Statistik")]),
+        g(tx("Statistik"), vec![("stats", tx("Statistik"))]),
         g(
-            "Filter",
+            tx("Filter"),
             vec![
-                ("rules", "Regeln"),
-                ("lists", "Listen"),
-                ("security", "Sicherheit"),
-                ("profiles", "Profile"),
+                ("rules", tx("Regeln")),
+                ("lists", tx("Listen")),
+                ("security", tx("Sicherheit")),
+                ("profiles", tx("Profile")),
             ],
         ),
-        g("Geräte", vec![("devices", "Geräte")]),
+        g(tx("Geräte"), vec![("devices", tx("Geräte"))]),
         Group {
             menu: true,
             ..g(
-                "Einstellungen",
+                tx("Einstellungen"),
                 vec![
-                    ("settings", "Allgemein"),
-                    ("users", "Nutzer"),
+                    ("settings", tx("Allgemein")),
+                    ("users", tx("Nutzer")),
                     ("sso", "SSO"),
-                    ("backup", "Sicherung"),
+                    ("backup", tx("Sicherung")),
                 ],
             )
         },
     ]
+}
+
+/// Umschalter der Sprache: ein Knopf je Sprache, die gewählte ist markiert. Merkt sich die Wahl beim Nutzer.
+fn lang_switch() -> String {
+    let cur = crate::i18n::lang();
+    let btns: String = Lang::ALL
+        .iter()
+        .map(|l| {
+            format!(
+                "<button name=\"l\" value=\"{c}\" lang=\"{c}\" title=\"{n}\" aria-pressed=\"{}\">{u}</button>",
+                *l == cur,
+                c = l.code(),
+                n = l.name(),
+                u = l.code().to_uppercase()
+            )
+        })
+        .collect();
+    format!(
+        "<form method=\"post\" action=\"/lang\" class=\"langsw\" role=\"group\" aria-label=\"{}\">{btns}</form>",
+        tx("Sprache")
+    )
 }
 
 pub(crate) fn page(current: &str, title: &str, body: &str, show_nav: bool) -> Resp {
@@ -300,7 +322,10 @@ pub(crate) fn page_head(
                         )
                     })
                     .collect();
-                format!("<nav class=\"sub\" aria-label=\"Unterseiten\">{l}</nav>")
+                format!(
+                    "<nav class=\"sub\" aria-label=\"{t1}\">{l}</nav>",
+                    t1 = tx("Unterseiten")
+                )
             })
             .unwrap_or_default();
         let me = FACE.try_with(Clone::clone).unwrap_or_default();
@@ -345,41 +370,57 @@ pub(crate) fn page_head(
             )
         };
         let logout = format!(
-            "<details class=\"user\"><summary aria-label=\"Benutzermenü\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\"><div class=\"whoami\"><b>{}</b><span>{}</span></div>{menu_link}<form method=\"post\" action=\"/logout\"><button>Abmelden</button></form></div></details>",
+            "<details class=\"user\"><summary aria-label=\"{t1}\">{face}<span class=\"uname\">{}</span></summary><div class=\"umenu\"><div class=\"whoami\"><b>{}</b><span>{}</span></div>{menu_link}<form method=\"post\" action=\"/logout\"><button>{t2}</button></form></div></details>",
             esc(&me.label),
             esc(&me.account),
-            if me.admin { "Admin" } else { "Nutzer" }
+            if me.admin { tx("Admin") } else { tx("Nutzer") },
+            t1 = tx("Benutzermenü"),
+            t2 = tx("Abmelden")
         );
         // Glocke für die Meldungen, immer sichtbar, Zähler bei offenen Meldungen.
         let bell = {
             let open = me.bell;
             let (label, count) = if open > 0 {
                 (
-                    format!("Meldungen, {open} offen"),
+                    txf("Meldungen, {0} offen", &[&open]),
                     format!("<span class=\"cnt\">{open}</span>"),
                 )
             } else {
-                ("Meldungen, keine offen".to_string(), String::new())
+                (tx("Meldungen, keine offen").to_string(), String::new())
             };
             format!(
-                "<a class=\"bell\" href=\"/notices\" title=\"Meldungen\" aria-label=\"{label}\"{}><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><path d=\"M6 16V11a6 6 0 0 1 12 0v5l2 2H4z\"/><path d=\"M10 21a2 2 0 0 0 4 0\"/></svg>{count}</a>",
+                "<a class=\"bell\" href=\"/notices\" title=\"{t1}\" aria-label=\"{label}\"{}><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><path d=\"M6 16V11a6 6 0 0 1 12 0v5l2 2H4z\"/><path d=\"M10 21a2 2 0 0 0 4 0\"/></svg>{count}</a>",
                 if current == "notices" {
                     " aria-current=\"page\""
                 } else {
                     ""
-                }
+                },
+                t1 = tx("Meldungen")
             )
         };
-        let out = format!("<div class=\"tools\">{bell}{logout}</div>");
-        format!("<nav aria-label=\"Hauptmenü\">{items}</nav>{out}")
+        let out = format!("<div class=\"tools\">{bell}{}{logout}</div>", lang_switch());
+        format!(
+            "<nav aria-label=\"{t1}\">{items}</nav>{out}",
+            t1 = tx("Hauptmenü")
+        )
     } else {
         String::new()
     };
     let html = format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>Ostrich – {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"Ostrich\" width=\"89\" height=\"36\"></a>{nav}</div>{subnav}</header><main>{body}</main><footer class=\"ver\">Ostrich v{ver} · {commit} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungen</a></footer></body></html>",
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<title>{t1} {t}</title><link rel=\"icon\" href=\"/static/favicon.svg\"><link rel=\"stylesheet\" href=\"/static/ostrich.css\"></head><body><header><div class=\"bar\"><a class=\"brand\" href=\"/\"><img src=\"/static/wordmark.svg\" alt=\"{t2}\" width=\"89\" height=\"36\"></a>{nav}</div>{subnav}</header><main>{body}</main><footer class=\"ver\">{sw}{t3}{ver} · {commit} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">{t4}</a></footer></body></html>",
         t = esc(title),
+        lang = crate::i18n::lang().code(),
+        sw = if show_nav {
+            String::new()
+        } else {
+            lang_switch()
+        },
         ver = crate::VERSION,
-        commit = crate::COMMIT
+        commit = crate::COMMIT,
+        t1 = tx("Ostrich –"),
+        t2 = tx("Ostrich"),
+        t3 = tx("Ostrich v"),
+        t4 = tx("Änderungen")
     );
     resp(StatusCode::OK, "text/html; charset=utf-8", html)
 }
@@ -408,7 +449,10 @@ async fn setup_link(app: &App, rest: &str, query: &HashMap<String, String>, ua: 
         resp(
             StatusCode::NOT_FOUND,
             "text/plain",
-            "Link abgelaufen oder ungültig. Bitte einen neuen Link anfordern.\n",
+            format!(
+                "{}\n",
+                tx("Link abgelaufen oder ungültig. Bitte einen neuen Link anfordern.")
+            ),
         )
     };
     let Some((name, key)) = crate::setuplink::open(&app.cfg.data_dir, tok, now_secs()) else {
@@ -425,7 +469,7 @@ async fn setup_link(app: &App, rest: &str, query: &HashMap<String, String>, ua: 
             None => resp(
                 StatusCode::BAD_REQUEST,
                 "text/plain",
-                "Kein HTTPS konfiguriert.\n",
+                format!("{}\n", tx("Kein HTTPS konfiguriert.")),
             ),
         }
     } else {
@@ -440,11 +484,15 @@ async fn setup_link(app: &App, rest: &str, query: &HashMap<String, String>, ua: 
             qr_tok: None,
         };
         let body = format!(
-            "<div class=\"row\"><h1>Einrichtung</h1></div><p class=\"mute\">Gerät: <b>{}</b>. Diese Seite enthält den Schlüssel des Geräts. Gib den Link nicht weiter.</p><h2>Gerät einrichten</h2>{}",
+            "<div class=\"row\"><h1>{t1}</h1></div><p class=\"mute\">{t2} <b>{}</b>{t3}</p><h2>{t4}</h2>{}",
             esc(&st.device_label(&name)),
-            crate::devsetup::guide(app, os, ip, &key, &name, &links)
+            crate::devsetup::guide(app, os, ip, &key, &name, &links),
+            t1 = tx("Einrichtung"),
+            t2 = tx("Gerät:"),
+            t3 = tx(". Diese Seite enthält den Schlüssel des Geräts. Gib den Link nicht weiter."),
+            t4 = tx("Gerät einrichten")
         );
-        page("", "Einrichtung", &body, false)
+        page("", tx("Einrichtung"), &body, false)
     };
     r.headers_mut()
         .insert("referrer-policy", "no-referrer".parse().unwrap());
@@ -569,25 +617,29 @@ fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
     let d = app.stats.summary(now, 1);
     let mut o = String::new();
     for (name, help, v) in [
-        ("queries", "Anfragen heute", d.total),
-        ("blocked", "Geblockte Anfragen heute", d.blocked),
-        ("cache_hits", "Cache-Treffer heute", d.cache_hits),
+        ("queries", tx("Anfragen heute"), d.total),
+        ("blocked", tx("Geblockte Anfragen heute"), d.blocked),
+        ("cache_hits", tx("Cache-Treffer heute"), d.cache_hits),
         (
             "upstream_errors",
-            "Upstream-Fehler heute",
+            tx("Upstream-Fehler heute"),
             d.upstream_errors,
         ),
         (
             "stale_served",
-            "Veraltet gelieferte Antworten heute",
+            tx("Veraltet gelieferte Antworten heute"),
             d.stale_served,
         ),
         (
             "refresh_errors",
-            "Fehler im Hintergrund heute",
+            tx("Fehler im Hintergrund heute"),
             d.refresh_errors,
         ),
-        ("prefetches", "Vorab erneuerte Einträge heute", d.prefetches),
+        (
+            "prefetches",
+            tx("Vorab erneuerte Einträge heute"),
+            d.prefetches,
+        ),
     ] {
         o.push_str(&format!(
             "# HELP ostrich_{name}_today {help}\n# TYPE ostrich_{name}_today gauge\nostrich_{name}_today {v}\n"
@@ -611,7 +663,39 @@ pub fn first_password_file(data_dir: &std::path::Path) -> std::path::PathBuf {
     data_dir.join("erststart-passwort.txt")
 }
 
+/// Sprache der Anfrage: gespeicherte Wahl des Angemeldeten, sonst Cookie, sonst `Accept-Language`.
+fn pick_lang(req: &Request<Incoming>, app: &App) -> Lang {
+    let session = cookie_token(req).and_then(|t| app.sessions.who(&t, now_secs()));
+    let stored = session.and_then(|w| {
+        let st = app.store.snapshot();
+        match w {
+            None => st.lang,
+            Some(u) => st.users.iter().find(|x| x.id == u).map(|x| x.lang.clone()),
+        }
+    });
+    stored
+        .as_deref()
+        .and_then(Lang::parse)
+        .or_else(|| {
+            cookie_named(req, "ostrich_lang")
+                .as_deref()
+                .and_then(Lang::parse)
+        })
+        .unwrap_or_else(|| {
+            Lang::from_accept(
+                req.headers()
+                    .get("accept-language")
+                    .and_then(|v| v.to_str().ok()),
+            )
+        })
+}
+
 async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) -> Resp {
+    let lang = pick_lang(&req, &app);
+    crate::i18n::with_lang(lang, route_in_lang(req, app, peer)).await
+}
+
+async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) -> Resp {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     if path == "/healthz" {
@@ -637,7 +721,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         };
         let body = match Limited::new(req.into_body(), limit).collect().await {
             Ok(b) => b.to_bytes(),
-            Err(_) => return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n"),
+            Err(_) => {
+                return resp(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "text/plain",
+                    format!("{}\n", tx("zu groß")),
+                );
+            }
         };
         let (code, json) = crate::api::handle(&app, &method, &path, &query, &body).await;
         return resp(code, "application/json", json.into_bytes());
@@ -670,11 +760,15 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             return resp(
                 StatusCode::TOO_MANY_REQUESTS,
                 "text/plain",
-                "zu viele Fehlversuche\n",
+                format!("{}\n", tx("zu viele Fehlversuche")),
             );
         }
         let Ok(body) = Limited::new(req.into_body(), 16 * 1024).collect().await else {
-            return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n");
+            return resp(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "text/plain",
+                format!("{}\n", tx("zu groß")),
+            );
         };
         let form = parse_form(&String::from_utf8_lossy(&body.to_bytes()));
         let token = form.get("logout_token").map(String::as_str).unwrap_or("");
@@ -697,10 +791,21 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     let authed = session.is_some();
     let who: Option<String> = session.flatten();
     if method == Method::POST && !same_origin(&req) {
-        return resp(StatusCode::FORBIDDEN, "text/plain", "Origin passt nicht\n");
+        return resp(
+            StatusCode::FORBIDDEN,
+            "text/plain",
+            format!("{}\n", tx("Origin passt nicht")),
+        );
     }
     let query = parse_form(req.uri().query().unwrap_or(""));
     let token = cookie_token(&req);
+    // Seite, von der der Sprachwechsel kam (nur der Pfad, nie eine fremde Adresse).
+    let req_referer: Option<String> = req
+        .headers()
+        .get("referer")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|r| r.split_once("://"))
+        .and_then(|(_, rest)| rest.find('/').map(|i| rest[i..].to_string()));
     let oidc_bind = cookie_named(&req, "ostrich_oidc");
     let login_ctx = LoginCtx::from_request(&req, peer, &app);
 
@@ -713,12 +818,49 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
     let form = if method == Method::POST {
         match Limited::new(req.into_body(), limit).collect().await {
             Ok(b) => parse_form(&String::from_utf8_lossy(&b.to_bytes())),
-            Err(_) => return resp(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", "zu groß\n"),
+            Err(_) => {
+                return resp(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "text/plain",
+                    format!("{}\n", tx("zu groß")),
+                );
+            }
         }
     } else {
         HashMap::new()
     };
 
+    if method == Method::POST && path == "/lang" {
+        let Some(l) = Lang::parse(form.get("l").map(String::as_str).unwrap_or("")) else {
+            return redirect("/log", None);
+        };
+        // Wer angemeldet ist, behält die Wahl auf allen Geräten.
+        if authed {
+            let saved = app.store.update(|s| match who.as_deref() {
+                None => s.lang = Some(l.code().to_string()),
+                Some(u) => {
+                    if let Some(x) = s.users.iter_mut().find(|x| x.id == u) {
+                        x.lang = l.code().to_string();
+                    }
+                }
+            });
+            if let Err(e) = saved {
+                eprintln!("Sprache: Speichern fehlgeschlagen: {e}");
+            }
+        }
+        let back = form
+            .get("back")
+            .map(String::as_str)
+            .filter(|b| !b.is_empty());
+        let referer = req_referer.as_deref().unwrap_or("/log");
+        return redirect(
+            safe_back(back.unwrap_or(referer)),
+            Some(format!(
+                "ostrich_lang={}; Path=/; Max-Age=31536000; SameSite=Lax",
+                l.code()
+            )),
+        );
+    }
     if path == "/login" {
         return login(&app, &method, &form, &login_ctx).await;
     }
@@ -738,7 +880,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             None => resp(
                 StatusCode::NOT_FOUND,
                 "text/plain",
-                "Link abgelaufen oder schon benutzt\n",
+                format!("{}\n", tx("Link abgelaufen oder schon benutzt")),
             ),
         };
     }
@@ -768,7 +910,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 .to_string(),
             Some(u) => match crate::users::pid_for(&st, u, want) {
                 Ok(p) => p.unwrap_or_default(),
-                Err(()) => return resp(StatusCode::FORBIDDEN, "text/plain", "Fremdes Profil\n"),
+                Err(()) => {
+                    return resp(
+                        StatusCode::FORBIDDEN,
+                        "text/plain",
+                        format!("{}\n", tx("Fremdes Profil")),
+                    );
+                }
             },
         }
     };
@@ -835,7 +983,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                     .insert("cache-control", "private, max-age=3600".parse().unwrap());
                 r
             }
-            None => resp(StatusCode::NOT_FOUND, "text/plain", "kein Foto\n"),
+            None => resp(StatusCode::NOT_FOUND, "text/plain", format!("{}\n", tx("kein Foto"))),
         },
         (Method::POST, "/logout") => {
             if let Some(t) = token {
@@ -874,7 +1022,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 });
             page(
                 "devices",
-                "Geräte",
+                tx("Geräte"),
                 &crate::devsetup::body(&app, os, ip, reveal.as_ref()),
                 true,
             )
@@ -888,7 +1036,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
                 None => resp(
                     StatusCode::BAD_REQUEST,
                     "text/plain",
-                    "Schlüssel abgelaufen oder kein HTTPS konfiguriert. Melde das Gerät neu an.\n",
+                    format!("{}\n", tx("Schlüssel abgelaufen oder kein HTTPS konfiguriert. Melde das Gerät neu an.")),
                 ),
             }
         }
@@ -902,27 +1050,27 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             let shown = esc(&app.store.snapshot().device_label(name));
             let (title, text, url, btn) = match action {
                 "delete" => (
-                    "Zugang löschen",
-                    format!("Den Zugang von <b>{shown}</b> löschen? Das Gerät hat sofort kein DNS mehr, bis es einen neuen Schlüssel bekommt. Das lässt sich nicht rückgängig machen."),
+                    tx("Zugang löschen"),
+                    format!("{t1} <b>{shown}</b> {t2}", t1 = tx("Den Zugang von"), t2 = tx("löschen? Das Gerät hat sofort kein DNS mehr, bis es einen neuen Schlüssel bekommt. Das lässt sich nicht rückgängig machen.")),
                     "/setup/delete",
-                    "[ Löschen ]",
+                    tx("[ Löschen ]"),
                 ),
                 "rotate" => (
-                    "Neu anmelden",
-                    format!("<b>{shown}</b> bekommt einen neuen Schlüssel. Der alte gilt sofort nicht mehr, das Gerät hat kein DNS, bis du es mit der neuen Anleitung eingerichtet hast."),
+                    tx("Neu anmelden"),
+                    format!("<b>{shown}</b> {t1}", t1 = tx("bekommt einen neuen Schlüssel. Der alte gilt sofort nicht mehr, das Gerät hat kein DNS, bis du es mit der neuen Anleitung eingerichtet hast.")),
                     "/setup/rotate",
-                    "[ Neuen Schlüssel erzeugen ]",
+                    tx("[ Neuen Schlüssel erzeugen ]"),
                 ),
                 "legacy" => (
-                    "Altzugang abschalten",
-                    "Der alte gemeinsame Schlüssel wird abgeschaltet. Jedes Gerät, das ihn noch benutzt (zum Beispiel dein iPhone mit dem bisherigen Profil), hat dann kein DNS mehr. Stelle vorher alle Geräte auf eigene Schlüssel um.".to_string(),
+                    tx("Altzugang abschalten"),
+                    tx("Der alte gemeinsame Schlüssel wird abgeschaltet. Jedes Gerät, das ihn noch benutzt (zum Beispiel dein iPhone mit dem bisherigen Profil), hat dann kein DNS mehr. Stelle vorher alle Geräte auf eigene Schlüssel um.").to_string(),
                     "/setup/legacy-off",
-                    "[ Altzugang abschalten ]",
+                    tx("[ Altzugang abschalten ]"),
                 ),
                 _ => return redirect("/setup", None),
             };
             let body = format!(
-                "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>Achtung:</strong> {text}</p><form method=\"post\" action=\"{url}\" class=\"actions\"><input type=\"hidden\" name=\"name\" value=\"{n}\"><button class=\"btn\">{btn}</button><a href=\"/setup\">Abbrechen</a></form>"
+                "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>{t1}</strong> {text}</p><form method=\"post\" action=\"{url}\" class=\"actions\"><input type=\"hidden\" name=\"name\" value=\"{n}\"><button class=\"btn\">{btn}</button><a href=\"/setup\">{t2}</a></form>", t1 = tx("Achtung:"), t2 = tx("Abbrechen")
             );
             page("devices", title, &body, true)
         }
@@ -1024,17 +1172,17 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             let n = app.stats.summary(now_secs(), 365).total;
             let (rows, size) = app.log.disk_stats();
             let what = if all {
-                format!("Statistik ({} Anfragen), Verlauf der Karte, Query-Log ({} Einträge, {} auf der Platte) und die Cache-Sicherung", crate::views::num(n), crate::views::num(rows), crate::views::bytes_text(size))
+                txf("Statistik ({0} Anfragen), Verlauf der Karte, Query-Log ({1} Einträge, {2} auf der Platte) und die Cache-Sicherung", &[&crate::views::num(n), &crate::views::num(rows), &crate::views::bytes_text(size)])
             } else {
-                format!("Statistik ({} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte", crate::views::num(n))
+                txf("Statistik ({0} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte", &[&crate::views::num(n)])
             };
             let (title, url) = if all {
-                ("Alle meine Daten löschen", "/data/all")
+                (tx("Alle meine Daten löschen"), "/data/all")
             } else {
-                ("Statistik zurücksetzen", "/data/stats")
+                (tx("Statistik zurücksetzen"), "/data/stats")
             };
             let body = format!(
-                "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>Achtung:</strong> Gelöscht wird: {what}. Das lässt sich nicht rückgängig machen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben.</p><form method=\"post\" action=\"{url}\" class=\"fields\"><label>Zur Bestätigung „löschen“ eintippen<input name=\"word\" autocomplete=\"off\" required></label><button class=\"btn\">[ Endgültig löschen ]</button><a href=\"/settings\">Abbrechen</a></form>"
+                "<div class=\"row\"><h1>{title}</h1></div><p class=\"notice\"><strong>{t1}</strong> {t2} {what}{t3}</p><form method=\"post\" action=\"{url}\" class=\"fields\"><label>{t4}<input name=\"word\" autocomplete=\"off\" required></label><button class=\"btn\">{t5}</button><a href=\"/settings\">{t6}</a></form>", t1 = tx("Achtung:"), t2 = tx("Gelöscht wird:"), t3 = tx(". Das lässt sich nicht rückgängig machen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben."), t4 = tx("Zur Bestätigung „löschen“ eintippen"), t5 = tx("[ Endgültig löschen ]"), t6 = tx("Abbrechen")
             );
             page("settings", title, &body, true)
         }
@@ -1076,12 +1224,12 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
             let url = format!("{}/s/{tok}", login_ctx.base_url);
             let qr = crate::setup::qr_svg(&url).unwrap_or_default();
             let body = format!(
-                "<div class=\"row\"><h1>Profil per QR laden</h1></div><p>Mit der Kamera des iPhones oder iPads scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.</p><div class=\"qr\">{qr}</div><p class=\"mute\">Gerät: <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/setup?os=apple&amp;rev={}\">[ Zurück ]</a></p>",
+                "<div class=\"row\"><h1>{t1}</h1></div><p>{t2}</p><div class=\"qr\">{qr}</div><p class=\"mute\">{t3} <code>{}</code><br><code>{}</code></p><p><a class=\"btn\" href=\"/setup?os=apple&amp;rev={}\">{t4}</a></p>",
                 esc(&name),
                 esc(&url),
-                esc(f("rev"))
+                esc(f("rev")), t1 = tx("Profil per QR laden"), t2 = tx("Mit der Kamera des iPhones oder iPads scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen."), t3 = tx("Gerät:"), t4 = tx("[ Zurück ]")
             );
-            page("devices", "Profil per QR laden", &body, true)
+            page("devices", tx("Profil per QR laden"), &body, true)
         }
         (Method::GET, "/sso") => {
             let via_sso = token
@@ -1187,7 +1335,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>, peer: std::net::IpAddr) ->
         (Method::POST, "/update/start") => {
             // Nur der Admin. Ostrich legt nur die Auftragsdatei ab, den Rest macht der Updater-Container.
             if who.is_some() {
-                return resp(StatusCode::FORBIDDEN, "text/plain", "Nur für Admins\n");
+                return resp(StatusCode::FORBIDDEN, "text/plain", format!("{}\n", tx("Nur für Admins")));
             }
             let _ = crate::update::request(
                 &app.cfg.data_dir,
@@ -2276,7 +2424,7 @@ async fn authenticate(app: &App, name: &str, pw: &str) -> Option<Option<String>>
 async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: &LoginCtx) -> Resp {
     let mut msg = String::new();
     if ctx.deleted && *method == Method::GET {
-        msg = "<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>".into();
+        msg = txh("<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>");
     }
     // Nur wirksam, solange SSO wirklich läuft (sonst sperrt sich niemand aus) und nicht vom Rechner selbst.
     let pw_off = app.store.snapshot().password_login_off
@@ -2303,14 +2451,17 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
             return resp(
                 StatusCode::FORBIDDEN,
                 "text/plain",
-                "Der Passwort-Login ist abgeschaltet. Bitte per SSO anmelden.\n",
+                format!(
+                    "{}\n",
+                    tx("Der Passwort-Login ist abgeschaltet. Bitte per SSO anmelden.")
+                ),
             );
         }
         if locked(&ctx.client, now_secs()) {
             return resp(
                 StatusCode::TOO_MANY_REQUESTS,
                 "text/plain",
-                "zu viele Fehlversuche, später erneut versuchen\n",
+                format!("{}\n", tx("zu viele Fehlversuche, später erneut versuchen")),
             );
         }
         let name = form.get("user").map(String::as_str).unwrap_or("");
@@ -2330,40 +2481,46 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         // Bremst Raten, bei vielen Fehlversuchen von vielen Adressen stärker.
         let wait = if under_attack(now_secs()) { 4 } else { 1 };
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-        msg = "<p class=\"notice\">Anmeldung fehlgeschlagen.</p>".into();
+        msg = txh("<p class=\"notice\">Anmeldung fehlgeschlagen.</p>");
     }
     let sso = if crate::oidc::enabled(&crate::oidc::settings(app)) {
-        "<p class=\"mute\">oder</p><p><a class=\"btn\" href=\"/login/oidc\">[ Mit SSO anmelden ]</a></p>"
+        txh(
+            "<p class=\"mute\">oder</p><p><a class=\"btn\" href=\"/login/oidc\">[ Mit SSO anmelden ]</a></p>",
+        )
     } else {
-        ""
+        String::new()
     };
     let body = if pw_off {
         let note = if ctx.deleted {
-            "<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>"
+            txh("<p class=\"notice\">Dein Konto samt Daten ist gelöscht.</p>")
         } else if ctx.out {
-            "<p class=\"notice\">Abgemeldet.</p>"
+            txh("<p class=\"notice\">Abgemeldet.</p>")
         } else {
-            ""
+            String::new()
         };
         sso_card(
-            "Anmelden",
-            note,
+            tx("Anmelden"),
+            &note,
             app,
-            "<a class=\"btn wide\" href=\"/login/oidc\">[ Mit {host} anmelden ]</a>",
+            &txh("<a class=\"btn wide\" href=\"/login/oidc\">[ Mit {host} anmelden ]</a>"),
         )
     } else {
         format!(
-            "<div class=\"login\"><h1>Anmelden</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>Benutzer<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>Passwort<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">[ Anmelden ]</button></form>{sso}</div>"
+            "<div class=\"login\"><h1>{t1}</h1>{msg}<form method=\"post\" action=\"/login\" class=\"fields\"><label>{t2}<input name=\"user\" autocomplete=\"username\" required autofocus></label><label>{t3}<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label><button class=\"btn\">{t4}</button></form>{sso}</div>",
+            t1 = tx("Anmelden"),
+            t2 = tx("Benutzer"),
+            t3 = tx("Passwort"),
+            t4 = tx("[ Anmelden ]")
         )
     };
-    page("", "Anmelden", &body, false)
+    page("", tx("Anmelden"), &body, false)
 }
 
-fn tag(blocked: bool) -> &'static str {
+fn tag(blocked: bool) -> String {
     if blocked {
-        "<span class=\"tag block\">Block</span>"
+        txh("<span class=\"tag block\">Block</span>")
     } else {
-        "<span class=\"tag ok\">Erlaubt</span>"
+        txh("<span class=\"tag ok\">Erlaubt</span>")
     }
 }
 
@@ -2377,9 +2534,9 @@ fn why_text(e: &Event) -> String {
 
 fn reason_text(e: &Event) -> &'static str {
     match e.reason {
-        "liste" => "Liste",
-        "regel-deny" => "Regel: blocken",
-        "regel-allow" => "Regel: erlauben",
+        "liste" => tx("Liste"),
+        "regel-deny" => tx("Regel: blocken"),
+        "regel-allow" => tx("Regel: erlauben"),
         _ => "–",
     }
 }
@@ -2396,12 +2553,12 @@ fn entry_href(e: &Event) -> String {
 
 fn src_text(s: &str) -> &'static str {
     match s {
-        "filter" => "Filter (nicht weitergefragt)",
-        "antwortprüfung" => "Antwortprüfung (Antwort verworfen)",
-        "cache" => "Cache",
-        "cache-veraltet" => "Cache (veraltet geliefert)",
+        "filter" => tx("Filter (nicht weitergefragt)"),
+        "antwortprüfung" => tx("Antwortprüfung (Antwort verworfen)"),
+        "cache" => tx("Cache"),
+        "cache-veraltet" => tx("Cache (veraltet geliefert)"),
         "upstream" => "Upstream",
-        "upstream-fehler" => "Upstream (Fehler)",
+        "upstream-fehler" => tx("Upstream (Fehler)"),
         _ => "–",
     }
 }
@@ -2464,8 +2621,10 @@ fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
                 && e.device.as_deref().unwrap_or("") == dev
         });
     let Some(e) = found else {
-        let body = "<div class=\"row\"><h1>Anfrage</h1></div><p class=\"notice\">Diese Anfrage ist nicht mehr im Log.</p><p><a class=\"btn\" href=\"/log\">[ Zurück zum Log ]</a></p>";
-        return page("log", "Anfrage", body, true);
+        let body = txh(
+            "<div class=\"row\"><h1>Anfrage</h1></div><p class=\"notice\">Diese Anfrage ist nicht mehr im Log.</p><p><a class=\"btn\" href=\"/log\">[ Zurück zum Log ]</a></p>",
+        );
+        return page("log", tx("Anfrage"), &body, true);
     };
     let dash = |s: &str| {
         if s.is_empty() {
@@ -2478,9 +2637,9 @@ fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let row = |k: &str, v: String| format!("<tr><td>{k}</td><td>{v}</td></tr>");
     let mut t = String::new();
     t.push_str(&row("Domain", format!("<code>{}</code>", esc(&e.qname))));
-    t.push_str(&row("Typ", esc(&e.qtype)));
+    t.push_str(&row(tx("Typ"), esc(&e.qtype)));
     t.push_str(&row(
-        "Gerät",
+        tx("Gerät"),
         dash(
             &e.device
                 .as_deref()
@@ -2489,46 +2648,47 @@ fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
         ),
     ));
     t.push_str(&row(
-        "Zeit",
-        format!(
-            "{} (Uhrzeit in {})",
-            time_string(e.ts),
-            esc(&crate::tz::name())
+        tx("Zeit"),
+        txf(
+            "{0} (Uhrzeit in {1})",
+            &[&time_string(e.ts), &esc(&crate::tz::name())],
         ),
     ));
-    t.push_str(&row("Ergebnis", tag(e.blocked).to_string()));
-    t.push_str(&row("Grund", esc(&why_text(&e))));
-    t.push_str(&row("Protokoll", dash(d.proto)));
-    t.push_str(&row("Quelle", src_text(d.src).to_string()));
+    t.push_str(&row(tx("Ergebnis"), tag(e.blocked).clone()));
+    t.push_str(&row(tx("Grund"), esc(&why_text(&e))));
+    t.push_str(&row(tx("Protokoll"), dash(d.proto)));
+    t.push_str(&row(tx("Quelle"), src_text(d.src).to_string()));
     if d.ms > 0 {
-        t.push_str(&row("Upstream-Zeit", format!("{} ms", d.ms)));
+        t.push_str(&row(tx("Upstream-Zeit"), format!("{} ms", d.ms)));
     }
     if !d.rcode.is_empty() {
         t.push_str(&row(
-            "Antwort",
+            tx("Antwort"),
             format!("{} {}", esc(d.rcode), dash(&d.answer)),
         ));
         t.push_str(&row("TTL", format!("{} s", d.ttl)));
     }
     if !d.place.is_empty() {
-        t.push_str(&row("Zielstandort", esc(&d.place)));
+        t.push_str(&row(tx("Zielstandort"), esc(&d.place)));
     }
     let mut body = format!(
-        "<div class=\"row\"><h1>Anfrage</h1><a href=\"/log\">Zurück zum Log</a></div><table>{t}</table>"
+        "<div class=\"row\"><h1>{t1}</h1><a href=\"/log\">{t2}</a></div><table>{t}</table>",
+        t1 = tx("Anfrage"),
+        t2 = tx("Zurück zum Log")
     );
     let (label, kind) = if e.blocked {
-        ("Erlauben", "allow")
+        (tx("Erlauben"), "allow")
     } else {
-        ("Blocken", "deny")
+        (tx("Blocken"), "deny")
     };
     let labels: Vec<&str> = e.qname.split('.').collect();
     let mut targets = vec![e.qname.clone()];
     if labels.len() > 2 {
         targets.push(labels[1..].join("."));
     }
-    body.push_str(
+    body.push_str(&txh(
         "<h2>Regel anlegen</h2><p class=\"mute\">Eine Regel gilt auch für alle Subdomains.</p>",
-    );
+    ));
     let pf = device_profile(&app.store.snapshot(), e.device.as_deref());
     for dom in targets {
         body.push_str(&format!(
@@ -2537,8 +2697,10 @@ fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
             pf = esc(&pf)
         ));
     }
-    body.push_str("<p class=\"mute\">Nicht erfasst: welche Liste genau geblockt hat.</p>");
-    page("log", "Anfrage", &body, true)
+    body.push_str(&txh(
+        "<p class=\"mute\">Nicht erfasst: welche Liste genau geblockt hat.</p>",
+    ));
+    page("log", tx("Anfrage"), &body, true)
 }
 
 fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
@@ -2625,30 +2787,42 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         })
         .collect();
     let mut body = format!(
-        "<div class=\"row\"><h1>Log</h1><button type=\"button\" class=\"live\" id=\"livebtn\" aria-pressed=\"false\" hidden>○ live</button></div>\
-<form method=\"get\" action=\"/log\" class=\"logfilter\" id=\"logfilter\"><select name=\"aktion\" aria-label=\"Aktion\"><option value=\"alle\"{a1}>Alle</option><option value=\"geblockt\"{a2}>Geblockt</option><option value=\"erlaubt\"{a3}>Erlaubt</option></select>\
-<select name=\"geraet\" aria-label=\"Gerät\"><option value=\"\">Alle Geräte</option>{dev_opts}</select>\
-<input name=\"q\" value=\"{qv}\" placeholder=\"Domain oder Gerät\" aria-label=\"Suche\" autocomplete=\"off\"><button class=\"btn small jsoff\">[ Filtern ]</button></form>",
+        "<div class=\"row\"><h1>Log</h1><button type=\"button\" class=\"live\" id=\"livebtn\" aria-pressed=\"false\" hidden>{t1}</button></div>\
+<form method=\"get\" action=\"/log\" class=\"logfilter\" id=\"logfilter\"><select name=\"aktion\" aria-label=\"{t2}\"><option value=\"alle\"{a1}>{t3}</option><option value=\"geblockt\"{a2}>{t4}</option><option value=\"erlaubt\"{a3}>{t5}</option></select>\
+<select name=\"geraet\" aria-label=\"{t6}\"><option value=\"\">{t7}</option>{dev_opts}</select>\
+<input name=\"q\" value=\"{qv}\" placeholder=\"{t8}\" aria-label=\"{t9}\" autocomplete=\"off\"><button class=\"btn small jsoff\">{t10}</button></form>",
         a1 = sel("alle", aktion),
         a2 = sel("geblockt", aktion),
         a3 = sel("erlaubt", aktion),
-        qv = esc(&suche)
+        qv = esc(&suche),
+        t1 = tx("○ live"),
+        t2 = tx("Aktion"),
+        t3 = tx("Alle"),
+        t4 = tx("Geblockt"),
+        t5 = tx("Erlaubt"),
+        t6 = tx("Gerät"),
+        t7 = tx("Alle Geräte"),
+        t8 = tx("Domain oder Gerät"),
+        t9 = tx("Suche"),
+        t10 = tx("[ Filtern ]")
     );
     let mut inner = format!(
-        "<p class=\"mute logcount\">{} heute · {} geblockt ({} %)</p>",
+        "<p class=\"mute logcount\">{} {t1} {} {t2}{} %)</p>",
         crate::views::num(c.total),
         crate::views::num(c.blocked),
-        format!("{pct:.1}").replace('.', ",")
+        crate::i18n::dec(format!("{pct:.1}")),
+        t1 = tx("heute ·"),
+        t2 = tx("geblockt (")
     );
     if rows.is_empty() {
         let filtered = aktion != "alle" || !geraet.is_empty() || !suche.is_empty();
         if filtered {
             inner.push_str(
-                "<p class=\"notice\">Keine Treffer für diesen Filter.</p><p><a class=\"btn small\" href=\"/log\">[ Filter lockern ]</a></p>",
+                &txh("<p class=\"notice\">Keine Treffer für diesen Filter.</p><p><a class=\"btn small\" href=\"/log\">[ Filter lockern ]</a></p>"),
             );
         } else if profs.devices.is_empty() && who.is_none() {
             inner.push_str(
-                "<p class=\"notice\">Noch kein Gerät. Ohne Gerät kommen keine Anfragen an.</p><p><a class=\"btn\" href=\"/setup#neu\">[ Erstes Gerät anlegen ]</a></p>",
+                &txh("<p class=\"notice\">Noch kein Gerät. Ohne Gerät kommen keine Anfragen an.</p><p><a class=\"btn\" href=\"/setup#neu\">[ Erstes Gerät anlegen ]</a></p>"),
             );
         } else {
             let mut list = String::new();
@@ -2656,18 +2830,19 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
                 list.push_str("<ul class=\"plain\">");
                 for d in &profs.devices {
                     list.push_str(&format!(
-                        "<li>{} · <a href=\"/setup\">Einrichtung</a></li>",
-                        esc(&profs.device_label(&d.name))
+                        "<li>{} · <a href=\"/setup\">{t1}</a></li>",
+                        esc(&profs.device_label(&d.name)),
+                        t1 = tx("Einrichtung")
                     ));
                 }
                 list.push_str("</ul>");
             }
             inner.push_str(&format!(
-                "<p class=\"notice\">Noch keine Anfragen. Ein Gerät muss auf Ostrich umgestellt sein.</p>{list}<p><a class=\"btn\" href=\"/setup\">[ Gerät einrichten ]</a></p>"
+                "<p class=\"notice\">{t1}</p>{list}<p><a class=\"btn\" href=\"/setup\">{t2}</a></p>", t1 = tx("Noch keine Anfragen. Ein Gerät muss auf Ostrich umgestellt sein."), t2 = tx("[ Gerät einrichten ]")
             ));
         }
     } else {
-        inner.push_str("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>");
+        inner.push_str(&txh("<ul class=\"loglist\"><li class=\"lg head\" aria-hidden=\"true\"><span class=\"t\">Zeit</span><span class=\"d\">Domain</span><span class=\"dev\">Gerät</span><span class=\"st\">Status</span><span class=\"act\"></span></li>"));
         // Verdichten: Gleiche Anfragen (Domain, Gerät, Aktion, Grund) innerhalb von 2 Minuten werden eine Zeile
         // mit Zähler. A, AAAA und HTTPS derselben Seite sind so nicht mehr drei Zeilen. Die Reihenfolge bleibt.
         let mut groups: Vec<(&Event, u32, Vec<&str>)> = vec![];
@@ -2697,23 +2872,24 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
             let d = esc(&e.qname);
             let href = esc(&entry_href(e));
             let (label, kind) = if e.blocked {
-                ("Erlauben", "allow")
+                (tx("Erlauben"), "allow")
             } else {
-                ("Blocken", "deny")
+                (tx("Blocken"), "deny")
             };
             // Erlaubt = neutral, ohne Text (außer bei einer Regel). Geblockt = markiert, mit Grund.
             let status = if e.blocked {
                 let why = esc(&why_text(e));
                 format!(
-                    "<span class=\"blk\">GEBLOCKT</span>{}",
+                    "<span class=\"blk\">{t1}</span>{}",
                     if why == "–" {
                         String::new()
                     } else {
                         format!(" <span class=\"why\">{why}</span>")
-                    }
+                    },
+                    t1 = tx("GEBLOCKT")
                 )
             } else if e.reason == "regel-allow" {
-                "<span class=\"why\">Regel: erlauben</span>".to_string()
+                txh("<span class=\"why\">Regel: erlauben</span>").clone()
             } else {
                 String::new()
             };
@@ -2734,10 +2910,10 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
         inner.push_str("</ul>");
         if let Some(n) = next {
             inner.push_str(&format!(
-                "<p><a class=\"btn\" href=\"/log?aktion={}&amp;geraet={}&amp;q={}&amp;vor={n}\">[ Ältere Anfragen ]</a></p>",
+                "<p><a class=\"btn\" href=\"/log?aktion={}&amp;geraet={}&amp;q={}&amp;vor={n}\">{t1}</a></p>",
                 esc(aktion),
                 esc(geraet),
-                esc(&suche)
+                esc(&suche), t1 = tx("[ Ältere Anfragen ]")
             ));
         }
     }
@@ -2752,33 +2928,33 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
 fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
     let st = app.store.snapshot();
     let p = st.profile(pid);
-    let mut body = String::from(
+    let mut body = txh(
         "<div class=\"row\"><h1>Regeln</h1></div><p class=\"mute\">Erlauben gewinnt vor Blocken, Blocken vor den Listen. Gilt auch für Subdomains.</p>",
     );
     if fehler.is_some() {
-        body.push_str(
+        body.push_str(&txh(
             "<p class=\"notice\">Das ist keine gültige Domain (Beispiel: ads.example.com).</p>",
-        );
+        ));
     }
     body.push_str(&format!(
-        "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"ads.example.com\"></label><fieldset class=\"art\"><legend>Art</legend>{}</fieldset><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">[ Hinzufügen ]</button></form>",
-        crate::views::radios("kind", "allow", &[("allow", "Erlauben"), ("deny", "Blocken")])
+        "<form method=\"post\" action=\"/rules/add\" class=\"fields\"><label>Domain<input name=\"domain\" required placeholder=\"{t1}\"></label><fieldset class=\"art\"><legend>{t2}</legend>{}</fieldset><input type=\"hidden\" name=\"back\" value=\"/rules\"><button class=\"btn\">{t3}</button></form>",
+        crate::views::radios("kind", "allow", &[("allow", tx("Erlauben")), ("deny", tx("Blocken"))]), t1 = tx("ads.example.com"), t2 = tx("Art"), t3 = tx("[ Hinzufügen ]")
     ));
     if p.rules.is_empty() {
-        body.push_str("<p class=\"notice\">Noch keine Regeln. Trage oben eine Domain ein, um sie zu erlauben oder zu blocken.</p>");
+        body.push_str(&txh("<p class=\"notice\">Noch keine Regeln. Trage oben eine Domain ein, um sie zu erlauben oder zu blocken.</p>"));
     } else {
-        body.push_str("<table><tr><th>Domain</th><th>Art</th><th></th></tr>");
+        body.push_str(&txh("<table><tr><th>Domain</th><th>Art</th><th></th></tr>"));
         for r in &p.rules {
             let p = esc(&r.pattern);
             body.push_str(&format!(
-                "<tr><td>{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
-                if r.kind == RuleKind::Allow { "Erlauben" } else { "Blocken" }
+                "<tr><td>{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">{t1}</button></form></td></tr>",
+                if r.kind == RuleKind::Allow { tx("Erlauben") } else { tx("Blocken") }, t1 = tx("Löschen")
             ));
         }
         body.push_str("</table>");
     }
     let body = crate::profui::wrap(&view_state(app), pid, "/rules", &body);
-    page("rules", "Regeln", &body, true)
+    page("rules", tx("Regeln"), &body, true)
 }
 
 /// "HH:MM" in Minuten ab Mitternacht.
@@ -2793,14 +2969,22 @@ fn hm(min: u16) -> String {
 }
 
 fn days_text(mask: u8) -> String {
-    const N: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    const N: [&str; 7] = [
+        txk("Mo"),
+        txk("Di"),
+        txk("Mi"),
+        txk("Do"),
+        txk("Fr"),
+        txk("Sa"),
+        txk("So"),
+    ];
     match mask {
-        0b1111111 => "täglich".into(),
-        0b0011111 => "Mo–Fr".into(),
-        0b1100000 => "Sa, So".into(),
+        0b1111111 => tx("täglich").into(),
+        0b0011111 => tx("Mo–Fr").into(),
+        0b1100000 => tx("Sa, So").into(),
         _ => (0..7)
             .filter(|d| mask & (1 << d) != 0)
-            .map(|d| N[d])
+            .map(|d| tx(N[d]))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -2821,17 +3005,21 @@ fn timing_select(st: &crate::state::State, p: &crate::state::Profile, id: &str) 
         if on { " selected" } else { "" }
     };
     let mut o = format!(
-        "<form method=\"post\" action=\"/lists/timing\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><select name=\"value\" data-auto aria-label=\"Zeitplan\"><option value=\"\"{}>immer gesperrt</option>",
-        sel("")
+        "<form method=\"post\" action=\"/lists/timing\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><select name=\"value\" data-auto aria-label=\"{t1}\"><option value=\"\"{}>{t2}</option>",
+        sel(""),
+        t1 = tx("Zeitplan"),
+        t2 = tx("immer gesperrt")
     );
     for s in &st.schedules {
         let (a, b) = (format!("in:{}", s.id), format!("out:{}", s.id));
         o.push_str(&format!(
-            "<option value=\"{a}\"{}>nur {}</option><option value=\"{b}\"{}>außer {}</option>",
+            "<option value=\"{a}\"{}>{t1} {}</option><option value=\"{b}\"{}>{t2} {}</option>",
             sel(&a),
             esc(&s.name),
             sel(&b),
-            esc(&s.name)
+            esc(&s.name),
+            t1 = tx("nur"),
+            t2 = tx("außer")
         ));
     }
     o.push_str("</select><button class=\"mini\">OK</button></form>");
@@ -2846,15 +3034,15 @@ fn timing_note(st: &crate::state::State, p: &crate::state::Profile, id: &str) ->
         Some(s) => format!(
             "<span class=\"cstat\">{} {} {}–{}</span>",
             if t.invert {
-                "gesperrt außer"
+                tx("gesperrt außer")
             } else {
-                "gesperrt nur"
+                tx("gesperrt nur")
             },
             days_text(s.days),
             hm(s.from),
             hm(s.to)
         ),
-        None => "<span class=\"cstat err\">Zeitplan fehlt, gesperrt</span>".into(),
+        None => txh("<span class=\"cstat err\">Zeitplan fehlt, gesperrt</span>"),
     }
 }
 
@@ -2876,11 +3064,12 @@ fn categories_html(
         let info = match (on, s) {
             (false, _) => String::new(),
             (true, Some(s)) if s.entries == 0 && s.error.is_some() => format!(
-                "<span class=\"cstat err\">Fehler: {}</span>",
-                esc(s.error.as_deref().unwrap_or(""))
+                "<span class=\"cstat err\">{t1} {}</span>",
+                esc(s.error.as_deref().unwrap_or("")),
+                t1 = tx("Fehler:")
             ),
             (true, Some(s)) => format!(
-                "<span class=\"cstat\"{}>{} Einträge · {} MB RAM{}</span>",
+                "<span class=\"cstat\"{}>{} {t1} {} MB RAM{}</span>",
                 s.error
                     .as_deref()
                     .map(|e| format!(" title=\"{}\"", esc(e)))
@@ -2889,18 +3078,19 @@ fn categories_html(
                 {
                     let mb = s.entries as f64 * 8.0 / 1_048_576.0;
                     if mb < 0.05 {
-                        "unter 0,1".to_string()
+                        tx("unter 0,1").to_string()
                     } else {
-                        format!("{mb:.1}").replace('.', ",")
+                        crate::i18n::dec(format!("{mb:.1}"))
                     }
                 },
                 if s.error.is_some() {
-                    " · alte Kopie"
+                    tx(" · alte Kopie")
                 } else {
                     ""
-                }
+                },
+                t1 = tx("Einträge ·")
             ),
-            (true, None) => "<span class=\"cstat\">wird geladen</span>".to_string(),
+            (true, None) => txh("<span class=\"cstat\">wird geladen</span>").clone(),
         };
         let timing = if on && group == crate::catalog::Group::Inhalt {
             timing_select(st, p, c.id)
@@ -2910,11 +3100,11 @@ fn categories_html(
         o.push_str(&format!(
             "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span>{}{timing}</div>{info}<form method=\"post\" action=\"/lists/category\"><input type=\"hidden\" name=\"back\" value=\"{back}\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
-            esc(c.name),
-            esc(c.desc),
+            esc(tx(c.name)),
+            esc(tx(c.desc)),
             if on && group == crate::catalog::Group::Inhalt { timing_note(st, p, c.id) } else { String::new() },
             c.id,
-            if on { "[ AN ]" } else { "[ AUS ]" }
+            if on { tx("[ AN ]") } else { tx("[ AUS ]") }
         ));
     }
     o.push_str("</ul>");
@@ -2923,7 +3113,7 @@ fn categories_html(
 
 /// Dienste sperren: ein Schalter je Dienst, mit optionalem Zeitplan.
 fn services_html(st: &crate::state::State, p: &crate::state::Profile) -> String {
-    let mut o = String::from(
+    let mut o = txh(
         "<h2>Dienste sperren</h2><p class=\"mute\">Sperrt die bekannten Adressen eines Dienstes samt Unteradressen. Die Listen pflege ich von Hand, sie sind nicht vollständig. Apps mit eigenen Servern oder fest eingebauten Adressen kann DNS nicht aufhalten.</p>",
     );
     let mut group = "";
@@ -2942,7 +3132,7 @@ fn services_html(st: &crate::state::State, p: &crate::state::Profile) -> String 
             o.push_str(&format!(
                 "<details class=\"grp\"{}><summary>{}</summary><ul class=\"cats\">",
                 if any_on { " open" } else { "" },
-                esc(group)
+                esc(tx(group))
             ));
         }
         let on = p.services.iter().any(|e| e == sv.id);
@@ -2954,10 +3144,10 @@ fn services_html(st: &crate::state::State, p: &crate::state::Profile) -> String 
         o.push_str(&format!(
             "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b>{}{timing}</div><form method=\"post\" action=\"/lists/service\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
-            esc(sv.name),
+            esc(tx(sv.name)),
             if on { timing_note(st, p, sv.id) } else { String::new() },
             sv.id,
-            if on { "[ GESPERRT ]" } else { "[ FREI ]" }
+            if on { tx("[ GESPERRT ]") } else { tx("[ FREI ]") }
         ));
     }
     o.push_str("</ul></details>");
@@ -2972,34 +3162,43 @@ fn security_page(app: &App, pid: &str) -> Resp {
     let total = app.profiles.load().get(pid).filter.entries();
     let rb = p.rebinding.unwrap_or(app.cfg.rebinding_protection);
     let mut body = format!(
-        "<div class=\"row\"><h1>Sicherheit</h1><span class=\"meta\">{} Domains aktiv</span></div><p class=\"mute\">Schutz vor Schadseiten und Missbrauch. Jeder Schalter ist eine gepflegte Liste oder eine kleine eingebaute Menge. Allow-Regeln gewinnen immer, und jede Liste kann Treffer falsch machen: Wenn etwas nicht geht, schau im Log nach.</p>",
-        crate::views::num(total as u64)
+        "<div class=\"row\"><h1>{t1}</h1><span class=\"meta\">{} {t2}</span></div><p class=\"mute\">{t3}</p>",
+        crate::views::num(total as u64),
+        t1 = tx("Sicherheit"),
+        t2 = tx("Domains aktiv"),
+        t3 = tx(
+            "Schutz vor Schadseiten und Missbrauch. Jeder Schalter ist eine gepflegte Liste oder eine kleine eingebaute Menge. Allow-Regeln gewinnen immer, und jede Liste kann Treffer falsch machen: Wenn etwas nicht geht, schau im Log nach."
+        )
     );
     body.push_str(&format!(
-        "<h2>Rebinding-Schutz</h2><ul class=\"cats\"><li class=\"cat{}\"><div class=\"ct\"><b>Lokale Netzwerkadressen schützen</b><span class=\"mute\">Verwirft Antworten, in denen ein öffentlicher Name auf eine Adresse im eigenen Netz zeigt (192.168.x.x, 10.x.x.x, 127.x.x.x). So kann eine fremde Webseite nicht an deinen Router oder dein NAS kommen. Namen der lokalen Zonen (lan, local, home.arpa) bleiben erlaubt.</span></div><form method=\"post\" action=\"/security/rebinding\"><button class=\"tgl\" aria-pressed=\"{rb}\">{}</button></form></li></ul>",
+        "<h2>{t1}</h2><ul class=\"cats\"><li class=\"cat{}\"><div class=\"ct\"><b>{t2}</b><span class=\"mute\">{t3}</span></div><form method=\"post\" action=\"/security/rebinding\"><button class=\"tgl\" aria-pressed=\"{rb}\">{}</button></form></li></ul>",
         if rb { " on" } else { "" },
-        if rb { "[ AN ]" } else { "[ AUS ]" }
+        if rb { tx("[ AN ]") } else { tx("[ AUS ]") }, t1 = tx("Rebinding-Schutz"), t2 = tx("Lokale Netzwerkadressen schützen"), t3 = tx("Verwirft Antworten, in denen ein öffentlicher Name auf eine Adresse im eigenen Netz zeigt (192.168.x.x, 10.x.x.x, 127.x.x.x). So kann eine fremde Webseite nicht an deinen Router oder dein NAS kommen. Namen der lokalen Zonen (lan, local, home.arpa) bleiben erlaubt.")
     ));
     for (title, name, action, text, on) in [
         (
-            "Tracker-Tarnung (CNAME)",
-            "Tarnnamen entlarven",
+            tx("Tracker-Tarnung (CNAME)"),
+            tx("Tarnnamen entlarven"),
             "/security/cname",
-            "Manche Tracker verstecken sich hinter einem harmlos aussehenden Namen der Webseite selbst (zum Beispiel stats.shop.de zeigt heimlich auf einen Werbedienst). Ostrich folgt der Namenskette und blockt, wenn am Ende ein Eintrag aus deinen Listen steht. Im Log steht dann „cname-tarnung“.",
+            tx(
+                "Manche Tracker verstecken sich hinter einem harmlos aussehenden Namen der Webseite selbst (zum Beispiel stats.shop.de zeigt heimlich auf einen Werbedienst). Ostrich folgt der Namenskette und blockt, wenn am Ende ein Eintrag aus deinen Listen steht. Im Log steht dann „cname-tarnung“.",
+            ),
             p.cname_guard.unwrap_or(true),
         ),
         (
-            "Gefälschte Domains (IDN)",
-            "Verwechselbare Schriftzeichen blocken",
+            tx("Gefälschte Domains (IDN)"),
+            tx("Verwechselbare Schriftzeichen blocken"),
             "/security/idn",
-            "Betrüger registrieren Namen mit fremden Buchstaben, die wie lateinische aussehen (ein kyrillisches „а“ in apple.com). Ostrich blockt Namen, die Schriften mischen, nur aus Verwechslungs-Zeichen bestehen oder unsichtbare Zeichen enthalten. Normale Umlaut-Namen (bücher.de) und Namen rein in einer Schrift (пример.рф) bleiben frei. Im Log steht „idn-homograph“.",
+            tx(
+                "Betrüger registrieren Namen mit fremden Buchstaben, die wie lateinische aussehen (ein kyrillisches „а“ in apple.com). Ostrich blockt Namen, die Schriften mischen, nur aus Verwechslungs-Zeichen bestehen oder unsichtbare Zeichen enthalten. Normale Umlaut-Namen (bücher.de) und Namen rein in einer Schrift (пример.рф) bleiben frei. Im Log steht „idn-homograph“.",
+            ),
             p.idn_guard.unwrap_or(true),
         ),
     ] {
         body.push_str(&format!(
             "<h2>{title}</h2><ul class=\"cats\"><li class=\"cat{}\"><div class=\"ct\"><b>{name}</b><span class=\"mute\">{text}</span></div><form method=\"post\" action=\"{action}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li></ul>",
             if on { " on" } else { "" },
-            if on { "[ AN ]" } else { "[ AUS ]" }
+            if on { tx("[ AN ]") } else { tx("[ AUS ]") }
         ));
     }
     body.push_str(&categories_html(
@@ -3007,10 +3206,10 @@ fn security_page(app: &App, pid: &str) -> Resp {
         p,
         &status,
         crate::catalog::Group::Sicherheit,
-        "<h2>Listen</h2><p class=\"mute\">Der Speicherbedarf steht nach dem Einschalten dabei (8 Byte je Eintrag).</p>",
+        &txh("<h2>Listen</h2><p class=\"mute\">Der Speicherbedarf steht nach dem Einschalten dabei (8 Byte je Eintrag).</p>"),
         "/security",
     ));
-    body.push_str("<h2>Dienste</h2><p class=\"mute\">Adressen, über die sich Filter und Netzgrenzen umgehen lassen. Von Hand gepflegt, nicht vollständig.</p><ul class=\"cats\">");
+    body.push_str(&txh("<h2>Dienste</h2><p class=\"mute\">Adressen, über die sich Filter und Netzgrenzen umgehen lassen. Von Hand gepflegt, nicht vollständig.</p><ul class=\"cats\">"));
     for sv in crate::catalog::SERVICES
         .iter()
         .filter(|s| s.group == "Sicherheit")
@@ -3019,24 +3218,24 @@ fn security_page(app: &App, pid: &str) -> Resp {
         body.push_str(&format!(
             "<li class=\"cat{}\"><div class=\"ct\"><b>{}</b><span class=\"mute\">{}</span></div><form method=\"post\" action=\"/lists/service\"><input type=\"hidden\" name=\"back\" value=\"/security\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
-            esc(sv.name),
+            esc(tx(sv.name)),
             esc(match sv.id {
-                "tunnel" => "Dienste, die einen Rechner im Heimnetz oder Firmennetz nach außen öffnen. Auch für Entwickler nützlich, darum aus.",
-                _ => "Öffentliche Zugänge zu IPFS. Dort liegen auch Phishing-Seiten, die sich schwer löschen lassen.",
+                "tunnel" => tx("Dienste, die einen Rechner im Heimnetz oder Firmennetz nach außen öffnen. Auch für Entwickler nützlich, darum aus."),
+                _ => tx("Öffentliche Zugänge zu IPFS. Dort liegen auch Phishing-Seiten, die sich schwer löschen lassen."),
             }),
             sv.id,
-            if on { "[ GESPERRT ]" } else { "[ FREI ]" }
+            if on { tx("[ GESPERRT ]") } else { tx("[ FREI ]") }
         ));
     }
     body.push_str("</ul>");
     let body = crate::profui::wrap(&view_state(app), pid, "/security", &body);
-    page("security", "Sicherheit", &body, true)
+    page("security", tx("Sicherheit"), &body, true)
 }
 
 /// Sichere Suche: ein Schalter je Suchmaschine, YouTube dreistufig.
 fn safesearch_html(p: &crate::state::Profile) -> String {
     let ss = p.safesearch;
-    let mut o = String::from(
+    let mut o = txh(
         "<h2>Sichere Suche</h2><p class=\"mute\">Erzwingt die gefilterte Suche bei der Suchmaschine, für alle Geräte. Ostrich schreibt dazu die Adresse der Suche auf deren Filteradresse um. Browser mit eigenem DNS-über-HTTPS umgehen das.</p><ul class=\"cats\">",
     );
     for (id, name, on) in [
@@ -3047,7 +3246,7 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
         o.push_str(&format!(
             "<li class=\"cat{}\"><div class=\"ct\"><b>{name}</b></div><form method=\"post\" action=\"/safesearch\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><button class=\"tgl\" aria-pressed=\"{on}\">{}</button></form></li>",
             if on { " on" } else { "" },
-            if on { "[ AN ]" } else { "[ AUS ]" }
+            if on { tx("[ AN ]") } else { tx("[ AUS ]") }
         ));
     }
     let opt = |v: u8, t: &str| {
@@ -3057,11 +3256,11 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
         )
     };
     o.push_str(&format!(
-        "<li class=\"cat{}\"><div class=\"ct\"><b>YouTube</b><span class=\"mute\">Eingeschränkter Modus. Moderat blendet viel Unpassendes aus, streng noch mehr.</span><form method=\"post\" action=\"/safesearch\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"youtube\"><select name=\"value\" data-auto aria-label=\"YouTube\">{}{}{}</select><button class=\"mini\">OK</button></form></div></li></ul>",
+        "<li class=\"cat{}\"><div class=\"ct\"><b>{t1}</b><span class=\"mute\">{t2}</span><form method=\"post\" action=\"/safesearch\" class=\"tm\"><input type=\"hidden\" name=\"id\" value=\"youtube\"><select name=\"value\" data-auto aria-label=\"{t3}\">{}{}{}</select><button class=\"mini\">OK</button></form></div></li></ul>",
         if ss.youtube > 0 { " on" } else { "" },
         opt(0, "aus"),
-        opt(1, "moderat"),
-        opt(2, "streng")
+        opt(1, tx("moderat")),
+        opt(2, tx("streng")), t1 = tx("YouTube"), t2 = tx("Eingeschränkter Modus. Moderat blendet viel Unpassendes aus, streng noch mehr."), t3 = tx("YouTube")
     ));
     o
 }
@@ -3070,14 +3269,16 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
 fn schedules_html(st: &crate::state::State, bad: bool) -> String {
     // Zeitpläne gelten für alle Nutzer des Servers: Nur der Admin legt sie an oder löscht sie.
     let admin = who().is_none();
-    let mut o = String::from(
+    let mut o = txh(
         "<h2>Zeitpläne</h2><p class=\"mute\">Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.</p>",
     );
     if bad {
-        o.push_str("<p class=\"notice\">Zeitplan nicht angelegt: Name, mindestens ein Tag und zwei verschiedene Uhrzeiten nötig.</p>");
+        o.push_str(&txh("<p class=\"notice\">Zeitplan nicht angelegt: Name, mindestens ein Tag und zwei verschiedene Uhrzeiten nötig.</p>"));
     }
     if !st.schedules.is_empty() {
-        o.push_str("<table><tr><th>Name</th><th>Tage</th><th>Zeit</th><th></th></tr>");
+        o.push_str(&txh(
+            "<table><tr><th>Name</th><th>Tage</th><th>Zeit</th><th></th></tr>",
+        ));
         for sc in &st.schedules {
             o.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td><td>{}–{}</td><td>{}</td></tr>",
@@ -3086,7 +3287,7 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
                 hm(sc.from),
                 hm(sc.to),
                 if admin {
-                    format!("<form method=\"post\" action=\"/schedules/del\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">Löschen</button></form>", sc.id)
+                    format!("<form method=\"post\" action=\"/schedules/del\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">{t1}</button></form>", sc.id, t1 = tx("Löschen"))
                 } else {
                     String::new()
                 }
@@ -3097,14 +3298,16 @@ fn schedules_html(st: &crate::state::State, bad: bool) -> String {
     if !admin {
         return o;
     }
-    o.push_str("<form method=\"post\" action=\"/schedules/add\" class=\"fields sched\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"Abends\"></label><label>Von<input type=\"time\" name=\"from\" required value=\"18:00\"></label><label>Bis<input type=\"time\" name=\"to\" required value=\"20:00\"></label><fieldset class=\"days\"><legend>Tage</legend>");
+    o.push_str(&txh("<form method=\"post\" action=\"/schedules/add\" class=\"fields sched\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"Abends\"></label><label>Von<input type=\"time\" name=\"from\" required value=\"18:00\"></label><label>Bis<input type=\"time\" name=\"to\" required value=\"20:00\"></label><fieldset class=\"days\"><legend>Tage</legend>"));
     for (i, n) in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
         .iter()
         .enumerate()
     {
         o.push_str(&format!("<label class=\"dy\"><input type=\"checkbox\" name=\"d{i}\" value=\"1\" checked>{n}</label>"));
     }
-    o.push_str("</fieldset><button class=\"btn\">[ Anlegen ]</button></form>");
+    o.push_str(&txh(
+        "</fieldset><button class=\"btn\">[ Anlegen ]</button></form>",
+    ));
     o
 }
 
@@ -3129,13 +3332,21 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
     let status = app.list_status.lock().unwrap().clone();
     let total = app.profiles.load().get(pid).filter.entries();
     let mut body = format!(
-        "<div class=\"row\"><h1>Listen</h1><span class=\"meta\">{total} Domains aktiv</span></div><p class=\"mute\">Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle {} Std.</p>",
-        app.cfg.list_update_hours
+        "<div class=\"row\"><h1>{t1}</h1><span class=\"meta\">{total} {t2}</span></div><p class=\"mute\">{t3} {} {t4}</p>",
+        app.cfg.list_update_hours,
+        t1 = tx("Listen"),
+        t2 = tx("Domains aktiv"),
+        t3 = tx("Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle"),
+        t4 = tx("Std.")
     );
     match fehler {
-        Some("eingabe") => body.push_str("<p class=\"notice\">Name oder Adresse ungültig.</p>"),
+        Some("eingabe") => {
+            body.push_str(&txh("<p class=\"notice\">Name oder Adresse ungültig.</p>"));
+        }
         Some("adresse") => {
-            body.push_str("<p class=\"notice\">Nur öffentliche https-Adressen sind erlaubt.</p>");
+            body.push_str(&txh(
+                "<p class=\"notice\">Nur öffentliche https-Adressen sind erlaubt.</p>",
+            ));
         }
         _ => {}
     }
@@ -3144,7 +3355,9 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
         p,
         &status,
         crate::catalog::Group::Inhalt,
-        "<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p>",
+        &txh(
+            "<h2>Kategorien</h2><p class=\"mute\">Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.</p>",
+        ),
         "/lists",
     );
     body.push_str(&fold("kategorien", true, &cats));
@@ -3152,43 +3365,45 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
     body.push_str(&fold("suche", false, &safesearch_html(p)));
     body.push_str(&fold("zeitplaene", false, &schedules_html(&st, bad_time)));
     let mut own = String::new();
-    own.push_str("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>");
+    own.push_str(&txh("<h2>Eigene Listen</h2><form method=\"post\" action=\"/lists/add\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"60\" placeholder=\"OISD\"></label><label>URL<input name=\"url\" required placeholder=\"https://…\" size=\"36\"></label><button class=\"btn\">[ Hinzufügen ]</button></form>"));
     if p.lists.is_empty() {
         own.push_str(
-            "<p class=\"notice\">Noch keine eigenen Listen. Füge oben eine Listen-Adresse hinzu, sonst blocken nur Kategorien und deine Regeln.</p>",
+            &txh("<p class=\"notice\">Noch keine eigenen Listen. Füge oben eine Listen-Adresse hinzu, sonst blocken nur Kategorien und deine Regeln.</p>"),
         );
     } else {
-        own.push_str("<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>");
+        own.push_str(&txh(
+            "<table><tr><th>Name</th><th>Einträge</th><th>Status</th><th></th></tr>",
+        ));
         for l in &p.lists {
             let u = esc(&l.url);
             let s = status.iter().find(|s| s.name == l.name);
             let (n, state) = match (l.enabled, s) {
-                (false, _) => ("–".to_string(), "Aus".to_string()),
+                (false, _) => ("–".to_string(), tx("Aus").to_string()),
                 (true, Some(s)) => (
                     s.entries.to_string(),
                     s.error
                         .as_deref()
-                        .map(|e| format!("Fehler: {}", esc(e)))
+                        .map(|e| txf("Fehler: {0}", &[&esc(e)]))
                         .unwrap_or("OK".into()),
                 ),
-                (true, None) => ("–".into(), "nicht geladen".into()),
+                (true, None) => ("–".into(), tx("nicht geladen").into()),
             };
             own.push_str(&format!(
-                "<tr><td>{}<br><span class=\"mute\">{u}</span></td><td>{n}</td><td>{state}</td><td><form method=\"post\" action=\"/lists/toggle\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">{}</button></form> <form method=\"post\" action=\"/lists/del\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">Löschen</button></form></td></tr>",
+                "<tr><td>{}<br><span class=\"mute\">{u}</span></td><td>{n}</td><td>{state}</td><td><form method=\"post\" action=\"/lists/toggle\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">{}</button></form> <form method=\"post\" action=\"/lists/del\"><input type=\"hidden\" name=\"url\" value=\"{u}\"><button class=\"btn small\">{t1}</button></form></td></tr>",
                 esc(&l.name),
-                if l.enabled { "Aus" } else { "An" }
+                if l.enabled { tx("Aus") } else { tx("An") }, t1 = tx("Löschen")
             ));
         }
         own.push_str("</table>");
         if who().is_none() {
-            own.push_str("<form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>");
+            own.push_str(&txh("<form method=\"post\" action=\"/lists/reload\" class=\"fields\"><button class=\"btn\">[ Jetzt aktualisieren ]</button></form>"));
         }
     }
     body.push_str(&fold("eigene", true, &own));
     body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str("<script src=\"/static/auto.js\" defer></script>");
     let body = crate::profui::wrap(&view_state(app), pid, "/lists", &body);
-    page("lists", "Listen", &body, true)
+    page("lists", tx("Listen"), &body, true)
 }
 
 /// Anzahl und Größe der Log-Dateien im Datenverzeichnis.
@@ -3251,8 +3466,9 @@ fn sso_card(title: &str, note: &str, app: &App, button: &str) -> String {
         .to_string();
     let host = esc(&host);
     format!(
-        "<div class=\"login card\"><h1>{title}</h1>{note}<p class=\"mute\">Angemeldet wird über dein Konto bei <b>{host}</b>.</p><p>{}</p></div>",
-        button.replace("{host}", &host)
+        "<div class=\"login card\"><h1>{title}</h1>{note}<p class=\"mute\">{t1} <b>{host}</b>.</p><p>{}</p></div>",
+        button.replace("{host}", &host),
+        t1 = tx("Angemeldet wird über dein Konto bei")
     )
 }
 
@@ -3269,10 +3485,12 @@ async fn oidc_route(
         // Grund nur ins Log der Maschine, die Seite nennt ihn knapp (nie Token oder Secret).
         eprintln!("oidc: Anmeldung abgelehnt: {why}");
         let body = format!(
-            "<div class=\"login card\"><h1>SSO-Anmeldung fehlgeschlagen</h1><p class=\"notice\" role=\"alert\">{}</p><p><a class=\"btn wide\" href=\"/login?stay=1\">[ Zurück ]</a></p></div>",
-            esc(why)
+            "<div class=\"login card\"><h1>{t1}</h1><p class=\"notice\" role=\"alert\">{}</p><p><a class=\"btn wide\" href=\"/login?stay=1\">{t2}</a></p></div>",
+            esc(why),
+            t1 = tx("SSO-Anmeldung fehlgeschlagen"),
+            t2 = tx("[ Zurück ]")
         );
-        let mut r = page("", "Anmelden", &body, false);
+        let mut r = page("", tx("Anmelden"), &body, false);
         *r.status_mut() = StatusCode::FORBIDDEN;
         r.headers_mut().append(
             "set-cookie",
@@ -3286,7 +3504,7 @@ async fn oidc_route(
         return resp(
             StatusCode::TOO_MANY_REQUESTS,
             "text/plain",
-            "zu viele Fehlversuche, später erneut versuchen\n",
+            format!("{}\n", tx("zu viele Fehlversuche, später erneut versuchen")),
         );
     }
     if path == "/login/oidc" {
@@ -3305,10 +3523,12 @@ async fn oidc_route(
     // Das Cookie bindet die Anmeldung an diesen Browser (sonst könnte jemand fremde Anmeldungen unterschieben).
     if state.is_empty() || bind.as_deref() != Some(state) {
         note_fail(&ctx.client, now_secs());
-        return fail("Anmeldung gehört nicht zu diesem Browser oder ist abgelaufen");
+        return fail(tx(
+            "Anmeldung gehört nicht zu diesem Browser oder ist abgelaufen",
+        ));
     }
     if !get("error").is_empty() || code.is_empty() {
-        return fail("Der Anmeldeserver hat die Anmeldung abgelehnt");
+        return fail(tx("Der Anmeldeserver hat die Anmeldung abgelehnt"));
     }
     let id = match crate::oidc::finish(app, state, code).await {
         Ok(i) => i,
@@ -3337,11 +3557,13 @@ async fn oidc_route(
     let t = app.sessions.create_as(now_secs(), who, &id.sub, me);
     // Kein Redirect: Das Session-Cookie ist SameSite=Strict und würde nach einer Weiterleitung, die vom
     // Anmeldeserver ausging, nicht mitgeschickt. Die Seite hier leitet per Meta-Refresh von der eigenen Adresse weiter.
-    let body = "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/start\">[ Weiter ]</a></p></div>";
+    let body = txh(
+        "<div class=\"login\"><h1>Angemeldet</h1><p><a class=\"btn\" href=\"/start\">[ Weiter ]</a></p></div>",
+    );
     let mut r = page_head(
         "",
-        "Angemeldet",
-        body,
+        tx("Angemeldet"),
+        &body,
         false,
         "<meta http-equiv=\"refresh\" content=\"0;url=/start\">",
     );

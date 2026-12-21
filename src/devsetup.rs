@@ -2,6 +2,7 @@
 //! Server-IP) und Kopieren-Knopf je Wert. Die Plattform wird aus dem User-Agent vorgewählt.
 use crate::admin::esc;
 use crate::app::App;
+use crate::i18n::{tx, txf, txh};
 use crate::views::{doh_address, dot_hostname};
 use std::net::IpAddr;
 
@@ -57,20 +58,22 @@ impl Os {
 /// Ein Wert mit Beschriftung und Kopieren-Knopf (der Knopf erscheint nur mit JavaScript).
 fn val(label: &str, value: &str) -> String {
     format!(
-        "<div class=\"cp\"><span class=\"cpl\">{}</span><code>{}</code><button type=\"button\" class=\"mini cpb\" data-copy=\"{}\" hidden>Kopieren</button></div>",
+        "<div class=\"cp\"><span class=\"cpl\">{}</span><code>{}</code><button type=\"button\" class=\"mini cpb\" data-copy=\"{}\" hidden>{t1}</button></div>",
         esc(label),
         esc(value),
-        esc(value)
+        esc(value),
+        t1 = tx("Kopieren")
     )
 }
 
 /// Mehrzeiliger Block zum Kopieren.
 fn snippet(label: &str, text: &str) -> String {
     format!(
-        "<div class=\"cp block\"><span class=\"cpl\">{}</span><button type=\"button\" class=\"mini cpb\" data-copy=\"{}\" hidden>Kopieren</button><pre>{}</pre></div>",
+        "<div class=\"cp block\"><span class=\"cpl\">{}</span><button type=\"button\" class=\"mini cpb\" data-copy=\"{}\" hidden>{t1}</button><pre>{}</pre></div>",
         esc(label),
         esc(text),
-        esc(text)
+        esc(text),
+        t1 = tx("Kopieren")
     )
 }
 
@@ -96,7 +99,7 @@ fn table(app: &App) -> String {
     let now = crate::querylog::now_secs();
     let st = crate::admin::view_state(app);
     let agg = app.stats.devices(now, 7);
-    let mut o = String::from("<div class=\"row\"><h1>Geräte</h1></div>");
+    let mut o = txh("<div class=\"row\"><h1>Geräte</h1></div>");
     let mut rows: Vec<(String, bool)> =
         st.devices.iter().map(|d| (d.name.clone(), false)).collect();
     let mut legacy_seen = false;
@@ -111,9 +114,9 @@ fn table(app: &App) -> String {
         rows.extend(l.into_iter().map(|(n, _)| (n, true)));
     }
     if rows.is_empty() {
-        o.push_str("<p class=\"notice\">Noch kein Gerät. Lege unten eines an: Name eingeben, danach zeigt Ostrich die Adresse für das Gerät.</p><p><a class=\"btn\" href=\"#neu\">[ Erstes Gerät anlegen ]</a></p>");
+        o.push_str(&txh("<p class=\"notice\">Noch kein Gerät. Lege unten eines an: Name eingeben, danach zeigt Ostrich die Adresse für das Gerät.</p><p><a class=\"btn\" href=\"#neu\">[ Erstes Gerät anlegen ]</a></p>"));
     } else {
-        o.push_str("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">Geblockt</th><th class=\"w\">Gespart ≈</th><th></th></tr>");
+        o.push_str(&txh("<table class=\"devtab\"><tr><th>Gerät</th><th>Profil</th><th>Zuletzt</th><th>Heute</th><th class=\"w\">Geblockt</th><th class=\"w\">Gespart ≈</th><th></th></tr>"));
         for (name, legacy) in rows {
             let a = agg.get(&name).cloned().unwrap_or_default();
             let proto = {
@@ -135,7 +138,7 @@ fn table(app: &App) -> String {
             };
             let med = crate::stats::quantile_us(&a.hist, 0.5);
             let last = if a.last == 0 {
-                "noch nie".to_string()
+                tx("noch nie").to_string()
             } else {
                 ago(now.saturating_sub(a.last))
             };
@@ -149,15 +152,17 @@ fn table(app: &App) -> String {
             let n = esc(&st.device_label(&name));
             let enc_n: String = name.clone();
             let actions = if legacy {
-                "<span class=\"mute\">über Altzugang</span>".to_string()
+                txh("<span class=\"mute\">über Altzugang</span>").clone()
             } else {
                 format!(
-                    "<a class=\"btn small\" href=\"/setup/confirm?action=rotate&amp;name={e}\">[ Neu anmelden ]</a> <a class=\"btn small\" href=\"/setup/confirm?action=delete&amp;name={e}\">[ Löschen ]</a>",
-                    e = esc(&enc_n)
+                    "<a class=\"btn small\" href=\"/setup/confirm?action=rotate&amp;name={e}\">{t1}</a> <a class=\"btn small\" href=\"/setup/confirm?action=delete&amp;name={e}\">{t2}</a>",
+                    e = esc(&enc_n),
+                    t1 = tx("[ Neu anmelden ]"),
+                    t2 = tx("[ Löschen ]")
                 )
             };
             let profile_cell = if legacy {
-                "Standard".to_string()
+                tx("Standard").to_string()
             } else {
                 let cur = st
                     .devices
@@ -165,8 +170,9 @@ fn table(app: &App) -> String {
                     .find(|d| d.name == name)
                     .map_or(crate::state::STANDARD, |d| d.profile.as_str());
                 let mut sel = format!(
-                    "<form method=\"post\" action=\"/setup/profile\" class=\"pf\"><input type=\"hidden\" name=\"name\" value=\"{id}\"><select name=\"profile\" data-auto aria-label=\"Profil von {n}\">",
+                    "<form method=\"post\" action=\"/setup/profile\" class=\"pf\"><input type=\"hidden\" name=\"name\" value=\"{id}\"><select name=\"profile\" data-auto aria-label=\"{t1} {n}\">",
                     id = esc(&name),
+                    t1 = tx("Profil von"),
                 );
                 for p in &st.profiles {
                     sel.push_str(&format!(
@@ -190,7 +196,7 @@ fn table(app: &App) -> String {
                 side.push(ms_text(med));
             }
             if a.q > a.today {
-                side.push(format!("{} in 7 Tagen", a.q));
+                side.push(txf("{0} in 7 Tagen", &[&a.q]));
             }
             let side = if side.is_empty() {
                 String::new()
@@ -204,18 +210,18 @@ fn table(app: &App) -> String {
                 if a.q == 0 { "–".to_string() } else { pct(a.blocked, a.q) },
                 span = esc(&saved_span),
                 e = esc(&enc_n),
-                tag = if legacy { " <span class=\"tag ok\">Altzugang</span>" } else { "" },
+                tag = if legacy { txh(" <span class=\"tag ok\">Altzugang</span>") } else { String::new() },
             ));
         }
         o.push_str("</table>");
     }
     if app.live.legacy_on() && crate::admin::who().is_none() {
         o.push_str(&format!(
-            "<p class=\"notice\">Der alte gemeinsame Schlüssel gilt noch.{} Sobald alle Geräte einen eigenen Schlüssel haben, schalte ihn ab. <a class=\"mini\" href=\"/setup/confirm?action=legacy&amp;name=-\">Altzugang abschalten</a></p>",
-            if legacy_seen { " Geräte darüber stehen oben." } else { "" }
+            "<p class=\"notice\">{t1}{} {t2} <a class=\"mini\" href=\"/setup/confirm?action=legacy&amp;name=-\">{t3}</a></p>",
+            if legacy_seen { tx(" Geräte darüber stehen oben.") } else { "" }, t1 = tx("Der alte gemeinsame Schlüssel gilt noch."), t2 = tx("Sobald alle Geräte einen eigenen Schlüssel haben, schalte ihn ab."), t3 = tx("Altzugang abschalten")
         ));
     }
-    o.push_str("<form method=\"post\" action=\"/setup/new\" class=\"fields\" id=\"neu\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label>");
+    o.push_str(&txh("<form method=\"post\" action=\"/setup/new\" class=\"fields\" id=\"neu\"><label>Neues Gerät<input name=\"name\" maxlength=\"32\" pattern=\"[A-Za-z0-9_\\-]+\" placeholder=\"z. B. pixel\" required></label>"));
     let member = crate::admin::who().is_some();
     // Kinderprofile ändert nur der Admin, also bekommt ein Mitglied dort keine neuen Geräte.
     let mut opts: Vec<&crate::state::Profile> =
@@ -225,7 +231,7 @@ fn table(app: &App) -> String {
         opts.sort_by_key(|p| p.owner.as_deref() != Some(me.as_str()));
     }
     if opts.len() > 1 {
-        o.push_str("<label>Profil<select name=\"profile\">");
+        o.push_str(&txh("<label>Profil<select name=\"profile\">"));
         for p in &opts {
             o.push_str(&format!(
                 "<option value=\"{}\">{}</option>",
@@ -240,7 +246,9 @@ fn table(app: &App) -> String {
             esc(&p.id)
         ));
     }
-    o.push_str("<button class=\"btn small\">[ Anlegen ]</button></form>");
+    o.push_str(&txh(
+        "<button class=\"btn small\">[ Anlegen ]</button></form>",
+    ));
     o.push_str("<script src=\"/static/auto.js\" defer></script>");
     o
 }
@@ -249,20 +257,20 @@ fn table(app: &App) -> String {
 /// Ohne `reveal` gibt es keinen Schlüssel zum Anzeigen: Dann steht nur die Tabelle mit einem Hinweis da.
 pub fn body(app: &App, os: Os, ip: Option<IpAddr>, reveal: Option<&Reveal>) -> String {
     let mut o = table(app);
-    o.push_str("<h2>Gerät einrichten</h2>");
+    o.push_str(&txh("<h2>Gerät einrichten</h2>"));
     let Some(rv) = reveal else {
-        o.push_str("<p class=\"mute\">Lege oben ein Gerät an oder melde eines neu an. Die Anleitung mit dem Schlüssel erscheint dann hier. Der Schlüssel wird nur einmal gezeigt (15 Minuten), danach ist nur sein Fingerabdruck gespeichert.</p>");
+        o.push_str(&txh("<p class=\"mute\">Lege oben ein Gerät an oder melde eines neu an. Die Anleitung mit dem Schlüssel erscheint dann hier. Der Schlüssel wird nur einmal gezeigt (15 Minuten), danach ist nur sein Fingerabdruck gespeichert.</p>"));
         return o;
     };
     let (slug, name) = (rv.key.as_str(), rv.name.as_str());
-    o.push_str(&format!("<p class=\"notice\">Neuer Schlüssel für <b>{}</b>. Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.</p>", esc(&crate::admin::view_state(app).device_label(name))));
+    o.push_str(&format!("<p class=\"notice\">{t1} <b>{}</b>{t2}</p>", esc(&crate::admin::view_state(app).device_label(name)), t1 = tx("Neuer Schlüssel für"), t2 = tx(". Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.")));
     if let Some(link) =
         crate::setuplink::make(&app.cfg.data_dir, name, slug, crate::querylog::now_secs())
     {
         let base = doh_address(app, "x", "y");
         let origin = base.split("/dns-query").next().unwrap_or("");
-        o.push_str("<p class=\"mute\">Link zum Weitergeben an das Gerät. Er braucht keinen Login und gilt 7 Tage. Er enthält den Schlüssel, behandle ihn wie ein Passwort. Neu anmelden oder Löschen des Geräts entwertet ihn.</p>");
-        o.push_str(&val("Einrichtungslink", &format!("{origin}/e/{link}")));
+        o.push_str(&txh("<p class=\"mute\">Link zum Weitergeben an das Gerät. Er braucht keinen Login und gilt 7 Tage. Er enthält den Schlüssel, behandle ihn wie ein Passwort. Neu anmelden oder Löschen des Geräts entwertet ihn.</p>"));
+        o.push_str(&val(tx("Einrichtungslink"), &format!("{origin}/e/{link}")));
     }
     o.push_str(&guide(
         app,
@@ -304,13 +312,15 @@ pub fn guide(
     let ip_s = ip.map(|i| i.to_string());
     let ip_or = ip_s.clone().unwrap_or_else(|| "<server-ip>".into());
     let ip_note = if ip_s.is_none() {
-        "<p class=\"notice\">Die Server-Adresse ist unbekannt. Setze <code>public_host</code> in der Konfiguration und ersetze <code>&lt;server-ip&gt;</code> von Hand.</p>"
+        txh(
+            "<p class=\"notice\">Die Server-Adresse ist unbekannt. Setze <code>public_host</code> in der Konfiguration und ersetze <code>&lt;server-ip&gt;</code> von Hand.</p>",
+        )
     } else {
-        ""
+        String::new()
     };
 
     // Plattformen
-    o.push_str("<nav class=\"tabs\" aria-label=\"Plattform\">");
+    o.push_str(&txh("<nav class=\"tabs\" aria-label=\"Plattform\">"));
     for (p, k, label) in ALL {
         o.push_str(&format!(
             "<a href=\"{}{}os={k}\"{}>{label}</a>",
@@ -331,94 +341,95 @@ pub fn guide(
 
     match os {
         Os::Apple => {
-            o.push_str("<h2>iPhone, iPad, Mac</h2>");
+            o.push_str(&txh("<h2>iPhone, iPad, Mac</h2>"));
             if tls {
                 let qr = links.qr_tok.as_ref().map_or(String::new(), |t| {
                     format!(
-                        "<form method=\"post\" action=\"/setup/iphone/qr\"><input type=\"hidden\" name=\"rev\" value=\"{}\"><button class=\"btn\">[ QR-Code zeigen ]</button></form>",
-                        esc(t)
+                        "<form method=\"post\" action=\"/setup/iphone/qr\"><input type=\"hidden\" name=\"rev\" value=\"{}\"><button class=\"btn\">{t1}</button></form>",
+                        esc(t), t1 = tx("[ QR-Code zeigen ]")
                     )
                 });
                 o.push_str(&format!(
-                    "<div class=\"actions\"><a class=\"btn\" href=\"{}\">[ Profil laden ]</a>{qr}</div>",
-                    esc(&links.profile)
+                    "<div class=\"actions\"><a class=\"btn\" href=\"{}\">{t1}</a>{qr}</div>",
+                    esc(&links.profile),
+                    t1 = tx("[ Profil laden ]")
                 ));
                 o.push_str(&steps(&[
-                    "<b>iPhone/iPad:</b> In Safari „Profil laden“ tippen (oder den QR-Code mit der Kamera eines anderen Geräts scannen), Profil zulassen, dann <i>Einstellungen → Profil geladen → Installieren</i>.",
-                    "<b>Mac:</b> Profil laden, öffnen, dann <i>Systemeinstellungen → Datenschutz &amp; Sicherheit → Profile</i> und installieren.",
+                    &txh("<b>iPhone/iPad:</b> In Safari „Profil laden“ tippen (oder den QR-Code mit der Kamera eines anderen Geräts scannen), Profil zulassen, dann <i>Einstellungen → Profil geladen → Installieren</i>."),
+                    &txh("<b>Mac:</b> Profil laden, öffnen, dann <i>Systemeinstellungen → Datenschutz &amp; Sicherheit → Profile</i> und installieren."),
                 ]));
-                o.push_str("<p class=\"mute\">Das Profil nutzt DoH. Der Gerätename steckt im Profil und erscheint im Log. Es gibt keinen Rückfall auf einen anderen DNS-Server: Fällt Ostrich aus, ist das Internet des Geräts weg.</p>");
+                o.push_str(&txh("<p class=\"mute\">Das Profil nutzt DoH. Der Gerätename steckt im Profil und erscheint im Log. Es gibt keinen Rückfall auf einen anderen DNS-Server: Fällt Ostrich aus, ist das Internet des Geräts weg.</p>"));
             } else {
-                o.push_str("<p class=\"notice\">Das Profil braucht HTTPS (<code>acme_domain</code> oder <code>tls_cert</code> in der Konfiguration).</p>");
+                o.push_str(&txh("<p class=\"notice\">Das Profil braucht HTTPS (<code>acme_domain</code> oder <code>tls_cert</code> in der Konfiguration).</p>"));
             }
-            o.push_str(&val("DoH-Adresse", &doh));
+            o.push_str(&val(tx("DoH-Adresse"), &doh));
         }
         Os::Android => {
-            o.push_str("<h2>Android</h2>");
+            o.push_str(&txh("<h2>Android</h2>"));
             match &dot {
                 Some(h) => {
-                    o.push_str(&val("Hostname (Privates DNS)", h));
+                    o.push_str(&val(tx("Hostname (Privates DNS)"), h));
                     if let Some(qr) = crate::setup::qr_svg(h) {
-                        o.push_str(&format!("<div class=\"qr small\">{qr}</div><p class=\"mute\">Der QR-Code enthält nur den Hostnamen, zum Abtippen am anderen Gerät.</p>"));
+                        o.push_str(&format!("<div class=\"qr small\">{qr}</div><p class=\"mute\">{t1}</p>", t1 = tx("Der QR-Code enthält nur den Hostnamen, zum Abtippen am anderen Gerät.")));
                     }
                     o.push_str(&steps(&[
-                        "<i>Einstellungen → Netzwerk &amp; Internet → Privates DNS</i> (je nach Hersteller unter „Verbindungen“ oder „Erweitert“).",
-                        "„Hostname des privaten DNS-Anbieters“ wählen, den Hostnamen einfügen, speichern.",
-                        "Gilt für WLAN und Mobilfunk. Fällt Ostrich aus, geht auf dem Handy kein DNS mehr.",
+                        &txh("<i>Einstellungen → Netzwerk &amp; Internet → Privates DNS</i> (je nach Hersteller unter „Verbindungen“ oder „Erweitert“)."),
+                        tx("„Hostname des privaten DNS-Anbieters“ wählen, den Hostnamen einfügen, speichern."),
+                        tx("Gilt für WLAN und Mobilfunk. Fällt Ostrich aus, geht auf dem Handy kein DNS mehr."),
                     ]));
                 }
-                None => o.push_str("<p class=\"notice\">DoT ist nicht eingerichtet. Setze <code>dot_listen</code> und <code>dot_domain</code> in der Konfiguration (Wildcard-Zertifikat nötig).</p>"),
+                None => o.push_str(&txh("<p class=\"notice\">DoT ist nicht eingerichtet. Setze <code>dot_listen</code> und <code>dot_domain</code> in der Konfiguration (Wildcard-Zertifikat nötig).</p>")),
             }
         }
         Os::Windows => {
-            o.push_str("<h2>Windows 11</h2>");
-            o.push_str(ip_note);
-            o.push_str(&val("DoH-Vorlage", &doh));
-            o.push_str(&val("Server-Adresse", &ip_or));
+            o.push_str(&txh("<h2>Windows 11</h2>"));
+            o.push_str(&ip_note);
+            o.push_str(&val(tx("DoH-Vorlage"), &doh));
+            o.push_str(&val(tx("Server-Adresse"), &ip_or));
             o.push_str(&snippet(
-                "Eingabeaufforderung als Administrator",
+                tx("Eingabeaufforderung als Administrator"),
                 &format!("netsh dns add encryption server={ip_or} dohtemplate={doh} autoupgrade=yes udpfallback=no"),
             ));
             o.push_str(&snippet(
-                "PowerShell als Administrator (setzt auch den DNS-Server der aktiven Adapter)",
+                tx("PowerShell als Administrator (setzt auch den DNS-Server der aktiven Adapter)"),
                 &format!(
                     "Add-DnsClientDohServerAddress -ServerAddress {ip_or} -DohTemplate '{doh}' -AutoUpgrade $true -AllowFallbackToUdp $false\nGet-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object {{ Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses {ip_or} }}\nClear-DnsClientCache"
                 ),
             ));
             o.push_str(&steps(&[
-                "Den Befehl als Administrator ausführen. Er trägt die DoH-Vorlage für die Server-Adresse ein.",
-                &format!("<i>Einstellungen → Netzwerk &amp; Internet → (WLAN oder Ethernet) → Hardwareeigenschaften → DNS-Serverzuweisung → Bearbeiten → Manuell</i>, IPv4 an, als bevorzugten DNS-Server <code>{}</code> eintragen. Bei „DNS-Verschlüsselung“ sollte jetzt „Nur verschlüsselt (DNS über HTTPS)“ stehen.", esc(&ip_or)),
-                "Prüfen mit <code>nslookup example.com</code> und im Log von Ostrich.",
+                tx("Den Befehl als Administrator ausführen. Er trägt die DoH-Vorlage für die Server-Adresse ein."),
+                &format!("<i>{t1}</i>{t2} <code>{}</code> {t3}", esc(&ip_or), t1 = tx("Einstellungen → Netzwerk &amp; Internet → (WLAN oder Ethernet) → Hardwareeigenschaften → DNS-Serverzuweisung → Bearbeiten → Manuell"), t2 = tx(", IPv4 an, als bevorzugten DNS-Server"), t3 = tx("eintragen. Bei „DNS-Verschlüsselung“ sollte jetzt „Nur verschlüsselt (DNS über HTTPS)“ stehen.")),
+                &txh("Prüfen mit <code>nslookup example.com</code> und im Log von Ostrich."),
             ]));
-            o.push_str("<p class=\"mute\">Nicht von uns auf Windows getestet. Die Vorlage mit Schlüssel im Pfad wird von Windows wie jede andere DoH-Vorlage gespeichert. Mit <code>udpfallback=no</code> gibt es keinen Rückfall auf unverschlüsseltes DNS. Wenn es nicht klappt, nimm den Reiter „Browser“.</p>");
+            o.push_str(&txh("<p class=\"mute\">Nicht von uns auf Windows getestet. Die Vorlage mit Schlüssel im Pfad wird von Windows wie jede andere DoH-Vorlage gespeichert. Mit <code>udpfallback=no</code> gibt es keinen Rückfall auf unverschlüsseltes DNS. Wenn es nicht klappt, nimm den Reiter „Browser“.</p>"));
         }
         Os::Linux => {
-            o.push_str("<h2>Linux (systemd-resolved)</h2>");
+            o.push_str(&txh("<h2>Linux (systemd-resolved)</h2>"));
             match &dot {
                 Some(h) => {
-                    o.push_str(ip_note);
+                    o.push_str(&ip_note);
                     o.push_str(&snippet(
-                        "Terminal",
+                        tx("Terminal"),
                         &format!(
                             "sudo mkdir -p /etc/systemd/resolved.conf.d\nsudo tee /etc/systemd/resolved.conf.d/ostrich.conf <<'EOF'\n[Resolve]\nDNS={ip_or}#{h}\nDNSOverTLS=yes\nDomains=~.\nEOF\nsudo systemctl restart systemd-resolved\nresolvectl status"
                         ),
                     ));
-                    o.push_str("<p class=\"mute\">Der Teil hinter <code>#</code> ist der Hostname, gegen den das Zertifikat geprüft wird. Er enthält den Gerätenamen. Mit <code>DNSOverTLS=yes</code> gibt es keinen Rückfall auf unverschlüsseltes DNS. Fällt Ostrich aus, geht auf dem Rechner kein DNS mehr.</p>");
+                    o.push_str(&txh("<p class=\"mute\">Der Teil hinter <code>#</code> ist der Hostname, gegen den das Zertifikat geprüft wird. Er enthält den Gerätenamen. Mit <code>DNSOverTLS=yes</code> gibt es keinen Rückfall auf unverschlüsseltes DNS. Fällt Ostrich aus, geht auf dem Rechner kein DNS mehr.</p>"));
                 }
-                None => o.push_str("<p class=\"notice\">DoT ist nicht eingerichtet. Setze <code>dot_listen</code> und <code>dot_domain</code> in der Konfiguration.</p>"),
+                None => o.push_str(&txh("<p class=\"notice\">DoT ist nicht eingerichtet. Setze <code>dot_listen</code> und <code>dot_domain</code> in der Konfiguration.</p>")),
             }
         }
         Os::Browser => {
-            o.push_str("<h2>Browser</h2>");
-            o.push_str(&val("DoH-Adresse", &doh));
+            o.push_str(&txh("<h2>Browser</h2>"));
+            o.push_str(&val(tx("DoH-Adresse"), &doh));
             o.push_str(&steps(&[
-                "<b>Firefox:</b> <i>Einstellungen → Datenschutz &amp; Sicherheit → DNS über HTTPS</i>, „Maximaler Schutz“ oder „Erhöhter Schutz“, Anbieter „Eigener“, Adresse einfügen.",
-                "<b>Chrome, Edge, Brave:</b> <i>Einstellungen → Datenschutz und Sicherheit → Sicherheit → Sicheres DNS verwenden</i>, „Mit: Benutzerdefiniert“, Adresse einfügen.",
-                "<b>Safari:</b> nutzt das System, siehe „iOS · macOS“.",
+                &txh("<b>Firefox:</b> <i>Einstellungen → Datenschutz &amp; Sicherheit → DNS über HTTPS</i>, „Maximaler Schutz“ oder „Erhöhter Schutz“, Anbieter „Eigener“, Adresse einfügen."),
+                &txh("<b>Chrome, Edge, Brave:</b> <i>Einstellungen → Datenschutz und Sicherheit → Sicherheit → Sicheres DNS verwenden</i>, „Mit: Benutzerdefiniert“, Adresse einfügen."),
+                &txh("<b>Safari:</b> nutzt das System, siehe „iOS · macOS“."),
             ]));
-            o.push_str(
+            o.push_str(&txh(
                 "<p class=\"mute\">Gilt nur für diesen Browser, nicht für andere Programme.</p>",
-            );
+            ));
         }
     }
     o.push_str("<script src=\"/static/copy.js\" defer></script>");

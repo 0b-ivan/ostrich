@@ -115,7 +115,20 @@
     var layer = document.createElementNS(NS, 'g');
     layer.setAttribute('class', 'pls');
     var tmap = {}, dmap = {}, seq = null, active = [], raf = 0, lastFrag = 0;
-    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Bewegung aus (Systemeinstellung „Bewegung reduzieren“): keine Pulse. Gilt auch, wenn man das während der
+    // Seite umstellt; laufende Pulse verschwinden dann sofort.
+    var motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    var still = !!(motion && motion.matches);
+    function stop() {
+      active = [];
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      while (layer.firstChild) layer.removeChild(layer.firstChild);
+    }
+    if (motion) {
+      var onMotion = function (e) { still = e.matches; if (still) stop(); };
+      if (motion.addEventListener) motion.addEventListener('change', onMotion);
+      else if (motion.addListener) motion.addListener(onMotion);
+    }
 
     function reindex() {
       tmap = {}; dmap = {};

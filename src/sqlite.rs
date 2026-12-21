@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 /// Version des Tabellenaufbaus.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS schedules (
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, pos INTEGER NOT NULL, hash TEXT NOT NULL, share_log INTEGER NOT NULL,
     oidc TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL,
-    max_profiles INTEGER NOT NULL, max_devices INTEGER NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0);
+    max_profiles INTEGER NOT NULL, max_devices INTEGER NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0,
+    lang TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX IF NOT EXISTS users_oidc ON users (oidc) WHERE oidc <> '';
 CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY, pos INTEGER NOT NULL, name TEXT NOT NULL,
@@ -145,6 +146,18 @@ impl SqliteBackend {
                 )
                 .map_err(err)?;
             }
+        }
+        // Schema 5 → 6: Spalte `lang` beim Nutzer (Sprache der Oberfläche).
+        let has_lang: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='lang'")
+            .and_then(|mut q| q.exists([]))
+            .map_err(err)?;
+        if !has_lang {
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT ''",
+                [],
+            )
+            .map_err(err)?;
         }
         let v: Option<i64> = conn
             .query_row(
@@ -318,7 +331,7 @@ impl Backend for SqliteBackend {
         st.users = self
             .conn
             .prepare(
-                "SELECT id, hash, share_log, oidc, name, email, max_profiles, max_devices, is_admin FROM users ORDER BY pos",
+                "SELECT id, hash, share_log, oidc, name, email, max_profiles, max_devices, is_admin, lang FROM users ORDER BY pos",
             )
             .map_err(err)?
             .query_map([], |r| {
@@ -332,6 +345,7 @@ impl Backend for SqliteBackend {
                     max_profiles: r.get(6)?,
                     max_devices: r.get(7)?,
                     is_admin: r.get(8)?,
+                    lang: r.get(9)?,
                 })
             })
             .map_err(err)?
@@ -487,9 +501,9 @@ impl Backend for SqliteBackend {
         }
         for (i, u) in st.users.iter().enumerate() {
             tx.execute(
-                "INSERT INTO users (id, pos, hash, share_log, oidc, name, email, max_profiles, max_devices, is_admin)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-                params![u.id, i as i64, u.hash, u.share_log, u.oidc, u.name, u.email, u.max_profiles, u.max_devices, u.is_admin],
+                "INSERT INTO users (id, pos, hash, share_log, oidc, name, email, max_profiles, max_devices, is_admin, lang)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                params![u.id, i as i64, u.hash, u.share_log, u.oidc, u.name, u.email, u.max_profiles, u.max_devices, u.is_admin, u.lang],
             )
             .map_err(err)?;
         }
@@ -737,7 +751,12 @@ label = "handy"
                 .query_row("SELECT is_admin FROM users WHERE id='a'", [], |r| r.get(0))
                 .unwrap(),
         );
-        assert_eq!((v.as_str(), a), ("5", 0));
+        assert_eq!((v.as_str(), a), ("6", 0));
+        let lang: String = b
+            .conn
+            .query_row("SELECT lang FROM users WHERE id='a'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lang, "", "Sprache ist nach der Aktualisierung leer");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

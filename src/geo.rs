@@ -1,5 +1,6 @@
 //! Standorte für die Karte: Stadt/Land zu einer IP aus DB-IP Lite City (CC BY 4.0, https://db-ip.com).
 //! Ohne DNS-Filter-Daten wie Client-IPs zu speichern: pro Gerät merken wir nur die grobe Stadt, nie die IP.
+use crate::i18n::txk;
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -505,7 +506,7 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
     if let (Some(lat), Some(lon)) = (cfg.server_lat, cfg.server_lon) {
         eprintln!("karte: Server-Standort aus server_lat/server_lon ({lat}, {lon})");
         handle.set_server(Some(ServerLoc {
-            source: "aus der Konfiguration",
+            source: txk("aus der Konfiguration"),
             name: named("Server".into()),
             lat,
             lon,
@@ -535,9 +536,9 @@ pub async fn locate_server(handle: &GeoHandle, cfg: &crate::config::Config) {
             eprintln!("karte: Server-Standort {} aus der IP von {host}", l.label());
             handle.set_server(Some(ServerLoc {
                 source: if cfg.server_name.is_empty() {
-                    "aus der IP deines Hostnamens"
+                    txk("aus der IP deines Hostnamens")
                 } else {
-                    "aus der IP deines Hostnamens, Name aus der Konfiguration"
+                    txk("aus der IP deines Hostnamens, Name aus der Konfiguration")
                 },
                 name: named(l.label()),
                 lat: l.lat,

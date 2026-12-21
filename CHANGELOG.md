@@ -5,6 +5,25 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.10.0] - 2026-12-21
+
+### Wichtig beim Update
+- **Datenbank-Schema 6** (Spalte `users.lang`): Ostrich legt sie beim Start selbst an. Ein Rückweg auf 0.9.x startet mit dem neueren Schema nicht mehr. Vorher `data/` sichern: `deploy/update.sh 0.10.0` (oder der Update-Knopf) tut das selbst und rollt bei Fehlschlag zurück.
+
+### Hinzugefügt
+- Oberfläche auf Deutsch und Englisch. Reihenfolge der Wahl: gespeicherte Sprache des Nutzers, Cookie `ostrich_lang`, `Accept-Language` des Browsers (fehlt er: Deutsch, nur andere Sprachen: Englisch). Umschalter DE/EN im Kopf, auf der Anmeldeseite in der Fußzeile, `POST /lang`; die Wahl wird je Nutzer gespeichert (beim Passwort-Admin in den Einstellungen). Die Textkataloge stecken im Binary (`src/i18n/en.tsv`). `cargo test --lib i18n` meldet fehlende und überzählige Übersetzungen, `tests/ui.py` prüft die englischen Seiten auf deutsche Reste.
+- Englische Doku: `README.en.md` und `docs/en/` (Konfiguration, Betrieb, Architektur, Entwicklung), englische Screenshots in `docs/img/en`. Der Docs-Workflow erzeugt beide Bildsätze.
+- Anleitung „Die Oberfläche übersetzen“ in `docs/entwicklung.md`.
+
+### Geändert
+- `prefers-reduced-motion`: Die Karte stoppt Pulse und Bögen, auch live, wenn die Einstellung während des Betriebs wechselt (bisher nur beim Laden der Seite). Eine CSS-Regel schaltet Animationen, Übergänge und weiches Scrollen überall ab. `tests/ui.py` prüft das.
+
+### Behoben
+- Grauer Kasten um die Profil-Auswahl in der Gerätetabelle: Das Auswahlfeld sitzt jetzt flach in der Tabelle und zeigt Rahmen und Hintergrund nur bei Hover und Fokus.
+
+### Grenzen
+- Deutsch bleiben: Meldungen der REST-API, die Hilfe von `ostrich ctl`, Konsolen-Logs, Statusmeldungen des Updaters, Fehlertexte des Anmeldeservers, Upstream-Fehlertexte und selbst vergebene Namen. API-Referenz, Messwerte, Roadmap und Changelog gibt es nur auf Deutsch.
+
 ## [0.9.0] - 2026-12-21
 
 ### Wichtig beim Update

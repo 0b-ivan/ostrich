@@ -16,6 +16,8 @@ Dein eigener DNS-Filter: DoH und DoT, ein Binary, null Fremdanbieter dazwischen.
 [![Container](https://img.shields.io/badge/ghcr.io-0b--ivan%2Fostrich-2496ed?logo=docker&logoColor=white)](https://github.com/0b-ivan/ostrich/pkgs/container/ostrich)
 [![Plattformen](https://img.shields.io/badge/amd64%20%C2%B7%20arm64-lightgrey)](docs/entwicklung.md)
 
+**Deutsch** · [English](README.en.md)
+
 </div>
 
 ![Ostrich: Log, Karte, Statistik](docs/img/log.png)
@@ -51,6 +53,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Statistik** | Anfragen, Block-Rate, Cache-Quote, Antwortzeiten (Median, p95) je Stunde, geschätzte eingesparte Datenmenge insgesamt, je Profil und je Gerät (Schätzung, keine Messung) |
 | **Karte** | Live-Weltkarte der Anfragen nach Standort der Zielserver, abschaltbar |
 | **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser. Apple-Profile werden mit dem TLS-Zertifikat signiert („Verifiziert“ statt „Nicht signiert“) |
+| **Sprache** | Oberfläche auf Deutsch und Englisch. Die Sprache folgt dem Browser (`Accept-Language`) und lässt sich im Kopf mit DE/EN umschalten, pro Nutzer gespeichert. Texte fest im Binary, Test und CI melden fehlende oder überzählige Übersetzungen |
 | **Bedienung** | Web-Oberfläche (auch am Handy) mit Startseite und den Reitern Log, Statistik, Filter, Geräte, Nutzer-Menü für Einstellungen und Abmelden, REST-API, `ostrich ctl`, Prometheus-Metriken |
 | **Meldungen** | Glocke im Kopf: neue Version (mit Update-Knopf), Empfehlung für den lokalen Resolver (Unbound) |
 | **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
@@ -131,6 +134,10 @@ Fertige Binaries für amd64 und arm64 und das Changelog stehen unter [Releases](
 
 Hinter einem bestehenden Reverse-Proxy oder ohne Docker: [Betrieb](docs/betrieb.md) und [Entwicklung](docs/entwicklung.md).
 
+## Sprache der Oberfläche
+
+Die Oberfläche gibt es auf Deutsch und Englisch. Ostrich nimmt die gespeicherte Wahl des Nutzers, sonst das Cookie `ostrich_lang`, sonst `Accept-Language` des Browsers (fehlt er, gilt Deutsch; nennt er nur andere Sprachen, Englisch). Der Umschalter DE/EN sitzt im Kopf neben dem Nutzer-Menü, auf der Anmeldeseite in der Fußzeile. Die Wahl wird beim Konto gespeichert und gilt auf jedem Gerät. Deutsch bleiben: Meldungen der REST-API, die Hilfe von `ostrich ctl`, Konsolen-Logs, Fehlertexte des Anmeldeservers und selbst vergebene Namen. Englische Doku: [README.en.md](README.en.md) und [docs/en/](docs/en/). Wie man übersetzt: [Entwicklung](docs/entwicklung.md#die-oberfläche-übersetzen).
+
 ## Messwerte in Kürze
 
 Cache-Treffer über DoH, Median, vom Server aus gemessen:
@@ -150,6 +157,7 @@ Bei Cache-Fehlschlägen bestimmt der Upstream die Zeit (Quad9 filtert Schadseite
 - [Architektur](docs/architektur.md): Ablauf einer Anfrage, Filter, Cache, Log, Karte
 - [Messwerte](docs/messwerte.md)
 - [Entwicklung](docs/entwicklung.md): Bauen, Tests, CI und Release
+- Englisch: [README](README.en.md), [Configuration](docs/en/configuration.md), [Operations](docs/en/operations.md), [Architecture](docs/en/architecture.md), [Development](docs/en/development.md)
 
 ## Lizenz
 

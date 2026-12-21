@@ -1,0 +1,916 @@
+# Deutsch (Schlüssel, steht im Quelltext)<TAB>Englisch. Prüft: cargo test --lib i18n
+ (Kind)	 (child)
+ (grob)	 (rough)
+ Dazu gehören der Altzugang und Anfragen ohne Schlüssel.	 This includes the legacy access and requests without a key.
+ Geräte darüber stehen oben.	 Devices above it are listed first.
+ · Median {0} ms gegen {1} ms aktiv	 · median {0} ms against {1} ms active
+ · alte Kopie	 · old copy
+(CC BY 4.0). Karte: Natural Earth (Public Domain).	(CC BY 4.0). Map: Natural Earth (public domain).
+(Vorgabe)	(default)
+(je nach Hersteller unter „Verbindungen“ oder „Erweitert“).	(depending on the manufacturer under “Connections” or “Advanced”).
+). Die Spanne ist nicht gemessen und kann weit danebenliegen. Dienste, Erwachsenes und Sicherheit zählen nicht mit.	). The range is not measured and can be far off. Services, adult content and security do not count.
++ Neu	+ New
+, IPv4 an, als bevorzugten DNS-Server	, IPv4 on, enter
+, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.	, saved every 5 minutes. The “today” chart shows the last 24 hours and starts at the first hour with data. Response times are estimates from time buckets (middle of the range), not from single requests. Cache hits take microseconds, answers from the upstream take milliseconds, so the axis is logarithmic. The cache rate counts requests that were not blocked. “Upstream errors” are requests that failed, “background errors” are failed refreshes from prefetch and preheating.
+, aus der Client-IP.	, from the client IP.
+, nur grob	, rough only
+, „Maximaler Schutz“ oder „Erhöhter Schutz“, Anbieter „Eigener“, Adresse einfügen.	, “Max Protection” or “Increased Protection”, provider “Custom”, paste the address.
+, „Mit: Benutzerdefiniert“, Adresse einfügen.	, “Use: Custom”, paste the address.
+. Das lässt sich nicht rückgängig machen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben.	. This cannot be undone. Settings, rules, lists, devices and keys are kept.
+. Er gilt sofort, der alte (falls vorhanden) nicht mehr. Die Werte unten enthalten ihn.	. It is valid immediately, the old one (if any) no longer is. The values below contain it.
+. Ring = Anfrage auf dem Weg zum Ziel, Punkt = Antwort auf dem Rückweg (aus dem Cache nur bis zum Server). Linie durchgezogen: in den letzten 5 Minuten aktiv, gestrichelt und blasser: länger her. Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk ist oft nur grob (bei reinem Landtreffer gestrichelter Kreis), Geräte im lokalen Netz haben keinen Standort. Geblockte Anfragen haben keinen Zielstandort.	. Ring = request on its way to the target, dot = answer on the way back (from the cache only up to the server). Solid line: active in the last 5 minutes, dashed and paler: longer ago. Device locations come from the client IP and only with logging on. Mobile networks are often rough only (a dashed circle when only the country matches), devices on the local network have no location. Blocked requests have no target location.
+1 Std	1 h
+1 Tag	1 day
+24 Std	24 h
+30 Tage	30 days
+30 Tage, täglich	30 days, daily
+7 Tage	7 days
+7 Tage, stündlich	7 days, hourly
+Abbrechen	Cancel
+Abends	Evenings
+Achtung:	Warning:
+Adressen, über die sich Filter und Netzgrenzen umgehen lassen. Von Hand gepflegt, nicht vollständig.	Addresses that can be used to get around filters and network borders. Maintained by hand, not complete.
+Aktion	Action
+Alle	All
+Alle Geräte	All devices
+Alle meine Daten löschen	Delete all my data
+Alles	Everything
+Altes Passwort	Old password
+Altes Passwort falsch.	Old password is wrong.
+Altzugang	Legacy access
+Altzugang abschalten	Turn off legacy access
+An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.	On: Ostrich looks up the city of the server for every allowed answer. For this it downloads the city database from DB-IP once a month (about 130 MB) and keeps it in memory (estimated 100 to 200 MB). Off: no database in memory, and the “Map” tab disappears.
+Android	Android
+Anfrage	Request
+Anfragen	Requests
+Anfragen heute	Requests today
+Anfragen im Log	Requests in the log
+Anfragen und Geblocktes im Zeitverlauf	Requests and blocked requests over time
+Anfragen ·	requests ·
+Angefragt von	Requested by
+Anleitung mit deiner DoH-Adresse für iPhone, Android, Windows, Linux und Browser.	Instructions with your DoH address for iPhone, Android, Windows, Linux and browsers.
+Anmelden	Sign in
+Anmeldung fehlgeschlagen.	Sign-in failed.
+Anteil	Share
+Antwort	Answer
+Antwort bei geblockter Domain	Answer for a blocked domain
+Antwortprüfung (Antwort verworfen)	Answer check (answer discarded)
+Antwortzeit (Median)	Response time (median)
+Antwortzeit im Zeitverlauf	Response time over time
+Art	Type
+Auf Unbound umschalten	Switch to Unbound
+Aufbewahrung	Retention
+Aus	Off
+Ausschalten	Turn off
+Ausweichziel	Fallback
+Beispiele für das Gerät „handy“. Den Namen ersetzt du pro Gerät.	Examples for the device “handy”. Replace the name for each device.
+Benutzer	User
+Betrieb	Operation
+Bis	To
+Block	Block
+Block-Rate	Block rate
+Blocken	Block
+Blocklisten	Blocklists
+Browser	Browser
+CPU, letzte Minute	CPU, last minute
+CPU, seit Start	CPU, since start
+Cache (veraltet geliefert)	Cache (served stale)
+Cache und Listen-Update stehen in der Konfigurationsdatei und gelten nach einem Neustart.	Cache and list update are set in the configuration file and apply after a restart.
+Cache-Quote	Cache rate
+Cache-Treffer heute	Cache hits today
+Chat und Spiele	Chat and games
+Chrome, Edge, Brave:	Chrome, Edge, Brave:
+Cloudflare (ohne Filter)	Cloudflare (no filter)
+Cloudflare Security (filtert Schadseiten)	Cloudflare Security (filters malicious sites)
+DNS sieht keine Datenmengen. Gezählt wird jede Anfrage, die eine Werbe- oder Tracker-Liste blockiert hat, mal eine Annahme von	DNS sees no data volumes. Every request that an ad or tracker list blocked is counted, times an assumption of
+DNSOverTLS=yes	DNSOverTLS=yes
+Das Profil	The profile
+Das Profil braucht HTTPS (	The profile needs HTTPS (
+Das Profil nutzt DoH. Der Gerätename steckt im Profil und erscheint im Log. Es gibt keinen Rückfall auf einen anderen DNS-Server: Fällt Ostrich aus, ist das Internet des Geräts weg.	The profile uses DoH. The device name is part of the profile and appears in the log. There is no fallback to another DNS server: if Ostrich goes down, the device has no internet.
+Das alte Passwort stimmt nicht.	The old password is wrong.
+Das lässt sich nicht rückgängig machen.	This cannot be undone.
+Das neue Passwort braucht mindestens 10 Zeichen.	The new password needs at least 10 characters.
+Daten	Data
+Daten auf der Platte	Data on disk
+Daten gespart (geschätzt)	Data saved (estimated)
+Den Befehl als Administrator ausführen. Er trägt die DoH-Vorlage für die Server-Adresse ein.	Run the command as administrator. It registers the DoH template for the server address.
+Den Zugang von	Delete the access of
+Der Admin darf meine Abfragen (Domains) sehen. Ohne Haken sieht er nur Zähler. Kinderprofile sieht er immer.	The admin may see my queries (domains). Without the tick he only sees counters. He always sees child profiles.
+Der Ort kommt aus der IP des Zielservers. Bei CDNs ist das der nächste Knoten, nicht der Firmensitz.	The place comes from the IP of the target server. With CDNs this is the nearest node, not the company headquarters.
+Der QR-Code enthält nur den Hostnamen, zum Abtippen am anderen Gerät.	The QR code contains only the host name, to type it in on the other device.
+Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.	With DoH the key is in the path, with DoT in the host name. Both change together. Port 53 must never be open to the internet.
+Der Server-Standort ist unbekannt. Setze	The server location is unknown. Set
+Der Speicherbedarf steht nach dem Einschalten dabei (8 Byte je Eintrag).	The memory use is shown once switched on (8 bytes per entry).
+Der Teil hinter	The part after
+Der alte gemeinsame Schlüssel gilt noch.	The old shared key is still valid.
+Der alte gemeinsame Schlüssel wird abgeschaltet. Jedes Gerät, das ihn noch benutzt (zum Beispiel dein iPhone mit dem bisherigen Profil), hat dann kein DNS mehr. Stelle vorher alle Geräte auf eigene Schlüssel um.	The old shared key will be turned off. Every device that still uses it (for example your iPhone with the previous profile) will then have no DNS. Switch all devices to their own keys first.
+Di	Tue
+Die Standort-Datenbank wird geladen. Das dauert beim ersten Mal etwas. Lade die Seite gleich neu.	The location database is loading. The first time this takes a moment. Reload the page shortly.
+Die beiden neuen Passwörter sind verschieden.	The two new passwords differ.
+Dienste	Services
+Dienste gesperrt: {0}	Services blocked: {0}
+Dienste, die einen Rechner im Heimnetz oder Firmennetz nach außen öffnen. Auch für Entwickler nützlich, darum aus.	Services that open a computer in the home or company network to the outside. Also useful for developers, so it is off by default.
+Dieses Profil ist gesperrt	This profile is locked
+Do	Thu
+DoH-Adresse	DoH address
+DoH-Vorlage	DoH template
+DoT ist nicht eingerichtet. Setze	DoT is not set up. Set
+DoT-Hostname	DoT host name
+Domain	Domain
+Domain oder Gerät	Domain or device
+Domains	Domains
+Domains aktiv	domains active
+Dynamisches DNS	Dynamic DNS
+Eigene Adresse	Custom address
+Eigene Adresse …	Custom address …
+Eigene Listen	Own lists
+Ein Schalter je Thema. Eine Kategorie lädt ihre Liste beim Einschalten und aktualisiert sie wie alle Listen. Allow-Regeln gewinnen immer.	One switch per topic. A category loads its list when switched on and updates it like all lists. Allow rules always win.
+Eingabeaufforderung als Administrator	Command prompt as administrator
+Eingeschränkter Modus. Moderat blendet viel Unpassendes aus, streng noch mehr.	Restricted mode. Moderate hides a lot of unsuitable content, strict even more.
+Einschalten	Turn on
+Einstellungen	Settings
+Einstellungen → Datenschutz &amp; Sicherheit → DNS über HTTPS	Settings → Privacy &amp; Security → DNS over HTTPS
+Einstellungen → Datenschutz und Sicherheit → Sicherheit → Sicheres DNS verwenden	Settings → Privacy and security → Security → Use secure DNS
+Einstellungen → Netzwerk &amp; Internet → (WLAN oder Ethernet) → Hardwareeigenschaften → DNS-Serverzuweisung → Bearbeiten → Manuell	Settings → Network &amp; internet → (Wi-Fi or Ethernet) → Hardware properties → DNS server assignment → Edit → Manual
+Einstellungen → Netzwerk &amp; Internet → Privates DNS	Settings → Network &amp; internet → Private DNS
+Einstellungen → Profil geladen → Installieren	Settings → Profile Downloaded → Install
+Einträge	Entries
+Einträge gesamt	Entries in total
+Einträge max.	Entries max.
+Einträge ·	entries ·
+Empfohlen: „Gibt es nicht“. Apps geben dann am schnellsten auf.	Recommended: “Does not exist”. Apps then give up fastest.
+Ergebnis	Result
+Erlauben	Allow
+Erlaubt	Allowed
+Erwachseneninhalte	Adult content
+Es sind keine Geräte zugeordnet.	No devices are assigned.
+Fehler (Anfragen)	Errors (requests)
+Fehler im Hintergrund	Background errors
+Fehler im Hintergrund heute	Background errors today
+Fehler:	Error:
+Fehler: {0}	Error: {0}
+Filter (nicht weitergefragt)	Filter (not forwarded)
+Firefox:	Firefox:
+Formate: Hosts, AdBlock (||domain^), reine Domainliste. Aktualisierung alle	Formats: hosts, AdBlock (||domain^), plain domain list. Updated every
+Fr	Fri
+Fremdes Gerät	Someone else’s device
+Fremdes Profil	Someone else’s profile
+Fremdes oder gesperrtes Profil	Someone else’s or locked profile
+GEBLOCKT	BLOCKED
+Geblockt	Blocked
+Geblockte Anfragen heute	Blocked requests today
+Gelöscht wird:	Will be deleted:
+Gelöscht.	Deleted.
+Gerät	Device
+Gerät einrichten	Set up a device
+Gerät:	Device:
+Geräte	Devices
+Geräte nach Anfragen	Devices by requests
+Geschätzt	Estimated
+Gespart ≈	Saved ≈
+Gespeichert.	Saved.
+Gibt es nicht (NXDOMAIN)	Does not exist (NXDOMAIN)
+Gilt für WLAN und Mobilfunk. Fällt Ostrich aus, geht auf dem Handy kein DNS mehr.	Applies to Wi-Fi and mobile data. If Ostrich goes down, the phone has no DNS.
+Glücksspiel	Gambling
+Grund	Reason
+Hauptmenü	Main menu
+Heute	Today
+Hier aufgelöste Domains	Domains resolved here
+Hintergrund-Fehler	Background errors
+Hinweise	Notes
+Hochrisiko-Domainendungen	High-risk domain endings
+Hostname (Privates DNS)	Host name (Private DNS)
+IP Geolocation by DB-IP	IP Geolocation by DB-IP
+IPFS-Gateways	IPFS gateways
+Karte	Map
+Kategorien	Categories
+Kein Standort: lokale Adresse, Log aus oder noch nicht gesehen.	No location: local address, log off or not seen yet.
+Keine offenen Meldungen.	No open notices.
+Keiner	None
+Kinderprofil (nur ich ändere es, ich sehe das Log)	Child profile (only I can change it, I see the log)
+Kopie von	Copy of
+Kopieren	Copy
+Krypto-Mining	Crypto mining
+Land	Country
+Laufzeit	Uptime
+Leer (nichts eingeschaltet)	Empty (nothing switched on)
+Leere Adresse (0.0.0.0)	Empty address (0.0.0.0)
+Lege oben ein Gerät an oder melde eines neu an. Die Anleitung mit dem Schlüssel erscheint dann hier. Der Schlüssel wird nur einmal gezeigt (15 Minuten), danach ist nur sein Fingerabdruck gespeichert.	Add a device above or sign one in again. The instructions with the key then appear here. The key is shown only once (15 minutes), after that only its fingerprint is stored.
+Link abgelaufen oder schon benutzt	Link expired or already used
+Linux (systemd-resolved)	Linux (systemd-resolved)
+Liste	List
+Listen	Lists
+Listen-Update	List update
+Live an (jede Anfrage)	Live on (every request)
+Live aus	Live off
+Log für Admin	Log for admin
+Lokale Netzwerkadressen schützen	Protect local network addresses
+Lokaler Resolver	Local resolver
+Länder	Countries
+Löschen	Delete
+Mac:	Mac:
+Malware und Phishing	Malware and phishing
+Median	Median
+Median heute	Median today
+Mehr	More
+Mehr als	More than
+Meist erlaubte Domains	Most allowed domains
+Meist geblockte Domains	Most blocked domains
+Meldungen	Notices
+Meldungen, keine offen	Notices, none open
+Meldungen, {0} offen	Notices, {0} open
+Mi	Wed
+Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).	minutes of observation, at least 98 % answered, median at most 1.25 × active upstream + 10 ms. The comparison is against the upstream that is currently active. Unbound needs about 60 to 100 MB of memory (estimate, not measured).
+Mit der Kamera des iPhones oder iPads scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.	Scan with the camera of the iPhone or iPad. The link is valid for 10 minutes and only once. Then allow the profile in Safari, tap “Profile Downloaded” at the top of Settings and choose “Install”.
+Mo	Mon
+Mo–Fr	Mon–Fri
+Name	Name
+Name oder Adresse ungültig.	Name or address invalid.
+Name ungültig oder schon vergeben (a–z, 0–9, „-“, 2–20 Zeichen).	Name invalid or already taken (a–z, 0–9, “-”, 2–20 characters).
+Neu anmelden	Re-register
+Neu registrierte Domains	Newly registered domains
+Neue Version prüfen	Check for new version
+Neue Version {0} verfügbar	New version {0} available
+Neuen Pfad erzeugen? Alle Geräte brauchen danach die neue Adresse. Das Internet auf Geräten mit dem alten Pfad geht nach 7 Tagen nicht mehr.	Create a new path? All devices then need the new address. Devices with the old path lose internet after 7 days.
+Neuer Nutzer	New user
+Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage.	The new path is active. The old one stays valid for 7 days.
+Neuer Schlüssel für	New key for
+Neues Gerät	New device
+Neues Passwort	New password
+Neues Passwort (mindestens 10 Zeichen)	New password (at least 10 characters)
+Neues Profil	New profile
+NextDNS (ohne eigene Konfiguration)	NextDNS (without own configuration)
+Nicht von uns auf Windows getestet. Die Vorlage mit Schlüssel im Pfad wird von Windows wie jede andere DoH-Vorlage gespeichert. Mit	Not tested by us on Windows. Windows stores the template with the key in the path like any other DoH template. With
+Nichts eingeschaltet.	Nothing switched on.
+Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.	Nothing saved: the test request to the fallback failed.
+Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen.	Nothing saved: the test request to the upstream failed.
+Noch kein Gerät zugeordnet.	No device assigned yet.
+Noch kein Nutzer. Lege unten einen an. Er bekommt ein eigenes Profil und meldet sich mit Name und Passwort an.	No user yet. Add one below. They get their own profile and sign in with name and password.
+Noch nichts.	Nothing yet.
+Nur Geblocktes	Blocked only
+Nur für den Admin	Admin only
+Nutzer	Users
+Nutzer löschen	Delete user
+OISD	OISD
+Origin passt nicht	Origin does not match
+Ostrich fragt alle 6 Stunden bei GitHub nach dem neuesten Release. Dabei geht nur die Anfrage an api.github.com hinaus, ohne Daten von dir. Jetzt:	Ostrich asks GitHub for the latest release every 6 hours. Only the request to api.github.com goes out, with no data from you. Now:
+Ostrich v	Ostrich v
+Ostrich-Server	Ostrich server
+Ostrich-Server:	Ostrich server:
+Passwort	Password
+Passwort (mindestens 10 Zeichen)	Password (at least 10 characters)
+Passwort geändert. Andere Sitzungen wurden abgemeldet.	Password changed. Other sessions were signed out.
+Passwort zu kurz (mindestens 10 Zeichen).	Password too short (at least 10 characters).
+Passwort ändern	Change password
+Plattform	Platform
+Platz	Rank
+Pornografie und Verwandtes. HaGeZi „NSFW“.	Pornography and related. HaGeZi “NSFW”.
+Proben und	samples and
+Profil	Profile
+Profil laden, öffnen, dann	Download the profile, open it, then
+Profil löschen	Delete profile
+Profil per QR laden	Load profile via QR
+Profil von	Profile of
+Profile	Profiles
+Profile sind nicht möglich.	profiles are not possible.
+Profile verwalten	Manage profiles
+Protokoll	Protocol
+Prüfen mit	Check with
+QR-Code	QR code
+Quad9 (filtert Schadseiten)	Quad9 (filters malicious sites)
+Quelle	Source
+Rebinding-Schutz	Rebinding protection
+Regel: blocken	Rule: block
+Regel: erlauben	Rule: allow
+Regeln	Rules
+Ressourcen (Ostrich-Prozess)	Resources (Ostrich process)
+Sa	Sat
+Sa, So	Sat, Sun
+Safari:	Safari:
+Schadseiten, Phishing, Betrug. HaGeZi „Threat Intelligence“ (mittlere Größe).	Malicious sites, phishing, fraud. HaGeZi “Threat Intelligence” (medium size).
+Schadsoftware-Hoster	Malware hosters
+Schlüssel abgelaufen oder kein HTTPS konfiguriert. Melde das Gerät neu an.	Key expired or HTTPS not configured. Sign the device in again.
+Server-Adresse	Server address
+Server-Standort:	Server location:
+Sichere Suche an	Safe search on
+Sicherheit	Security
+So	Sun
+Sobald alle Geräte einen eigenen Schlüssel haben, schalte ihn ab.	Once all devices have their own key, turn it off.
+Soziale Netzwerke	Social networks
+Speichern fehlgeschlagen.	Saving failed.
+Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?	Saving failed. Is the data directory writable?
+Sprache	Language
+Standort:	Location:
+Standortdaten:	Location data:
+Start	Start
+Statistik	Statistics
+Statistik und Verlauf löschen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben. Das ist kein Werksreset.	Delete statistics and history. Settings, rules, lists, devices and keys are kept. This is not a factory reset.
+Statistik zurücksetzen	Reset statistics
+Status	Status
+Std.	h
+Suche	Search
+Systemeinstellungen → Datenschutz &amp; Sicherheit → Profile	System Settings → Privacy &amp; Security → Profiles
+Tage	Days
+Terminal	Terminal
+Threads	Threads
+Treffer heute	Hits today
+Tunnel-Dienste (ngrok und Co.)	Tunnel services (ngrok and the like)
+Typ	Type
+URL	URL
+Umfang	Scope
+Unbound (lokal, fragt selbst nach, kein Anbieter)	Unbound (local, resolves on its own, no provider)
+Unbound ist warm, Umschalten empfohlen	Unbound is warm, switching recommended
+Ungültige Eingabe.	Invalid input.
+Upstream (Fehler)	Upstream (error)
+Upstream-Fehler	Upstream errors
+Upstream-Fehler heute	Upstream errors today
+Upstream-Zeit	Upstream time
+Veraltet geliefert	Served stale
+Veraltet gelieferte Antworten heute	Answers served stale today
+Veraltet liefern	Serve stale
+Verteilung der Antwortzeit	Distribution of response time
+Verteilung der Antwortzeiten	Distribution of response times
+Verweigert	Refused
+Verwirft Antworten, in denen ein öffentlicher Name auf eine Adresse im eigenen Netz zeigt (192.168.x.x, 10.x.x.x, 127.x.x.x). So kann eine fremde Webseite nicht an deinen Router oder dein NAS kommen. Namen der lokalen Zonen (lan, local, home.arpa) bleiben erlaubt.	Discards answers in which a public name points to an address in your own network (192.168.x.x, 10.x.x.x, 127.x.x.x). This keeps a foreign web page from reaching your router or NAS. Names of local zones (lan, local, home.arpa) stay allowed.
+Von	From
+Von deinen Geräten über den Ostrich-Server zu den Servern, die sie erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.	From your devices through the Ostrich server to the servers they reach. Blocked requests have no location because Ostrich does not resolve them.
+Vorab erneuert	Refreshed ahead
+Vorab erneuerte Einträge heute	Entries refreshed ahead today
+Vorgewärmt (Anfr. / Dom.)	Preheated (req. / dom.)
+Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.	Anyone who knows this address can use Ostrich. Rotate it if you suspect it leaked. The old path stays valid for 7 more days.
+Werbenetze, Tracker, Telemetrie. HaGeZi „Pro“.	Ad networks, trackers, telemetry. HaGeZi “Pro”.
+Werbung und Tracker	Ads and trackers
+Wettanbieter, Online-Casinos. HaGeZi „Gambling“ (mittlere Größe).	Betting providers, online casinos. HaGeZi “Gambling” (medium size).
+Wiederholen	Repeat
+Windows 11	Windows 11
+YouTube	YouTube
+Zahlen nach Kalendertagen in der Zeitzone	Figures by calendar day in the time zone
+Zeit	Time
+Zeitplan	Schedule
+Zeitplan fehlt, gesperrt	Schedule missing, blocked
+Zeitplan nicht angelegt: Name, mindestens ein Tag und zwei verschiedene Uhrzeiten nötig.	Schedule not created: a name, at least one day and two different times are required.
+Zeitraum:	Period:
+Ziele nach Ort	Targets by place
+Zielstandort	Target location
+Zu viele Geräte	Too many devices
+Zu viele Nutzer.	Too many users.
+Zu viele Profile	Too many profiles
+Zugang löschen	Delete access
+Zuletzt	Latest
+Zuletzt aktiv	Last active
+Zur Bestätigung „löschen“ eintippen	Type “delete” to confirm
+Zurück zum Log	Back to the log
+[ AN ]	[ ON ]
+[ AUS ]	[ OFF ]
+[ Alle meine Daten löschen ]	[ Delete all my data ]
+[ Altzugang abschalten ]	[ Turn off legacy access ]
+[ Anlegen ]	[ Create ]
+[ Anmelden ]	[ Sign in ]
+[ Ausblenden ]	[ Hide ]
+[ Einstellungen ]	[ Settings ]
+[ Endgültig löschen ]	[ Delete permanently ]
+[ Europa ]	[ Europe ]
+[ FREI ]	[ FREE ]
+[ Filtern ]	[ Filter ]
+[ GESPERRT ]	[ BLOCKED ]
+[ Gerät einrichten ]	[ Set up device ]
+[ Hinzufügen ]	[ Add ]
+[ Im Log zeigen ]	[ Show in log ]
+[ Jetzt aktualisieren ]	[ Update now ]
+[ Löschen ]	[ Delete ]
+[ Neuen Schlüssel erzeugen ]	[ Create new key ]
+[ Nutzer anlegen ]	[ Create user ]
+[ Pfad rotieren ]	[ Rotate path ]
+[ Profil laden ]	[ Load profile ]
+[ QR-Code zeigen ]	[ Show QR code ]
+[ Schließen ]	[ Close ]
+[ Setzen ]	[ Set ]
+[ Speichern ]	[ Save ]
+[ Statistik zurücksetzen ]	[ Reset statistics ]
+[ Umbenennen ]	[ Rename ]
+[ Welt ]	[ World ]
+[ Zurück ]	[ Back ]
+[ Ändern ]	[ Change ]
+acme_domain	acme_domain
+ads.example.com	ads.example.com
+alle	every
+an	on
+aus	off
+aus der IP deines Hostnamens	from the IP of your host name
+aus der IP deines Hostnamens, Name aus der Konfiguration	from the IP of your host name, name from the configuration
+aus der Konfiguration	from the configuration
+außer	except
+bekommt einen neuen Schlüssel. Der alte gilt sofort nicht mehr, das Gerät hat kein DNS, bis du es mit der neuen Anleitung eingerichtet hast.	gets a new key. The old one stops working immediately, the device has no DNS until you set it up with the new instructions.
+bis	to
+dot_domain	dot_domain
+dot_listen	dot_listen
+eintragen. Bei „DNS-Verschlüsselung“ sollte jetzt „Nur verschlüsselt (DNS über HTTPS)“ stehen.	as the preferred DNS server. “DNS encryption” should now read “Encrypted only (DNS over HTTPS)”.
+geblockt (	blocked (
+geblockt heute	blocked today
+gerade eben	just now
+gesperrt außer	blocked except
+gesperrt nur	blocked only
+gibt es keinen Rückfall auf unverschlüsseltes DNS. Fällt Ostrich aus, geht auf dem Rechner kein DNS mehr.	there is no fallback to unencrypted DNS. If Ostrich goes down, the computer has no DNS.
+gibt es keinen Rückfall auf unverschlüsseltes DNS. Wenn es nicht klappt, nimm den Reiter „Browser“.	there is no fallback to unencrypted DNS. If it does not work, use the “Browser” tab.
+heute ·	today ·
+https://…	https://…
+https://…/dns-query oder dns://host:port	https://…/dns-query or dns://host:port
+iPhone, iPad, Mac	iPhone, iPad, Mac
+iPhone/iPad:	iPhone/iPad:
+immer gesperrt	always blocked
+in der Konfiguration (Wildcard-Zertifikat nötig).	in the configuration (wildcard certificate required).
+in der Konfiguration).	in the configuration).
+in der Konfiguration.	in the configuration.
+ist der Hostname, gegen den das Zertifikat geprüft wird. Er enthält den Gerätenamen. Mit	is the host name the certificate is checked against. It contains the device name. With
+je Anfrage (Mitte	per request (middle
+kein Ausweichziel	no fallback
+letzte 24 Stunden	last 24 hours
+löschen? Das Gerät hat sofort kein DNS mehr, bis es einen neuen Schlüssel bekommt. Das lässt sich nicht rückgängig machen.	now? The device immediately has no DNS until it gets a new key. This cannot be undone.
+mit allen seinen Einstellungen wird gelöscht.	is deleted with all its settings.
+neues Passwort	new password
+nicht erreichbar (läuft Unbound? `docker compose up -d`)	not reachable (is Unbound running? `docker compose up -d`)
+nicht geladen	not loaded
+noch nicht geprüft	not checked yet
+noch nicht warm	not warm yet
+noch nie	never
+nslookup example.com	nslookup example.com
+nur	only
+nur Land bekannt	country only
+nur Zähler	counters only
+nutzt das System, siehe „iOS · macOS“.	uses the system setting, see “iOS · macOS”.
+oder	or
+p95 Upstream	p95 upstream
+p95 heute	p95 today
+public_host	public_host
+server_lat	server_lat
+server_lon	server_lon
+tls_cert	tls_cert
+täglich	daily
+udpfallback=no	udpfallback=no
+unbekannt	unknown
+und	and
+und im Log von Ostrich.	and in the Ostrich log.
+und installieren.	and install it.
+unter 0,1	under 0.1
+veraltet geliefert	served stale
+verschieben	move
+vor {0} Min	{0} min ago
+vor {0} Std	{0} h ago
+vor {0} Tagen	{0} days ago
+vorab erneuert	refreshed ahead
+warm	warm
+wird geladen	loading
+z. B. Kinder	e.g. Kids
+z. B. pixel	e.g. pixel
+zu groß	too large
+zu viele Fehlversuche, später erneut versuchen	too many failed attempts, try again later
+zuletzt ausgefallen	last failed
+{0} Min	{0} min
+{0} Regeln	{0} rules
+{0} Std {1} Min	{0} h {1} min
+{0} eigene Listen	{0} own lists
+{0} s	{0} s
+· Build	· build
+· grau alle, weiß geblockt	· grey all, white blocked
+· weiß Cache, grau Upstream	· white cache, grey upstream
+Änderungen	Changes
+Änderungsprotokoll	changelog
+Öffentliche Zugänge zu IPFS. Dort liegen auch Phishing-Seiten, die sich schwer löschen lassen.	Public gateways to IPFS. Phishing sites that are hard to take down also live there.
+über Altzugang	via legacy access
+„Hostname des privaten DNS-Anbieters“ wählen, den Hostnamen einfügen, speichern.	choose “Private DNS provider hostname”, paste the host name, save.
+„Warm“ heißt: mindestens	“Warm” means: at least
+○ live	○ live
+● Server &nbsp;■ Gerät &nbsp;○ Anfrage &nbsp;• Antwort &nbsp;━ aktiv &nbsp;┅ inaktiv	● Server &nbsp;■ Device &nbsp;○ Request &nbsp;• Answer &nbsp;━ active &nbsp;┅ inactive
+&lt;server-ip&gt;	&lt;server-ip&gt;
+Abmelden	Sign out
+Anbieter für wechselnde Adressen (DynDNS), oft für Phishing missbraucht. Sperrt auch eigene DynDNS-Adressen, falls du welche nutzt. HaGeZi DynDNS.	Providers of changing addresses (DynDNS), often abused for phishing. Also blocks your own DynDNS addresses if you use any. HaGeZi DynDNS.
+Antwortzeit	Response time
+CPU in Prozent eines Kerns. RAM und Threads nur unter Linux.	CPU in percent of one core. RAM and threads on Linux only.
+Cache {0} · Upstream {1}	Cache {0} · Upstream {1}
+Das ist keine gültige Domain (Beispiel: ads.example.com).	That is not a valid domain (example: ads.example.com).
+Der lokale Resolver antwortet bei {0} Proben zu {1} % und im Mittel (Median) in {2} ms, der aktive Upstream in {3} ms. Mit Unbound sieht kein Anbieter mehr deine Domains. Der bisherige Upstream bleibt Ausweichziel.	The local resolver answers {1} % of {0} samples, with a median of {2} ms, the active upstream {3} ms. With Unbound no provider sees your domains any more. The previous upstream stays as fallback.
+Die Server-Adresse ist unbekannt. Setze	The server address is unknown. Set
+Die {0} zugeordneten Geräte wechseln zum Profil „Standard“.	The {0} assigned devices move to the profile “Standard”.
+Dienste sperren	Block services
+Diese Anfrage ist nicht mehr im Log.	This request is no longer in the log.
+DoH über https oder Klartext-DNS an einen lokalen Resolver (dns://host:port, z. B. Unbound). Jede Adresse wird beim Speichern getestet. Ein DoH-Anbieter sieht jede Domain, die du aufrufst.	DoH over https or plain DNS to a local resolver (dns://host:port, e.g. Unbound). Every address is tested when saving. A DoH provider sees every domain you visit.
+Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.	Domains of the last 7 days: often throwaway addresses for phishing and malware, but also new legitimate sites. HaGeZi NRD. Large: about 4 million entries, around 32 MB RAM and 65 MB download.
+Ein Profil bündelt Regeln, Listen, Dienste, Sicherheit, Sichere Suche und Zeitpläne. Jedes Gerät gehört zu genau einem Profil. Geräte ordnest du unter „Geräte“ zu.	A profile bundles rules, lists, services, security, safe search and schedules. Every device belongs to exactly one profile. You assign devices under “Devices”.
+Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.	A schedule is a window of days and times (in the server’s time zone). For a category or service you then choose “blocked only during” or “blocked except during” this window. Example: social networks blocked except 18:00–20:00.
+Eine Regel gilt auch für alle Subdomains.	A rule also applies to all subdomains.
+Eingespart	Saved
+Erlauben gewinnt vor Blocken, Blocken vor den Listen. Gilt auch für Subdomains.	Allow beats block, block beats the lists. Also applies to subdomains.
+Erzwingt die gefilterte Suche bei der Suchmaschine, für alle Geräte. Ostrich schreibt dazu die Adresse der Suche auf deren Filteradresse um. Browser mit eigenem DNS-über-HTTPS umgehen das.	Forces the filtered search at the search engine, for all devices. For this Ostrich rewrites the address of the search to its filter address. Browsers with their own DNS over HTTPS bypass this.
+Ganze Endungen mit überwiegend Missbrauch (.icu, .cfd, .top und viele mehr), mit Ausnahmeliste für bekannte gute Seiten. HaGeZi Most Abused TLDs. Kann legitime Seiten treffen.	Whole endings that are mostly abused (.icu, .cfd, .top and many more), with an exception list for known good sites. HaGeZi Most Abused TLDs. Can hit legitimate sites.
+Gib dem Profil einen Namen (bis 30 Zeichen).	Give the profile a name (up to 30 characters).
+Gilt für {0} Gerät: {1}.	Applies to {0} device: {1}.
+Gilt für {0} Geräte: {1}.	Applies to {0} devices: {1}.
+Gilt nur für diesen Browser, nicht für andere Programme.	Applies only to this browser, not to other programs.
+Hosting-Anbieter, bei denen immer wieder Schadsoftware aus Nutzer-Uploads liegt. HaGeZi Badware Hoster.	Hosting providers where malware from user uploads keeps turning up. HaGeZi Badware Hoster.
+Neues Passwort zu kurz (mindestens 10 Zeichen).	New password too short (at least 10 characters).
+Nicht erfasst: welche Liste genau geblockt hat.	Not recorded: which list exactly blocked it.
+Nichts gespeichert: Eine Upstream-Adresse ist ungültig (https:// mit öffentlichem Host oder dns://host:port).	Nothing saved: an upstream address is invalid (https:// with a public host or dns://host:port).
+Noch keine Anfragen mit Standort.	No requests with a location yet.
+Nur öffentliche https-Adressen sind erlaubt.	Only public https addresses are allowed.
+Ort	Place
+Regel anlegen	Create rule
+Schutz vor Schadseiten und Missbrauch. Jeder Schalter ist eine gepflegte Liste oder eine kleine eingebaute Menge. Allow-Regeln gewinnen immer, und jede Liste kann Treffer falsch machen: Wenn etwas nicht geht, schau im Log nach.	Protection against malicious sites and abuse. Every switch is a maintained list or a small built-in set. Allow rules always win, and any list can produce false positives: if something does not work, check the log.
+Seiten, die im Browser heimlich Kryptowährung schürfen (Cryptojacking). Block List Project „Crypto“.	Sites that secretly mine cryptocurrency in the browser (cryptojacking). Block List Project “Crypto”.
+Sichere Suche	Safe search
+Speichern hat nicht geklappt.	Saving did not work.
+Sperrt die bekannten Adressen eines Dienstes samt Unteradressen. Die Listen pflege ich von Hand, sie sind nicht vollständig. Apps mit eigenen Servern oder fest eingebauten Adressen kann DNS nicht aufhalten.	Blocks the known addresses of a service including subaddresses. The lists are maintained by hand and are not complete. DNS cannot stop apps with their own servers or hard-coded addresses.
+Statistik ({0} Anfragen: Zähler, Top-Domains, Antwortzeiten) und der Verlauf der Karte	Statistics ({0} requests: counters, top domains, response times) and the history of the map
+Weltkarte: Ostrich-Server, Verbindungen von den Geräten zum Server und vom Server zu den erreichten Servern. Die Zahlen stehen in der Tabelle darunter.	World map: Ostrich server, connections from the devices to the server and from the server to the servers reached. The numbers are in the table below.
+Zeitpläne	Schedules
+[ Zur Statistik ]	[ To statistics ]
+[ Zurück zum Log ]	[ Back to the log ]
+erreichbar · {0} Domains vorgewärmt · {1} von mindestens {2} Vergleichsproben{3} · {4}	reachable · {0} domains preheated · {1} of at least {2} comparison samples{3} · {4}
+in der Konfiguration und ersetze	in the configuration and replace
+von Hand.	by hand.
+{0} (Uhrzeit in {1})	{0} (time in {1})
+{0} Anfragen · Spanne {1}–{2}	{0} requests · range {1}–{2}
+{0} Tage {1} Std	{0} days {1} h
+· Median und p95	· median and p95
+· Schätzung, keine Messung	· estimate, not a measurement
+dein.host	your.host
+aktiv	active
+bereit	ready
+ausgefallen	failed
+erreichbar	reachable
+An	On
+moderat	moderate
+streng	strict
+sichtbar	visible
+(ohne Namen)	(unnamed)
+) bleibt die normale Seite.	) the normal page stays.
+) geht das Passwort immer, als Notzugang. Die API mit Token ist nicht betroffen.	) the password always works, as an emergency way in. The API with a token is not affected.
+) werden nicht ausgewertet: Zeitpläne laufen in der Zeitzone des Servers, die Oberfläche ist deutsch. Die DNS-Anfragen der Geräte laufen weiter über den Geräteschlüssel in der Adresse, denn Handys können für DNS kein SSO.	) are not evaluated: schedules run in the server's time zone, and the interface language is chosen per user. Devices' DNS queries keep using the device key in the address, because phones cannot do SSO for DNS.
+), hier nicht änderbar. Zum Ändern die Umgebung auf dem Server anpassen.	), cannot be changed here. To change it, adjust the environment on the server.
+, dann in	, then in
+, das OIDC-Secret, API-Token und Cloudflare-Token. Die musst du auf dem neuen Server selbst setzen.	, the OIDC secret, API tokens and the Cloudflare token. You have to set those yourself on the new server.
+, ohne Proxy) und die API mit Token bleiben. Das Abschalten beendet alle Passwort-Sitzungen.	, without a proxy) and the API with a token remain. Switching it off ends all password sessions.
+. Angemeldet wird nur per SSO. Vom Server selbst (	. Sign-in works only via SSO. From the server itself (
+. Bitte den Admin.	. Please ask the admin.
+. Client-Secret:	. Client secret:
+. Die Seite lädt sich neu. Ostrich ist beim Neustart kurz nicht erreichbar, DNS-Anfragen kommen für ein paar Sekunden nicht durch.	. The page reloads itself. Ostrich is briefly unreachable during the restart, and DNS queries do not get through for a few seconds.
+. Diese Seite enthält den Schlüssel des Geräts. Gib den Link nicht weiter.	. This page contains the device's key. Do not share the link.
+. Mach das auf jedem Gerät, bevor du löschst:	. Do this on every device before you delete:
+. Werte aus:	. Values from:
+.env	.env
+: Steht in den Release-Notizen eine Änderung dort, vorher auf dem Server	: If the release notes mention a change there, first run this on the server:
+Ab Authelia 4.39 stehen Gruppen nur dann im ID-Token, wenn der Client eine <code>claims_policy</code> hat, die sie dort einträgt. Sonst bleibt das Gruppen-Feld leer und niemand kommt herein.	From Authelia 4.39 on, groups appear in the ID token only if the client has a <code>claims_policy</code> that puts them there. Otherwise the group field stays empty and nobody gets in.
+Abgemeldet.	Signed out.
+Admin	Admin
+Admin nur mit zweitem Faktor (der Anmeldeserver muss	Admin only with a second factor (the login server must report the
+Admin-E-Mail (optional)	Admin email (optional)
+Admin-Gruppe	Admin group
+Admin-Konten löscht ein anderer Admin	Admin accounts are deleted by another admin
+Admin-Passwort	Admin password
+Aktualisiert	Updated
+Alle Profile	All profiles
+Alles in Ordnung.	All good.
+Alles löschen	Delete everything
+Allgemein	General
+Allow und Deny; beim Import werden fehlende ergänzt	Allow and deny; missing ones are added on import
+Alternative: Token-Konfiguration → Gruppenanspruch hinzufügen. Dann stehen Objekt-IDs (GUIDs) im Token, und du trägst die GUID als Gruppenname ein. Bei vielen Gruppen liefert Entra keine Liste mehr, nimm dann App-Rollen.	Alternative: Token configuration → Add groups claim. The token then contains object IDs (GUIDs), and you enter the GUID as the group name. With many groups Entra no longer returns a list; use app roles then.
+Angemeldet	Signed in
+Angemeldet als	Signed in as
+Angemeldet wird über dein Konto bei	Sign-in goes through your account at
+Anleitung je Anbieter	Instructions per provider
+Anmeldung	Sign-in
+Anmeldung gehört nicht zu diesem Browser oder ist abgelaufen	The sign-in does not belong to this browser or has expired
+Anmeldung über deinen Anmeldeserver (OpenID Connect), zusätzlich zum Passwort. Status:	Sign-in through your login server (OpenID Connect), in addition to the password. Status:
+Anwendungen → Anwendungen → „Mit Assistent erstellen“. Anbieter-Typ: OAuth2/OpenID.	Applications → Applications → “Create with Wizard”. Provider type: OAuth2/OpenID.
+App-Registrierungen → Neue Registrierung. Plattform Web, Umleitungs-URI: <code>{R}</code>	App registrations → New registration. Platform Web, redirect URI: <code>{R}</code>
+Auf dem Server geht es auch mit	On the server it also works with
+Aussteller ist die Adresse deiner Instanz ohne Pfad.	The issuer is your instance's address without a path.
+Aussteller ist die Adresse von Pocket ID ohne Pfad.	The issuer is Pocket ID's address without a path.
+Aussteller-Adresse (Issuer)	Issuer address
+Aussteller-Adresse mit deiner Verzeichnis-ID (Mandant) und <code>/v2.0</code>.	Issuer address with your directory ID (tenant) and <code>/v2.0</code>.
+Aussteller-Adresse:	Issuer address:
+Aussteller-Adresse: die Adresse von Authelia ohne Pfad. Bereiche in Ostrich: <code>openid profile email groups</code>.	Issuer address: Authelia's address without a path. Scopes in Ostrich: <code>openid profile email groups</code>.
+Aussteller-Adresse: steht an der Anwendung als „OpenID-Konfigurations-Aussteller“ (<code>…/application/o/&lt;slug&gt;/</code>, mit dem letzten Schrägstrich). Client-ID und Secret stehen am Anbieter.	Issuer address: shown on the application as “OpenID Configuration Issuer” (<code>…/application/o/&lt;slug&gt;/</code>, with the trailing slash). Client ID and secret are on the provider.
+Authentik meldet in <code>amr</code> den zweiten Faktor, die 2FA-Pflicht für Admin funktioniert also.	Authentik reports the second factor in <code>amr</code>, so required 2FA for admins works.
+Autorisierte Weiterleitungs-URI: <code>{R}</code>	Authorized redirect URI: <code>{R}</code>
+Back-Channel-Logout kennt Authelia nach meinem Kenntnisstand nicht. Gesperrte Nutzer bleiben bis zum Ablauf der Sitzung (12 Std.) drin.	As far as I know, Authelia does not support back-channel logout. Blocked users stay signed in until their session expires (12 hours).
+Back-Channel-Logout-Adresse (optional)	Back-channel logout address (optional)
+Back-Channel-Logout: <code>{B}</code> kann in der Anwendung als Logout-URI eingetragen werden, wenn deine Version es anbietet.	Back-channel logout: <code>{B}</code> can be entered as the logout URI in the application if your version offers it.
+Back-Channel-Logout: Logout Callback URL = <code>{B}</code>.	Back-channel logout: Logout Callback URL = <code>{B}</code>.
+Back-Channel-Logout: im Client „Backchannel logout URL“ = <code>{B}</code>, „Backchannel logout session required“ an.	Back-channel logout: in the client set “Backchannel logout URL” = <code>{B}</code> and turn “Backchannel logout session required” on.
+Back-Channel-Logout: wenn dein Anbieter die Abmeldemethode „Back-channel“ anbietet, dort <code>{B}</code> eintragen.	Back-channel logout: if your provider offers the “Back-channel” logout method, enter <code>{B}</code> there.
+Benutzergruppen anlegen (ostrich-admin, ostrich-user) und Personen zuordnen. Am Client „Allowed User Groups“ setzen, wenn nur sie sich anmelden dürfen.	Create user groups (ostrich-admin, ostrich-user) and assign people. Set “Allowed User Groups” on the client if only they may sign in.
+Benutzermenü	User menu
+Bereiche (Scopes)	Scopes
+Bereiche in Ostrich: <code>openid profile email groups</code>. Das Gruppen-Feld heißt <code>groups</code>.	Scopes in Ostrich: <code>openid profile email groups</code>. The group field is called <code>groups</code>.
+Bereiche: openid, profile, email. Die Gruppen kommen als Feld <code>groups</code> im Bereich profile mit.	Scopes: openid, profile, email. The groups arrive as the field <code>groups</code> in the profile scope.
+Bestätigen	Confirm
+Betrüger registrieren Namen mit fremden Buchstaben, die wie lateinische aussehen (ein kyrillisches „а“ in apple.com). Ostrich blockt Namen, die Schriften mischen, nur aus Verwechslungs-Zeichen bestehen oder unsichtbare Zeichen enthalten. Normale Umlaut-Namen (bücher.de) und Namen rein in einer Schrift (пример.рф) bleiben frei. Im Log steht „idn-homograph“.	Fraudsters register names with foreign letters that look like Latin ones (a Cyrillic “а” in apple.com). Ostrich blocks names that mix scripts, consist only of look-alike characters or contain invisible characters. Normal names with umlauts (bücher.de) and names purely in one script (пример.рф) stay allowed. The log says “idn-homograph”.
+Browser, Linux und Router	Browser, Linux and router
+Client-ID	Client ID
+Client-ID und Secret kopieren.	Copy the client ID and secret.
+Client-Secret	Client secret
+Client-Typ: Vertraulich. Umleitungs-URI (Strict): <code>{R}</code>	Client type: Confidential. Redirect URI (Strict): <code>{R}</code>
+Clients → Create client → OpenID Connect. Client authentication: On, Standard flow: On.	Clients → Create client → OpenID Connect. Client authentication: On, Standard flow: On.
+Danach öffnest du eine beliebige Seite. Lädt sie, ist das Gerät abgemeldet.	Then open any web page. If it loads, the device is signed out.
+Das Gerät sendet keine Anfragen mehr. Prüfe, ob die Einrichtung noch aktiv ist.	The device no longer sends queries. Check whether the setup is still active.
+Das Secret ist zu lang (höchstens 500 Zeichen).	The secret is too long (at most 500 characters).
+Das hat nicht geklappt.	That did not work.
+Das letzte Admin-Konto lässt sich nicht löschen	The last admin account cannot be deleted
+Das letzte Admin-Konto lässt sich nicht löschen.	The last admin account cannot be deleted.
+Das trägst du beim Anmeldeserver ein	Enter this on the login server
+Das ändert sich	What changes
+Datei	File
+Datei von Ostrich	File from Ostrich
+Datei wählen oder den Inhalt hier einfügen	Choose a file or paste its content here
+Dein Konto	Your account
+Dein Konto beim Anmeldeserver bleibt bestehen. Meldest du dich bei Ostrich später wieder per SSO an, entsteht ein neues, leeres Konto.	Your account at the login server stays. If you sign in to Ostrich via SSO again later, a new, empty account is created.
+Dein Konto samt Daten ist gelöscht.	Your account and its data have been deleted.
+Der Anmeldeserver hat die Anmeldung abgelehnt	The login server rejected the sign-in
+Der Export enthält die Geräteschlüssel (als Hash) und Passwort-Hashes. Behandle die Datei wie ein Passwort. Nie enthalten sind	The export contains the device keys (as hashes) and password hashes. Treat the file like a password. Never included are
+Der Klartext des Secrets kommt in die <code>.env</code> von Ostrich, der Hash in die Authelia-Konfiguration.	The plain text of the secret goes into Ostrich's <code>.env</code>, the hash into the Authelia configuration.
+Der Passwort-Login der Weboberfläche ist	The web interface's password login is
+Der Passwort-Login ist abgeschaltet. Bitte per SSO anmelden.	Password login is switched off. Please sign in via SSO.
+Der Update-Knopf ist aus: Der Updater-Container läuft nicht. Von Hand: im Verzeichnis	The update button is off: the updater container is not running. By hand: in the directory
+Der Updater meldet seit über 15 Minuten keinen Fortschritt. Auf dem Server nachsehen:	The updater has reported no progress for over 15 minutes. Check on the server:
+Der eingetippte Name stimmt nicht. Nichts wurde gelöscht.	The name you typed does not match. Nothing was deleted.
+Der lokale Resolver kennt genug von deinem eigenen Verkehr und antwortet fast so schnell wie dein bisheriger Upstream. Mit Unbound sieht kein Anbieter mehr deine Domains. Fällt Unbound aus, antwortet der Upstream des Servers.	The local resolver knows enough of your own traffic and answers almost as fast as your current upstream. With Unbound, no provider sees your domains any more. If Unbound fails, the server's upstream answers.
+Die Ostrich-Einstellung ist ein Profil. iPhone/iPad: Einstellungen → Allgemein → VPN &amp; Geräteverwaltung → „Ostrich DNS“ → Profil entfernen. Mac: Systemeinstellungen → Datenschutz &amp; Sicherheit → Profile → „Ostrich DNS“ → Minus.	The Ostrich setting is a profile. iPhone/iPad: Settings → General → VPN &amp; Device Management → “Ostrich DNS” → Remove Profile. Mac: System Settings → Privacy &amp; Security → Profiles → “Ostrich DNS” → minus.
+Direkt-Weiterleitung abschalten	Switch off direct redirect
+Direkt-Weiterleitung einschalten	Switch on direct redirect
+Du bist per Passwort angemeldet. Melde dich einmal per SSO an (abmelden, „Mit SSO anmelden“), dann ist das Abschalten möglich. So ist sicher, dass SSO bei dir klappt.	You are signed in with a password. Sign in via SSO once (sign out, “Sign in with SSO”), then switching it off is possible. That way you know SSO works for you.
+Du meldest dich über SSO an. Passwort und zweiter Faktor verwaltest du beim Anmeldeserver.	You sign in via SSO. You manage your password and second factor at the login server.
+Du siehst zuerst eine Vorschau. Vor dem Übernehmen sichert Ostrich den alten Stand. Profile, Geräte und Nutzer mit gleicher Kennung werden ersetzt, alles andere bleibt.	You see a preview first. Before applying, Ostrich backs up the old state. Profiles, devices and users with the same ID are replaced, everything else stays.
+Eigene Angaben: Anpassung → Eigenschafts-Zuordnungen → Bereichs-Zuordnung mit Ausdruck wie <code>return {"ostrich_max_devices": request.user.attributes.get("ostrich_max_devices", 10)}</code>, dann im Anbieter unter Bereiche auswählen.	Custom values: Customization → Property Mappings → Scope Mapping with an expression like <code>return {"ostrich_max_devices": request.user.attributes.get("ostrich_max_devices", 10)}</code>, then select it in the provider under scopes.
+Eigene Angaben: derselbe Weg mit „User Attribute“. Claim JSON type bei Zahlen: int, bei ja/nein: boolean.	Custom values: same way with “User Attribute”. Claim JSON type for numbers: int, for yes/no: boolean.
+Ein Upstream antwortet nicht	An upstream is not answering
+Ein Upstream antwortet nicht, Ostrich nutzt den Ausweichserver.	An upstream is not answering, Ostrich is using the fallback server.
+Einrichtung	Setup
+Einrichtung fehlt	Setup missing
+Einrichtungslink	Setup link
+Einstellungen → Netzwerk &amp; Internet → Privates DNS → „Aus“ oder „Automatisch“. Je nach Hersteller liegt es unter Verbindungen → Weitere Verbindungseinstellungen.	Settings → Network &amp; internet → Private DNS → “Off” or “Automatic”. Depending on the manufacturer it is under Connections → More connection settings.
+Einstellungen → Netzwerk &amp; Internet → WLAN oder Ethernet → Eigenschaften → DNS-Serverzuweisung → Bearbeiten → „Automatisch (DHCP)“. Hast du DNS über HTTPS von Hand eingetragen, entfernst du den Eintrag dort.	Settings → Network &amp; internet → Wi-Fi or Ethernet → Properties → DNS server assignment → Edit → “Automatic (DHCP)”. If you entered DNS over HTTPS by hand, remove the entry there.
+Entra meldet <code>amr</code> (pwd, mfa), die 2FA-Pflicht für Admin funktioniert. Back-Channel-Logout bietet Entra nicht an.	Entra reports <code>amr</code> (pwd, mfa), so required 2FA for admins works. Entra does not offer back-channel logout.
+Ersetzen	Replace
+Erst möglich, wenn SSO eingerichtet ist.	Only possible once SSO is set up.
+Exportieren	Export
+Fallback	Fallback
+Fehlgeschlagen	Failed
+Fehlt ein Wert, gilt, was du in Ostrich eingestellt hast. Sie werden bei jedem Login übernommen, außer dem Startprofil (nur beim ersten Login). Wo sie herkommen, hängt vom Anbieter ab (Attribute am Nutzer oder an der Gruppe, als Claim im ID-Token).	If a value is missing, what you set in Ostrich applies. They are taken over at every login, except the starting profile (first login only). Where they come from depends on the provider (attributes on the user or the group, as a claim in the ID token).
+Feld im Token	Field in the token
+Filter	Filter
+Frühere Geräte	Former devices
+Gefälschte Domains (IDN)	Fake domains (IDN)
+Gelöschte Profile	Deleted profiles
+Gerät(en) samt Schlüsseln und Einrichtungslinks, dein Log, deine Statistik, dein Foto und alle Sitzungen. Das lässt sich nicht rückgängig machen.	device(s) with their keys and setup links, your log, your statistics, your photo and all sessions. This cannot be undone.
+Geräte zuerst abmelden	Sign out devices first
+Gesetzt ✓	Set ✓
+Gespart (geschätzt)	Saved (estimated)
+Gezählt werden nur deine Geräte. Einzelne Domains findest du im Log.	Only your devices are counted. You find individual domains in the log.
+Google Cloud Console → APIs &amp; Dienste → OAuth-Zustimmungsbildschirm einrichten, dann Anmeldedaten → OAuth-Client-ID, Typ „Webanwendung“.	Google Cloud Console → APIs &amp; Services → set up the OAuth consent screen, then Credentials → OAuth client ID, type “Web application”.
+Google liefert keine Gruppen. Rolle nur über „Admin-E-Mail“: Wer sich mit dieser bestätigten Adresse anmeldet, wird Admin. Normale Nutzer lassen sich mit Google nicht abbilden.	Google does not provide groups. Role only via “Admin email”: whoever signs in with this verified address becomes admin. Normal users cannot be mapped with Google.
+Grenzen für diesen Nutzer (1 bis 100) statt 5 Profile und 10 Geräte	Limits for this user (1 to 100) instead of 5 profiles and 10 devices
+Gruppen anlegen (z. B. ostrich-admin, ostrich-user) und Personen zuordnen. Mit einer Richtlinien-Bindung an der Anwendung bestimmst du, wer sich überhaupt anmelden darf.	Create groups (e.g. ostrich-admin, ostrich-user) and assign people. With a policy binding on the application you decide who may sign in at all.
+Gruppen in den Token: Clients → dein Client → Client scopes → <i>…-dedicated</i> → Add mapper → By configuration → Group Membership. Token Claim Name: <code>groups</code>, Full group path: Off, Add to ID token: On.	Groups in the token: Clients → your client → Client scopes → <i>…-dedicated</i> → Add mapper → By configuration → Group Membership. Token Claim Name: <code>groups</code>, Full group path: Off, Add to ID token: On.
+Gruppen-Feld im Token	Group field in the token
+Gruppen-Feld in Ostrich: <code>urn:zitadel:iam:org:project:roles</code>. Zitadel liefert die Rollen als Objekt, Ostrich nimmt deren Namen. Als Bereich <code>urn:zitadel:iam:org:project:roles</code> anfordern.	Group field in Ostrich: <code>urn:zitadel:iam:org:project:roles</code>. Zitadel returns the roles as an object, Ostrich takes their names. Request <code>urn:zitadel:iam:org:project:roles</code> as a scope.
+Gruppen-Feld:	Group field:
+Hängt	Stuck
+Im Projekt „Rollen im Token“ (assert roles on authentication) und an der Anwendung „Rollen im ID-Token“ anschalten.	Turn on “Roles in token” (assert roles on authentication) in the project and “Roles in ID token” on the application.
+Import übernommen. Der alte Stand liegt unter „Sicherungen“.	Import applied. The old state is under “Backups”.
+Import: Vorschau	Import: preview
+Importieren	Import
+In <code>configuration.yml</code> unter <code>identity_providers.oidc.clients</code> einen Client eintragen: <code>client_id</code>, <code>client_secret</code> (als Hash, erzeugt mit <code>authelia crypto hash generate pbkdf2</code>), <code>redirect_uris: ['{R}']</code>, <code>scopes: [openid, profile, email, groups]</code>, <code>token_endpoint_auth_method: client_secret_post</code>.	In <code>configuration.yml</code> add a client under <code>identity_providers.oidc.clients</code>: <code>client_id</code>, <code>client_secret</code> (as a hash, created with <code>authelia crypto hash generate pbkdf2</code>), <code>redirect_uris: ['{R}']</code>, <code>scopes: [openid, profile, email, groups]</code>, <code>token_endpoint_auth_method: client_secret_post</code>.
+In Safari „Profil laden“ tippen (oder den QR-Code mit der Kamera eines anderen Geräts scannen), Profil zulassen, dann	In Safari tap “Load profile” (or scan the QR code with another device's camera), allow the profile, then
+Inhalt der Exportdatei	Content of the export file
+Kein HTTPS konfiguriert.	No HTTPS configured.
+Kein Secret eingegeben. Es wurde nichts geändert.	No secret entered. Nothing was changed.
+Kein Upstream erreichbar	No upstream reachable
+Kein Upstream erreichbar. Anfragen ohne Cache-Treffer scheitern.	No upstream reachable. Queries without a cache hit fail.
+Keine Treffer für diesen Filter.	No matches for this filter.
+Keycloak meldet <code>amr</code> nur mit passender Konfiguration (Authentication-Flow mit Level of Authentication). Ohne sie nicht die 2FA-Pflicht anschalten.	Keycloak reports <code>amr</code> only with a suitable configuration (authentication flow with Level of Authentication). Do not turn on required 2FA without it.
+Kinderprofile und ihre Konten löscht nur der Admin	Only the admin deletes child profiles and their accounts
+Konfiguration als Datei mitnehmen, um auf einem anderen Server neu zu starten, oder nur Teile davon übertragen. Log, Statistik und Cache gehören nicht dazu.	Take the configuration along as a file to start over on another server, or transfer only parts of it. Log, statistics and cache are not included.
+Konto löschen	Delete account
+Konto unbekannt	Unknown account
+Letztes Update (	Last update (
+Link abgelaufen oder ungültig. Bitte einen neuen Link anfordern.	Link expired or invalid. Please request a new link.
+Link zum Weitergeben an das Gerät. Er braucht keinen Login und gilt 7 Tage. Er enthält den Schlüssel, behandle ihn wie ein Passwort. Neu anmelden oder Löschen des Geräts entwertet ihn.	Link to pass on to the device. It needs no login and is valid for 7 days. It contains the key, so treat it like a password. Re-registering or deleting the device invalidates it.
+Löschen fehlgeschlagen. Nichts wurde gelöscht.	Deleting failed. Nothing was deleted.
+Löscht dein Konto mit allen Profilen, Geräten, dem Log und der Statistik. Vorher zeigt dir die nächste Seite, wie du deine Geräte abmeldest.	Deletes your account with all profiles, devices, the log and the statistics. Before that, the next page shows you how to sign out your devices.
+Manche Tracker verstecken sich hinter einem harmlos aussehenden Namen der Webseite selbst (zum Beispiel stats.shop.de zeigt heimlich auf einen Werbedienst). Ostrich folgt der Namenskette und blockt, wenn am Ende ein Eintrag aus deinen Listen steht. Im Log steht dann „cname-tarnung“.	Some trackers hide behind a harmless-looking name on the website itself (for example stats.shop.de secretly points to an ad service). Ostrich follows the chain of names and blocks if an entry from your lists is at the end. The log then says “cname-tarnung”.
+Meine Geräte	My devices
+Meine Geräte nach Anfragen	My devices by queries
+Mit dem Konto verschwinden die Geräteschlüssel. Ein Gerät, das noch Ostrich als DNS hat, bekommt danach keine Antwort mehr und hat	The device keys disappear with the account. A device that still uses Ostrich as DNS then gets no answer any more and has
+Mitglieder werden Admin	Members become admin
+Mitglieder werden normale Nutzer mit eigenem Profil. Wer in keiner Gruppe steht, kommt nicht herein.	Members become normal users with their own profile. Anyone in no group does not get in.
+Name eines deiner Profile als Vorlage für das erste Profil des Nutzers (z. B. „Kind“). Persönliche Regeln und Zeitpläne gehen nie mit.	Name of one of your profiles as the template for the user's first profile (e.g. “Child”). Personal rules and schedules never come along.
+NetworkManager	NetworkManager
+Neues Secret	New secret
+Nicht abgeschaltet: Das geht nur, wenn SSO läuft und du gerade per SSO angemeldet bist.	Not switched off: this only works if SSO is running and you are currently signed in via SSO.
+Nichts ausgewählt.	Nothing selected.
+Noch kein Gerät. Lege unten eines an: Name eingeben, danach zeigt Ostrich die Adresse für das Gerät.	No device yet. Add one below: enter a name, then Ostrich shows the address for the device.
+Noch kein Gerät. Ohne Gerät gibt es keine Zahlen.	No device yet. Without a device there are no numbers.
+Noch kein Gerät. Ohne Gerät kommen keine Anfragen an.	No device yet. Without a device no queries arrive.
+Noch kein Secret. Füge es hier ein (aus der Anwendung beim Anmeldeserver) oder setze	No secret yet. Paste it here (from the application at the login server) or set
+Noch keine Anfragen. Ein Gerät muss auf Ostrich umgestellt sein.	No queries yet. A device has to be switched to Ostrich.
+Noch keine Regeln. Trage oben eine Domain ein, um sie zu erlauben oder zu blocken.	No rules yet. Enter a domain above to allow or block it.
+Noch keine eigenen Listen. Füge oben eine Listen-Adresse hinzu, sonst blocken nur Kategorien und deine Regeln.	No custom lists yet. Add a list address above, otherwise only categories and your rules block.
+Noch keine. Vor jedem Import entsteht eine in	None yet. Before every import one is created in
+Nur Regeln	Rules only
+Nur das Konto löschen	Delete only the account
+Nur der Admin löscht dieses Konto	Only the admin deletes this account
+Nur eigene Listen	Own lists only
+Nur für Admins	Admins only
+Nur sinnvoll, wenn du allein Admin bist und kein Authentik o. ä. betreiben willst. Back-Channel-Logout und 2FA-Pflicht gibt es hier nicht.	Only sensible if you are the only admin and do not want to run Authentik or similar. There is no back-channel logout and no required 2FA here.
+Nutzer haben nur ein Passwort und kämen danach nicht mehr herein (nur lokal). Prüfe das vorher unter „Nutzer“.	users only have a password and could no longer get in afterwards (local only). Check this beforehand under “Users”.
+Nutzer-Gruppe	User group
+Nutzern die Rollen zuweisen (Autorisierungen).	Assign the roles to users (authorizations).
+OIDC Clients → Add: Callback URL <code>{R}</code>. Client-ID und Secret werden danach angezeigt.	OIDC Clients → Add: Callback URL <code>{R}</code>. Client ID and secret are shown afterwards.
+OSTRICH_OIDC_SECRET	OSTRICH_OIDC_SECRET
+Optionale Angaben aus dem Anmeldeserver	Optional values from the login server
+Ostrich	Ostrich
+Ostrich erreicht seinen Upstream nicht. Anfragen ohne Cache-Treffer scheitern. Der Admin kümmert sich darum.	Ostrich cannot reach its upstream. Queries without a cache hit fail. The admin is taking care of it.
+Ostrich läuft.	Ostrich is running.
+Ostrich nutzt einen Ausweichserver. Es sollte weiter funktionieren.	Ostrich is using a fallback server. It should keep working.
+Ostrich wird dafür angehalten,	Ostrich is stopped for this,
+Ostrich zeigt die Anmeldeseite gar nicht, sondern schickt gleich zum Anmeldeserver. Nach dem Abmelden und nach Fehlern erscheint die Seite trotzdem (mit „Mit SSO anmelden“), damit keine Endlosschleife entsteht. Vom Server selbst (	Ostrich does not show the sign-in page at all but sends you straight to the login server. After signing out and after errors the page still appears (with “Sign in with SSO”) so that no endless loop arises. From the server itself (
+Ostrich –	Ostrich –
+Passwort-Login	Password login
+PowerShell als Administrator (setzt auch den DNS-Server der aktiven Adapter)	PowerShell as administrator (also sets the DNS server of the active adapters)
+Profil(en) samt Listen und Regeln,	profile(s) with their lists and rules,
+Profile und Geräte gehen an dich (Admin) über und filtern weiter.	Profiles and devices pass to you (admin) and keep filtering.
+Profile, Geräte samt Schlüsseln, Log, Statistik und Foto verschwinden. Die Geräte des Nutzers haben danach kein Internet mehr, bis er sie umstellt.	Profiles, devices with their keys, log, statistics and photo disappear. The user's devices then have no internet until they are switched over.
+Projekt anlegen, darin Rollen (z. B. ostrich-admin, ostrich-user) und eine Anwendung vom Typ Web. Authentifizierungsmethode: Post (Client-Secret im Body).	Create a project with roles in it (e.g. ostrich-admin, ostrich-user) and an application of type Web. Authentication method: Post (client secret in the body).
+Redirect URI: <code>{R}</code>	Redirect URI: <code>{R}</code>
+Reihenfolge bei Ausfall:	Order on failure:
+Reiter Credentials: Client secret.	Tab Credentials: client secret.
+Rollen: unter „App-Rollen“ Rollen anlegen (Wert z. B. ostrich-admin, ostrich-user) und in der Unternehmens-Anwendung Personen zuweisen. Gruppen-Feld in Ostrich: <code>roles</code>.	Roles: create roles under “App roles” (value e.g. ostrich-admin, ostrich-user) and assign people in the enterprise application. Group field in Ostrich: <code>roles</code>.
+Rücksprung-Adresse (Redirect URI)	Return address (redirect URI)
+Rücksprung-Adresse (nur wenn abweichend)	Return address (only if different)
+SSO-Anmeldung fehlgeschlagen	SSO sign-in failed
+Schnellaktionen	Quick actions
+Secret	Secret
+Secret gelöscht. SSO ist aus, bis wieder eines gesetzt ist.	Secret deleted. SSO is off until one is set again.
+Secret gespeichert.	Secret saved.
+Secret nicht gespeichert: Es kommt aus der Umgebung (.env) oder die Datei ist nicht schreibbar.	Secret not saved: it comes from the environment (.env) or the file is not writable.
+Sicherung	Backup
+Sicherungen	Backups
+Signaturschlüssel: ein Zertifikat wählen (RS256). Ohne Schlüssel signiert Authentik mit HS256, das geht auch.	Signing key: choose a certificate (RS256). Without a key Authentik signs with HS256, which works too.
+Speichern	Save
+Stand	As of
+Standard	Default
+Standort unbekannt.	Location unknown.
+Steht die Ostrich-Adresse in Chrome, Edge oder Firefox unter „Sicheres DNS“ („DNS über HTTPS“), auf „Aus“ oder auf den Standard stellen. Unter Linux den Eintrag in	If the Ostrich address is set in Chrome, Edge or Firefox under “Secure DNS” (“DNS over HTTPS”), set it to “Off” or to the default. On Linux remove the entry in
+Tarnnamen entlarven	Unmask disguised names
+Technik	Technical
+Tippe	Type
+Tracker-Tarnung (CNAME)	Tracker cloaking (CNAME)
+Ungültige Eingabe: Die Aussteller-Adresse muss mit https:// beginnen.	Invalid input: the issuer address must start with https://.
+Unterseiten	Subpages
+Update	Update
+Upstream und Fallback müssen verschieden sein.	Upstream and fallback must differ.
+Upstream, Block-Antwort, Log, Karte, Updates, SSO (ohne Secret), Zeitpläne	Upstream, block response, log, map, updates, SSO (without secret), schedules
+Valid redirect URIs: <code>{R}</code>	Valid redirect URIs: <code>{R}</code>
+Verbindung	Connection
+Verbindungstest fehlgeschlagen: 	Connection test failed: 
+Vertraulich:	Confidential:
+Verwechselbare Schriftzeichen blocken	Block look-alike characters
+Verworfen oder angepasst	Dropped or adjusted
+Von diesem Gerät kam noch keine Anfrage. Richte es unter Geräte ein.	No query has come from this device yet. Set it up under Devices.
+Vorgabe des Servers	Server default
+Was	What
+Was gelöscht wird	What gets deleted
+Weiterleitung:	Redirect:
+Wenn SSO bei dir läuft, kannst du den Passwort-Login abschalten. Dann gilt für die Weboberfläche nur noch SSO. Der Notzugang vom Server selbst (	If SSO works for you, you can switch off password login. Then only SSO applies to the web interface. The emergency access from the server itself (
+Wer sich mit dieser bestätigten Adresse anmeldet, wird Admin. Für Anbieter ohne Gruppen, z. B. Google.	Whoever signs in with this verified address becomes admin. For providers without groups, e.g. Google.
+Windows	Windows
+Wirkung	Effect
+Wähle deinen Anbieter. „Vorschlag übernehmen“ füllt Bereiche und Gruppen-Feld oben vor, gespeichert wird erst mit „Speichern“.	Choose your provider. “Apply suggestion” pre-fills scopes and group field above; nothing is saved until you press “Save”.
+Zeitzone und Sprache (	Time zone and language (
+Zertifikate &amp; Geheimnisse → Neuer geheimer Clientschlüssel. Den <b>Wert</b> kopieren, nicht die ID.	Certificates &amp; secrets → New client secret. Copy the <b>value</b>, not the ID.
+Zuletzt gesehen	Last seen
+Zurück	Back
+Zurückgerollt	Rolled back
+Zurückgesetzt. Es gelten die Werte aus der Konfigurationsdatei.	Reset. The values from the configuration file apply.
+Zurückspielen: Ostrich beenden,	To restore: stop Ostrich, run
+[ Alles löschen ]	[ Delete everything ]
+[ Auf	[ Update to
+[ Auf Konfigurationsdatei zurücksetzen ]	[ Reset to configuration file ]
+[ Domain erlauben oder blocken ]	[ Allow or block a domain ]
+[ Erstes Gerät anlegen ]	[ Add first device ]
+[ Exportieren ]	[ Export ]
+[ Filter lockern ]	[ Loosen filter ]
+[ Gerät hinzufügen ]	[ Add device ]
+[ Konto endgültig löschen ]	[ Delete account permanently ]
+[ Konto löschen … ]	[ Delete account … ]
+[ Konto löschen, Daten übernehmen ]	[ Delete account, take over data ]
+[ Log öffnen ]	[ Open log ]
+[ Meine Profile ]	[ My profiles ]
+[ Mit SSO anmelden ]	[ Sign in with SSO ]
+[ Mit {host} anmelden ]	[ Sign in with {host} ]
+[ Neu anmelden ]	[ Re-register ]
+[ Passwort-Login abschalten ]	[ Switch off password login ]
+[ Passwort-Login wieder einschalten ]	[ Switch password login back on ]
+[ Profil auf Unbound umschalten ]	[ Switch profile to Unbound ]
+[ Secret löschen ]	[ Delete secret ]
+[ Statistik ]	[ Statistics ]
+[ Verbindung testen ]	[ Test connection ]
+[ Vorschau ]	[ Preview ]
+[ Vorschau aktualisieren ]	[ Refresh preview ]
+[ Vorschlag übernehmen ]	[ Apply suggestion ]
+[ Weiter ]	[ Continue ]
+[ Ältere Anfragen ]	[ Older queries ]
+[ Übernehmen ]	[ Apply ]
+abgeschaltet	switched off
+aktualisieren ]	]
+alle Geräte	all devices
+alle Hinweise	all notices
+als Hash. Vertraulich, nur wenn du den Server ersetzt	as a hash. Confidential, only if you replace the server
+amr	amr
+ausführen, Ostrich starten.	, start Ostrich.
+beim Import werden fehlende ergänzt	missing ones are added on import
+data/	data/
+data/backup/	data/backup/
+data/secrets.toml	data/secrets.toml
+deploy	deploy
+deploy/	deploy/
+deploy/.env	deploy/.env
+der Konfigurationsdatei	the configuration file
+dieser Seite	this page
+docker compose logs updater	docker compose logs updater
+docker compose pull && docker compose up -d	docker compose pull && docker compose up -d
+email	email
+entfernen. Im Router die Ostrich-Adresse als DNS streichen.	. In the router, remove the Ostrich address as DNS.
+gesichert und das neue Image gestartet (etwa eine Minute). Wird die neue Version nicht gesund, geht der Updater von selbst auf	backed up and the new image started (about a minute). If the new version does not become healthy, the updater goes back by itself to
+git pull	git pull
+http://127.0.0.1:8090	http://127.0.0.1:8090
+https://… so, wie sie der Anmeldeserver als OpenID-Konfiguration nennt	https://… as the login server gives it in its OpenID configuration
+iPhone, iPad und Mac	iPhone, iPad and Mac
+in	in
+kein Foto	no photo
+kein Internet	no internet
+leer = groups	empty = groups
+leer = oben angezeigte Adresse	empty = address shown above
+leer = openid profile email	empty = openid profile email
+liegt in	is in
+locale	locale
+läuft:	is running:
+melden)	claim)
+mit	with
+mit Geräteschlüsseln (als Hash). Vertraulich	with device keys (as hashes). Confidential
+mit Passwort-Hashes. Vertraulich	with password hashes. Confidential
+mit Regeln, Listen, Kategorien, Diensten, Sicherer Suche, Zeitplänen	with rules, lists, categories, services, safe search, schedules
+mit:	containing:
+name	name
+noch keine Werbe-Blocks	no ad blocks yet
+nur geschätzt	estimate only
+ostrich ctl password-login on	ostrich ctl password-login on
+ostrich state-import data/ data/backup/&lt;Datei&gt;	ostrich state-import data/ data/backup/&lt;file&gt;
+ostrich_locked	ostrich_locked
+ostrich_log	ostrich_log
+ostrich_max_devices	ostrich_max_devices
+ostrich_max_profiles	ostrich_max_profiles
+ostrich_profile	ostrich_profile
+prüft nur, ob der Anmeldeserver erreichbar ist und zur Adresse passt	only checks whether the login server is reachable and matches the address
+setzen und	set, then run
+systemd-resolved	systemd-resolved
+true: du darfst sein Log lesen, false: nur Zähler	true: you may read his log, false: counters only
+true: seine Profile sind Kinderprofile, nur du änderst sie und siehst deren Log	true: their profiles are child profiles, only you change them and see their log
+und die gesicherten Daten zurück. Geändert wird nur das Image, nicht die Dateien in	and the backed-up data. Only the image is changed, not the files in
+und wird nie wieder angezeigt.	and is never shown again.
+vom	from
+weitere	more
+weitere,	more,
+werden bei „Nutzer“ angezeigt	are shown under “Users”
+wird gelöscht. Das lässt sich nicht rückgängig machen. Du hast zwei Wege:	will be deleted. This cannot be undone. You have two options:
+zoneinfo	zoneinfo
+zu viele Fehlversuche	too many failed attempts
+zur Bestätigung	to confirm
+zweiter Faktor, nötig für „Admin nur mit zweitem Faktor“	second factor, required for “Admin only with a second factor”
+· Antwortzeit und Upstream	· response time and upstream
+· Bereiche:	· Scopes:
+… und	… and
+Alle Sicherheitsoptionen: Schadsoftware, neue Domains, DynDNS, Schadsoftware-Hoster, Missbrauchs-Endungen, Mining, Tunnel- und IPFS-Dienste.	All security options: malware, new domains, DynDNS, malware hosters, abused TLDs, mining, tunnel and IPFS services.
+Alle Upstreams antworten nicht ({0}). Anfragen ohne Cache-Treffer scheitern.	No upstream is answering ({0}). Queries without a cache hit fail.
+Blockt nur Werbung und Tracker. Sonst bleibt alles offen.	Blocks only ads and trackers. Everything else stays open.
+Cache	Cache
+Du nutzt {0}. Die Änderungen stehen im Änderungsprotokoll.	You are running {0}. The changes are listed in the changelog.
+Fokus (Arbeit)	Focus (work)
+Kind	Child
+Nicht erreichbar: {0}. Ostrich nutzt den Ausweichserver.	Unreachable: {0}. Ostrich is using the fallback server.
+Nur Werbung	Ads only
+Server	Server
+Server ({0})	Server ({0})
+Spanne {0}–{1}	Range {0}–{1}
+Standort: {0}.	Location: {0}.
+Streaming	Streaming
+Streng (Sicherheit)	Strict (security)
+Unbound ist für „{0}“ warm, Umschalten empfohlen	Unbound is warm for “{0}”, switching recommended
+Werbung und Schadsoftware. Soziale Netze, Streaming und Spiele sind Mo bis Fr von 8 bis 17 Uhr gesperrt.	Ads and malware. Social networks, streaming and games are blocked Mon to Fri from 8 am to 5 pm.
+Werbung, Schadsoftware, Erwachsenes und Glücksspiel gesperrt. Sichere Suche an, YouTube streng, Tunnel-Dienste gesperrt. Nur der Admin ändert das Profil.	Ads, malware, adult content and gambling blocked. Safe search on, YouTube strict, tunnel services blocked. Only the admin can change the profile.
+Werbung, Tracker und Schadsoftware. Mit Schutz vor DNS-Rebinding.	Ads, trackers and malware. With protection against DNS rebinding.
+„{0}“ ist noch nicht eingerichtet	“{0}” is not set up yet
+„{0}“ ist seit über 7 Tagen still	“{0}” has been silent for over 7 days
+{0} in 7 Tagen	{0} in 7 days
+ auf {0}	 to {0}
+Statistik ({0} Anfragen), Verlauf der Karte, Query-Log ({1} Einträge, {2} auf der Platte) und die Cache-Sicherung	Statistics ({0} queries), map history, query log ({1} entries, {2} on disk) and the cache backup
