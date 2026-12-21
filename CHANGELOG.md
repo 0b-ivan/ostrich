@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Profil-Auswahl in der Geräte-Tabelle: kein grauer Tipp-Kasten mehr auf Touch-Geräten, Auswahlliste im Panel-Stil, Fokusrahmen liegt innen statt als Kasten um die Zeile.
+
 ## [0.16.0] - 2026-12-21
 
 ### Hinzugefügt
