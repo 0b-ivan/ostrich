@@ -1108,12 +1108,10 @@ nicht gesetzt	not set
 {0} von ${1}	{0} of ${1}
 An, aber Modell fehlt	On, but no model set
 Das Tageslimit gilt pro Tag, das Monatsbudget pro Kalendermonat (jeweils UTC). Beträge in US-Dollar, leer = ohne Grenze.	The daily limit applies per day, the monthly budget per calendar month (both UTC). Amounts in US dollars, empty = no limit.
-Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt. Ein Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang.	The key is stored in a file with permissions 0600 in the data directory (not encrypted, like the SSO secret) and is never shown again. A key from .env (OSTRICH_AI_KEY) takes precedence.
 Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen und im Log mit „(KI)“ markiert.	The AI only receives registrable domains (e.g. signal.org), never device, time or user, and only from devices whose log you may see. Its answers are guesses and marked “(AI)” in the log.
 Die Kosten gehen an den Nutzer, dessen Geräte die Anfragen zur Domain stellen. Ist sein Monatsbudget aufgebraucht, werden seine neuen Domains nicht mehr eingeordnet, vorhandene Einordnungen sieht er weiter. Leeres Feld = Vorgabe von oben.	Costs are charged to the user whose devices request the domain. Once their monthly budget is used up, their new domains are no longer classified; existing classifications stay visible to them. Empty field = default from above.
 Endpunkt	Endpoint
 Gestoppt: Monatsbudget erreicht	Stopped: monthly budget reached
-Jeder OpenAI-kompatible Endpunkt: OpenRouter oder ein eigenes Ollama (`…/v1`, ohne Schlüssel).	Any OpenAI-compatible endpoint: OpenRouter or your own Ollama (`…/v1`, no key needed).
 KI	AI
 KI und Dienste	AI and services
 Limits und Budgets	Limits and budgets
@@ -1131,3 +1129,19 @@ Verbrauch und Budget je Nutzer	Usage and budget per user
 [ Fortsetzen ]	[ Resume ]
 [ Pausieren (Not-Aus) ]	[ Pause (kill switch) ]
 z. B. meta-llama/llama-3.3-70b-instruct:free	e.g. meta-llama/llama-3.3-70b-instruct:free
+Alle, nach Preis	All, by price
+Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt. Ein Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang. Die Empfehlung ist eine Faustregel nach Preis und Modellfamilie, keine Qualitätsmessung.	The key is stored in a file with permissions 0600 in the data directory (not encrypted, like the SSO secret) and is never shown again. A key from .env (OSTRICH_AI_KEY) takes precedence. The recommendation is a rule of thumb by price and model family, not a quality measurement.
+Eigener Endpunkt	Custom endpoint
+Empfohlen: günstig, reicht für Domains	Recommended: cheap, enough for domains
+Kostenlos (mit strengem Tageslimit)	Free (with a strict daily limit)
+Mit einem OpenRouter-Schlüssel (sk-or-…) ist der Endpunkt automatisch OpenRouter. Ein eigenes Ollama trägst du unter „Eigener Endpunkt“ ein, es braucht keinen Schlüssel.	With an OpenRouter key (sk-or-…) the endpoint is OpenRouter automatically. Enter your own Ollama under “Custom endpoint”; it needs no key.
+Modellliste geladen.	Model list loaded.
+Modellliste konnte nicht geladen werden:	The model list could not be loaded:
+Noch keine Modellliste geladen.	No model list loaded yet.
+OpenRouter (automatisch)	OpenRouter (automatic)
+[ Modelle neu laden ]	[ Reload models ]
+kostenlos	free
+nicht in der Liste	not in the list
+oder Modell-ID von Hand	or model ID by hand
+{0} Modelle, Preise in $ je 1 Mio. Token (Eingabe / Ausgabe), geladen {1}.	{0} models, prices in $ per 1M tokens (input / output), loaded {1}.
+– Modell wählen –	– Choose a model –

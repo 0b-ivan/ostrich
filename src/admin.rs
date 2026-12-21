@@ -1592,7 +1592,12 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             if !url.is_empty() && !(url.starts_with("https://") || url.starts_with("http://")) {
                 return redirect("/ai?m=eingabe", None);
             }
-            let model: String = f("model").trim().chars().take(200).collect();
+            let custom = f("model_custom").trim().to_string();
+            let model: String = if custom.is_empty() { f("model") } else { custom.as_str() }
+                .trim()
+                .chars()
+                .take(200)
+                .collect();
             let key = f("key").trim().to_string();
             let delete = f("delkey") == "1";
             if !delete
@@ -1608,7 +1613,10 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 .ai
                 .update_settings(|s| {
                     s.url = url;
-                    s.model = model;
+                    // Leere Auswahl lässt das bisherige Modell stehen.
+                    if !model.is_empty() {
+                        s.model = model;
+                    }
                     if delete {
                         s.key.clear();
                     } else if !key.is_empty() {
@@ -1616,8 +1624,16 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                     }
                 })
                 .is_ok();
+            // Nach einem neuen Schlüssel oder Endpunkt gleich die Modellliste holen (Fehler sind hier nicht schlimm).
+            if ok && !delete && app.svc.ai.models().1.is_empty() {
+                let _ = app.svc.ai.refresh_models(&app.client, &app.cfg).await;
+            }
             redirect(if ok { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
         }
+        (Method::POST, "/ai/models") => match app.svc.ai.refresh_models(&app.client, &app.cfg).await {
+            Ok(_) => redirect("/ai?m=modelle", None),
+            Err(e) => redirect(&format!("/ai?m=modellfehler&e={}", crate::worldmap::urlenc(&e.chars().take(120).collect::<String>())), None),
+        },
         (Method::POST, "/ai/limits") => {
             let dollars = |v: &str| -> f64 {
                 v.trim()

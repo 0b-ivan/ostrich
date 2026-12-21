@@ -33,10 +33,18 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let msg = match q.get("m").map(String::as_str) {
         Some("gespeichert") => tx("Gespeichert."),
         Some("eingabe") => tx("Ungültige Eingabe."),
+        Some("modelle") => tx("Modellliste geladen."),
         Some("fehler") => tx("Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?"),
         _ => "",
     };
     let mut b = format!("<div class=\"row\"><h1>{}</h1></div>", tx("KI und Dienste"));
+    if q.get("m").map(String::as_str) == Some("modellfehler") {
+        b.push_str(&format!(
+            "<p class=\"notice\">{} {}</p>",
+            tx("Modellliste konnte nicht geladen werden:"),
+            esc(q.get("e").map_or("", String::as_str))
+        ));
+    }
     if !msg.is_empty() {
         b.push_str(&format!("<p class=\"notice\">{msg}</p>"));
     }
@@ -119,26 +127,132 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
     } else {
         String::new()
     };
+    // Modellauswahl: Liste vom Anbieter (Dropdown) oder, solange sie fehlt, ein Textfeld.
+    let (loaded_at, models) = app.svc.ai.models();
+    let price = |m: &crate::ai::Model| match (m.prompt, m.completion) {
+        (Some(p), Some(c)) if p == 0.0 && c == 0.0 => tx("kostenlos").to_string(),
+        (Some(p), Some(c)) => format!("${p:.2} / ${c:.2}"),
+        _ => String::new(),
+    };
+    let opt = |m: &crate::ai::Model| {
+        let pr = price(m);
+        format!(
+            "<option value=\"{}\"{}>{}{}</option>",
+            esc(&m.id),
+            if m.id == set.model { " selected" } else { "" },
+            esc(&m.id),
+            if pr.is_empty() {
+                String::new()
+            } else {
+                format!(" · {pr}")
+            }
+        )
+    };
+    let model_ctl = if models.is_empty() {
+        format!(
+            "<input name=\"model_custom\" value=\"{}\" placeholder=\"{}\">",
+            esc(&set.model),
+            esc(tx("z. B. meta-llama/llama-3.3-70b-instruct:free"))
+        )
+    } else {
+        let rec = crate::ai::recommended(&models);
+        let rec_ids: Vec<&str> = rec.iter().map(|m| m.id.as_str()).collect();
+        let mut o = format!(
+            "<select name=\"model\"><option value=\"\">{}</option>",
+            esc(tx("– Modell wählen –"))
+        );
+        if !set.model.is_empty() && !models.iter().any(|m| m.id == set.model) {
+            o.push_str(&format!(
+                "<option value=\"{0}\" selected>{0} ({1})</option>",
+                esc(&set.model),
+                esc(tx("nicht in der Liste"))
+            ));
+        }
+        if !rec.is_empty() {
+            o.push_str(&format!(
+                "<optgroup label=\"{}\">",
+                esc(tx("Empfohlen: günstig, reicht für Domains"))
+            ));
+            for m in &rec {
+                o.push_str(&opt(m));
+            }
+            o.push_str("</optgroup>");
+        }
+        let free: Vec<&crate::ai::Model> = models
+            .iter()
+            .filter(|m| m.free() && !rec_ids.contains(&m.id.as_str()))
+            .collect();
+        if !free.is_empty() {
+            o.push_str(&format!(
+                "<optgroup label=\"{}\">",
+                esc(tx("Kostenlos (mit strengem Tageslimit)"))
+            ));
+            for m in free {
+                o.push_str(&opt(m));
+            }
+            o.push_str("</optgroup>");
+        }
+        let mut rest: Vec<&crate::ai::Model> = models
+            .iter()
+            .filter(|m| !m.free() && !rec_ids.contains(&m.id.as_str()))
+            .collect();
+        rest.sort_by(|a, b| {
+            let k = |m: &crate::ai::Model| m.prompt.unwrap_or(0.0) + m.completion.unwrap_or(0.0);
+            k(a).total_cmp(&k(b)).then_with(|| a.id.cmp(&b.id))
+        });
+        if !rest.is_empty() {
+            o.push_str(&format!(
+                "<optgroup label=\"{}\">",
+                esc(tx("Alle, nach Preis"))
+            ));
+            for m in rest.iter().take(300) {
+                o.push_str(&opt(m));
+            }
+            o.push_str("</optgroup>");
+        }
+        o.push_str("</select>");
+        format!(
+            "{o}<input name=\"model_custom\" value=\"\" placeholder=\"{}\">",
+            esc(tx("oder Modell-ID von Hand"))
+        )
+    };
+    let models_note = if models.is_empty() {
+        tx("Noch keine Modellliste geladen.").to_string()
+    } else {
+        txf(
+            "{0} Modelle, Preise in $ je 1 Mio. Token (Eingabe / Ausgabe), geladen {1}.",
+            &[
+                &num(models.len() as u64),
+                &crate::querylog::date_string(loaded_at),
+            ],
+        )
+    };
+    let auto = if set.url.trim().is_empty() && s.url == crate::ai::OPENROUTER_URL {
+        tx("OpenRouter (automatisch)").to_string()
+    } else {
+        esc(&s.url)
+    };
     b.push_str(&section(
         tx("Verbindung"),
-        tx("Jeder OpenAI-kompatible Endpunkt: OpenRouter oder ein eigenes Ollama (`…/v1`, ohne Schlüssel)."),
+        tx("Mit einem OpenRouter-Schlüssel (sk-or-…) ist der Endpunkt automatisch OpenRouter. Ein eigenes Ollama trägst du unter „Eigener Endpunkt“ ein, es braucht keinen Schlüssel."),
         &format!(
             "<form method=\"post\" action=\"/ai/conn\" class=\"fields stack\">\
-<label>{t_url}<input name=\"url\" value=\"{url}\" placeholder=\"{ph_url}\"></label>\
-<label>{t_model}<input name=\"model\" value=\"{model}\" placeholder=\"{ph_model}\"></label>\
 <label>{t_key} · {key_state}<input type=\"password\" name=\"key\" autocomplete=\"off\" placeholder=\"{ph_key}\"></label>\
+<label>{t_model}{model_ctl}</label><p class=\"mute\">{models_note}</p>\
+<details><summary>{t_adv}: {auto}</summary><label>{t_url}<input name=\"url\" value=\"{url}\" placeholder=\"{ph_url}\"></label></details>\
 <div class=\"actions\"><button class=\"btn\">{t_save}</button>{del}</div></form>\
+<form method=\"post\" action=\"/ai/models\" class=\"inline\"><button class=\"btn\">{t_load}</button></form>\
 <p class=\"mute\">{t_note}</p>",
+            t_key = tx("Schlüssel"),
+            ph_key = tx("Neuen Schlüssel einfügen (leer = behalten)"),
+            t_model = tx("Modell"),
+            t_adv = tx("Eigener Endpunkt"),
             t_url = tx("Endpunkt"),
             url = esc(&set.url),
             ph_url = esc(&c.ai_url),
-            t_model = tx("Modell"),
-            model = esc(&set.model),
-            ph_model = tx("z. B. meta-llama/llama-3.3-70b-instruct:free"),
-            t_key = tx("Schlüssel"),
-            ph_key = tx("Neuen Schlüssel einfügen (leer = behalten)"),
             t_save = tx("[ Speichern ]"),
-            t_note = tx("Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt. Ein Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang."),
+            t_load = tx("[ Modelle neu laden ]"),
+            t_note = tx("Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt. Ein Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang. Die Empfehlung ist eine Faustregel nach Preis und Modellfamilie, keine Qualitätsmessung."),
         ),
     ));
 

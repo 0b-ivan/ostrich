@@ -582,8 +582,11 @@ def ai_seite(page, admin):
     page.get_by_role("button", name="Einschalten").click()
     expect(page.locator(".notice")).to_contain_text("Gespeichert")
     conn = page.locator('form[action="/ai/conn"]')
-    conn.locator('[name="model"]').fill("test/modell")
-    conn.locator('[name="key"]').fill("sk-or-v1-geheimgeheim6a63")
+    # Eigener Endpunkt, der sofort ablehnt: Der Test soll keine echte Verbindung aufbauen.
+    conn.locator("summary").click()
+    conn.locator('[name="url"]').fill("http://127.0.0.1:1/v1")
+    conn.locator('[name="model_custom"]').fill("test/modell")
+    conn.locator('[name="key"]').fill("test-key-geheimgeheim6a63")
     conn.get_by_role("button", name="[ Speichern ]").click()
     expect(page.locator("main")).to_contain_text("••••6a63")
     expect(page.locator("main")).not_to_contain_text("geheimgeheim")
