@@ -1587,6 +1587,61 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 None,
             )
         }
+        (Method::POST, "/settings/ai/save") => {
+            let dollars = |v: &str| -> f64 {
+                v.trim()
+                    .replace(',', ".")
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|x| x.is_finite() && *x > 0.0)
+                    .map_or(0.0, |x| x.min(100_000.0))
+            };
+            let url = f("url").trim().to_string();
+            if !url.is_empty() && !(url.starts_with("https://") || url.starts_with("http://")) {
+                return redirect("/settings?m=eingabe", None);
+            }
+            let model: String = f("model").trim().chars().take(200).collect();
+            let st = app.store.snapshot();
+            let mut budgets = std::collections::BTreeMap::new();
+            let mut ids: Vec<&str> = vec![""];
+            ids.extend(st.users.iter().map(|u| u.id.as_str()));
+            for id in ids {
+                let v = f(&format!("ub_{id}")).trim();
+                if !v.is_empty() {
+                    budgets.insert(id.to_string(), dollars(v));
+                }
+            }
+            let (dt, dr) = (
+                f("daily_tokens").trim().parse::<u64>().ok().filter(|v| *v > 0),
+                f("daily_requests").trim().parse::<u32>().ok().filter(|v| *v > 0),
+            );
+            let (bg, bu, on) = (dollars(f("budget_global")), dollars(f("budget_user")), f("enabled") == "1");
+            let ok = app
+                .svc
+                .ai
+                .update_settings(|s| {
+                    s.enabled = Some(on);
+                    s.url = url;
+                    s.model = model;
+                    s.daily_tokens = dt;
+                    s.daily_requests = dr;
+                    s.budget_global = bg;
+                    s.budget_user = bu;
+                    s.budgets = budgets;
+                })
+                .is_ok();
+            redirect(if ok { "/settings?m=gespeichert" } else { "/settings?m=fehler" }, None)
+        }
+        (Method::POST, "/settings/ai/key") => {
+            let key = if f("delete") == "1" { String::new() } else { f("key").trim().to_string() };
+            if !key.is_empty()
+                && (key.len() < 8 || key.len() > 300 || key.chars().any(|c| c.is_control() || c.is_whitespace()))
+            {
+                return redirect("/settings?m=eingabe", None);
+            }
+            let ok = app.svc.ai.update_settings(|s| s.key = key).is_ok();
+            redirect(if ok { "/settings?m=gespeichert" } else { "/settings?m=fehler" }, None)
+        }
         (Method::POST, "/settings/rotate") => {
             let now = now_secs();
             let old = app.live.slugs().current.clone();
@@ -1891,6 +1946,20 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 &server,
             )
         }
+        (Method::GET, "/profiles/edit") => {
+            let server: Vec<String> = app
+                .upstream
+                .status()
+                .iter()
+                .map(|(u, _)| crate::views::upstream_label(u))
+                .collect();
+            crate::profui::profile_edit(
+                &view_state(&app),
+                query.get("id").map(String::as_str).unwrap_or(""),
+                query.get("fehler").map(String::as_str),
+                &server,
+            )
+        }
         (Method::POST, "/profiles/new") => {
             let name: String = f("name").trim().chars().take(30).collect();
             if name.is_empty() {
@@ -1945,7 +2014,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             let name: String = f("name").trim().chars().take(30).collect();
             let id = f("id").to_string();
             if name.is_empty() {
-                return redirect("/profiles?fehler=name", None);
+                return redirect(&format!("/profiles/edit?id={}&fehler=name", crate::worldmap::urlenc(&id)), None);
             }
             if app
                 .store
@@ -1956,9 +2025,9 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 })
                 .is_err()
             {
-                return redirect("/profiles?fehler=fehler", None);
+                return redirect(&format!("/profiles/edit?id={}&fehler=fehler", crate::worldmap::urlenc(&id)), None);
             }
-            redirect("/profiles", None)
+            redirect(&format!("/profiles/edit?id={}", crate::worldmap::urlenc(&id)), None)
         }
         (Method::POST, "/profiles/upstream") => {
             let id = f("id").to_string();
@@ -1974,11 +2043,11 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 }
             };
             let (Ok(up), Ok(fb)) = (pick("upstream"), pick("fallback")) else {
-                return redirect("/profiles?fehler=fehler", None);
+                return redirect(&format!("/profiles/edit?id={}&fehler=fehler", crate::worldmap::urlenc(&id)), None);
             };
             // Derselbe Upstream als Fallback hilft nicht.
             if up.is_some() && up == fb {
-                return redirect("/profiles?fehler=fallback", None);
+                return redirect(&format!("/profiles/edit?id={}&fehler=fallback", crate::worldmap::urlenc(&id)), None);
             }
             if app
                 .store
@@ -1990,10 +2059,10 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 })
                 .is_err()
             {
-                return redirect("/profiles?fehler=fehler", None);
+                return redirect(&format!("/profiles/edit?id={}&fehler=fehler", crate::worldmap::urlenc(&id)), None);
             }
             app.apply_rules();
-            redirect("/profiles", None)
+            redirect(&format!("/profiles/edit?id={}", crate::worldmap::urlenc(&id)), None)
         }
         (Method::GET, "/profiles/confirm") => crate::profui::delete_confirm(
             &view_state(&app),

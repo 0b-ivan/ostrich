@@ -4,6 +4,10 @@
 //! - Gesendet werden nur registrierbare Domains (z. B. `signal.org`). Nie Gerät, Zeit, Nutzer, IP oder Subdomain.
 //!   Domains aus Geräten, deren Log der Nutzer nicht freigegeben hat, werden nicht gesendet.
 //! - Die KI sperrt nie. Ihre Antwort ist ein Etikett „KI-Vermutung“ in der Anzeige und ändert keinen Filter.
+//! - Einstellungen (An/Aus, Endpunkt, Modell, Schlüssel, Budgets) kommen aus der Oberfläche (`data/services/ai-settings.json`,
+//!   Rechte 0600) und gelten vor der ostrich.toml. Der Schlüssel aus `OSTRICH_AI_KEY` (.env) hat Vorrang.
+//! - Kosten: OpenRouter meldet sie je Antwort (`usage.cost`, US-Dollar). Sie werden dem Nutzer zugeschrieben, dessen Anfragen
+//!   die Einordnung ausgelöst haben; Monatsbudgets je Nutzer und gesamt stoppen neue Anfragen.
 //! - Mengenbegrenzung: Tagesbudget in Token und Anfragen, 30 Domains je Anfrage, Abbruch bei Fehlern mit
 //!   wachsender Pause, Not-Aus (Datei `data/services/ai.off`, in den Einstellungen umschaltbar).
 
@@ -17,6 +21,8 @@ use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Einträge ohne Ergebnis werden nach so vielen Tagen erneut gefragt.
+const SETTINGS_FILE: &str = "ai-settings.json";
+
 const RETRY_UNKNOWN_DAYS: u64 = 30;
 /// Grobe Obergrenze der Ausgabe je Domain (Token), steuert `max_tokens` und die Budget-Vorabprüfung.
 const OUT_PER_DOMAIN: u64 = 60;
@@ -32,6 +38,73 @@ pub struct Entry {
     /// `false` = die KI kannte die Domain nicht (wird gemerkt, damit nicht jeden Tag neu gefragt wird).
     pub known: bool,
     pub ts: u64,
+}
+
+/// Einstellungen aus der Oberfläche. Leer/`None` = Wert aus der ostrich.toml.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub enabled: Option<bool>,
+    pub url: String,
+    pub model: String,
+    pub daily_tokens: Option<u64>,
+    pub daily_requests: Option<u32>,
+    /// Monatsbudget gesamt in US-Dollar, 0 = ohne Grenze.
+    pub budget_global: f64,
+    /// Monatsbudget je Nutzer (Vorgabe), 0 = ohne Grenze.
+    pub budget_user: f64,
+    /// Eigenes Monatsbudget einzelner Nutzer (Kennung, bei „Admin“ leer).
+    pub budgets: std::collections::BTreeMap<String, f64>,
+    /// Schlüssel (Datei mit Rechten 0600, wird nie angezeigt).
+    pub key: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum KeySrc {
+    #[default]
+    None,
+    Env,
+    Ui,
+    Toml,
+}
+
+/// Die wirksamen Werte: Oberfläche vor ostrich.toml, beim Schlüssel zuerst die Umgebung.
+#[derive(Clone, Debug, Default)]
+pub struct Eff {
+    pub enabled: bool,
+    pub url: String,
+    pub model: String,
+    pub key: String,
+    pub key_src: KeySrc,
+    pub daily_tokens: u64,
+    pub daily_requests: u32,
+}
+
+impl Eff {
+    pub fn configured(&self) -> bool {
+        self.enabled && !self.model.trim().is_empty() && !self.url.trim().is_empty()
+    }
+}
+
+/// Monatsbudget eines Nutzers (leer = Admin). 0 = ohne Grenze.
+pub fn budget_for(set: &Settings, owner: &str) -> f64 {
+    match set.budgets.get(owner) {
+        Some(b) => *b,
+        None if owner.is_empty() => 0.0,
+        None => set.budget_user,
+    }
+}
+
+/// Verbrauch eines Nutzers im Monat.
+#[derive(Clone, Debug, Default)]
+pub struct Use {
+    pub tokens: u64,
+    pub micro: i64,
+    pub domains: u32,
+}
+
+pub fn dollars(micro: i64) -> String {
+    format!("${:.4}", micro as f64 / 1e6)
 }
 
 #[derive(Default)]
@@ -50,7 +123,15 @@ struct Runtime {
 #[derive(Clone, Debug, Default)]
 pub struct Status {
     pub configured: bool,
+    pub enabled: bool,
     pub running: bool,
+    pub url: String,
+    pub key_src: KeySrc,
+    pub key_hint: String,
+    pub cost_today: i64,
+    pub cost_month: i64,
+    pub budget_global: f64,
+    pub budget_stop: bool,
     pub model: String,
     pub host: String,
     pub tokens_today: u64,
@@ -70,6 +151,8 @@ pub struct Ai {
     labels: RwLock<HashMap<String, Entry>>,
     stopped: AtomicBool,
     rt: Mutex<Runtime>,
+    set: RwLock<Settings>,
+    loaded: AtomicBool,
 }
 
 fn open_db(dir: &Path) -> Result<rusqlite::Connection, String> {
@@ -79,7 +162,9 @@ fn open_db(dir: &Path) -> Result<rusqlite::Connection, String> {
          CREATE TABLE IF NOT EXISTS ai_label (domain TEXT PRIMARY KEY, service TEXT NOT NULL, company TEXT NOT NULL,
             purpose_de TEXT NOT NULL, purpose_en TEXT NOT NULL, known INTEGER NOT NULL, ts INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS ai_usage (day TEXT PRIMARY KEY, tokens INTEGER NOT NULL, requests INTEGER NOT NULL,
-            errors INTEGER NOT NULL);",
+            errors INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS ai_cost (day TEXT NOT NULL, owner TEXT NOT NULL, tokens INTEGER NOT NULL,
+            cost_micro INTEGER NOT NULL, domains INTEGER NOT NULL, PRIMARY KEY (day, owner));",
     )
     .map_err(|e| e.to_string())?;
     Ok(c)
@@ -94,7 +179,15 @@ impl Ai {
             dir,
             labels: RwLock::default(),
             rt: Mutex::default(),
+            set: RwLock::default(),
+            loaded: AtomicBool::new(false),
         };
+        if let Ok(t) = std::fs::read_to_string(ai.dir.join(SETTINGS_FILE)) {
+            match serde_json::from_str::<Settings>(&t) {
+                Ok(v) => *ai.set.write().unwrap() = v,
+                Err(e) => eprintln!("ki: {SETTINGS_FILE}: {e}"),
+            }
+        }
         // Die Datenbank wird nur angelegt, wenn schon eine existiert oder die KI benutzt wird.
         if ai.dir.join("ai.db").exists() {
             match ai.load() {
@@ -152,6 +245,147 @@ impl Ai {
         Ok(())
     }
 
+    pub fn settings(&self) -> Settings {
+        self.set.read().unwrap().clone()
+    }
+
+    /// Einstellungen ändern und sofort sicher ablegen (Datei 0600, erst Nebendatei, dann umbenennen).
+    pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        let mut g = self.set.write().unwrap();
+        let mut n = g.clone();
+        f(&mut n);
+        let body = serde_json::to_string_pretty(&n).map_err(|e| e.to_string())?;
+        let path = self.dir.join(SETTINGS_FILE);
+        let tmp = path.with_extension("json.tmp");
+        {
+            use std::io::Write;
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                o.mode(0o600);
+            }
+            let mut file = o.open(&tmp).map_err(|e| e.to_string())?;
+            file.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
+            file.sync_all().map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        *g = n;
+        Ok(())
+    }
+
+    /// Wirksame Werte: Oberfläche vor ostrich.toml, beim Schlüssel zuerst die Umgebung (.env).
+    pub fn eff(&self, cfg: &crate::config::Config) -> Eff {
+        let s = self.set.read().unwrap();
+        let pick = |ui: &str, toml: &str| {
+            if ui.trim().is_empty() {
+                toml.trim().to_string()
+            } else {
+                ui.trim().to_string()
+            }
+        };
+        let env = std::env::var("OSTRICH_AI_KEY").unwrap_or_default();
+        let (key, key_src) = if !env.trim().is_empty() {
+            (env.trim().to_string(), KeySrc::Env)
+        } else if !s.key.is_empty() {
+            (s.key.clone(), KeySrc::Ui)
+        } else if !cfg.ai_key.is_empty() {
+            (cfg.ai_key.clone(), KeySrc::Toml)
+        } else {
+            (String::new(), KeySrc::None)
+        };
+        Eff {
+            enabled: s.enabled.unwrap_or(cfg.ai_enabled),
+            url: pick(&s.url, &cfg.ai_url),
+            model: pick(&s.model, &cfg.ai_model),
+            key,
+            key_src,
+            daily_tokens: s.daily_tokens.unwrap_or(cfg.ai_daily_tokens),
+            daily_requests: s.daily_requests.unwrap_or(cfg.ai_daily_requests),
+        }
+    }
+
+    /// Datenbank anlegen und Zähler laden, sobald die KI zum ersten Mal läuft.
+    fn ensure_loaded(&self) -> bool {
+        if self.loaded.load(Ordering::Relaxed) {
+            return true;
+        }
+        if let Err(e) = open_db(&self.dir) {
+            eprintln!("ki: {e}");
+            return false;
+        }
+        let _ = self.load();
+        self.loaded.store(true, Ordering::Relaxed);
+        true
+    }
+
+    /// Kosten und Token des Tages je Nutzer festhalten.
+    fn record_cost(&self, parts: &HashMap<String, Use>) -> Result<(), String> {
+        let mut db = open_db(&self.dir)?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let day = date_string(now_secs());
+        for (owner, u) in parts {
+            tx.execute(
+                "INSERT INTO ai_cost (day, owner, tokens, cost_micro, domains) VALUES (?1,?2,?3,?4,?5)
+                 ON CONFLICT(day, owner) DO UPDATE SET tokens = tokens + ?3, cost_micro = cost_micro + ?4, domains = domains + ?5",
+                rusqlite::params![day, owner, u.tokens as i64, u.micro, i64::from(u.domains)],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Verbrauch des laufenden Monats je Nutzer (leer = Admin).
+    pub fn month_use(&self) -> HashMap<String, Use> {
+        let mut out = HashMap::new();
+        if !self.dir.join("ai.db").exists() {
+            return out;
+        }
+        let Ok(db) = open_db(&self.dir) else {
+            return out;
+        };
+        let month = date_string(now_secs())[..7].to_string();
+        let Ok(mut st) = db.prepare(
+            "SELECT owner, SUM(tokens), SUM(cost_micro), SUM(domains) FROM ai_cost WHERE day LIKE ?1 GROUP BY owner",
+        ) else {
+            return out;
+        };
+        let rows = st.query_map([format!("{month}%")], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                Use {
+                    tokens: r.get::<_, i64>(1)?.max(0) as u64,
+                    micro: r.get::<_, i64>(2)?,
+                    domains: r.get::<_, i64>(3)?.max(0) as u32,
+                },
+            ))
+        });
+        if let Ok(rows) = rows {
+            for (o, u) in rows.flatten() {
+                out.insert(o, u);
+            }
+        }
+        out
+    }
+
+    fn cost_today(&self) -> i64 {
+        if !self.dir.join("ai.db").exists() {
+            return 0;
+        }
+        open_db(&self.dir)
+            .ok()
+            .and_then(|db| {
+                db.query_row(
+                    "SELECT COALESCE(SUM(cost_micro), 0) FROM ai_cost WHERE day = ?1",
+                    [date_string(now_secs())],
+                    |r| r.get::<_, i64>(0),
+                )
+                .ok()
+            })
+            .unwrap_or(0)
+    }
+
     /// Eintrag zu einer registrierbaren Domain, nur wenn die KI etwas wusste.
     pub fn get(&self, reg: &str, english: bool) -> Option<Info> {
         let map = self.labels.read().unwrap();
@@ -202,6 +436,10 @@ impl Ai {
     pub fn status(&self, cfg: &crate::config::Config) -> Status {
         let now = now_secs();
         self.roll_day(now);
+        let eff = self.eff(cfg);
+        let set = self.settings();
+        let cost_month: i64 = self.month_use().values().map(|u| u.micro).sum();
+        let cost_today = self.cost_today();
         let rt = self.rt.lock().unwrap();
         let month = date_string(now)[..7].to_string();
         let tokens_month = open_db(&self.dir)
@@ -217,15 +455,23 @@ impl Ai {
             .unwrap_or(0)
             .max(0) as u64;
         Status {
-            configured: configured(cfg),
+            configured: eff.configured(),
+            enabled: eff.enabled,
             running: self.is_running(),
-            model: cfg.ai_model.clone(),
-            host: url_host(&cfg.ai_url),
+            model: eff.model.clone(),
+            host: url_host(&eff.url),
+            url: eff.url.clone(),
+            key_src: eff.key_src,
+            key_hint: key_hint(&eff.key),
+            cost_today,
+            cost_month,
+            budget_global: set.budget_global,
+            budget_stop: set.budget_global > 0.0 && cost_month as f64 >= set.budget_global * 1e6,
             tokens_today: rt.tokens,
-            tokens_limit: cfg.ai_daily_tokens,
+            tokens_limit: eff.daily_tokens,
             tokens_month,
             requests_today: rt.requests,
-            requests_limit: cfg.ai_daily_requests,
+            requests_limit: eff.daily_requests,
             errors_today: rt.errors,
             waiting: rt.waiting,
             labels: self
@@ -288,8 +534,16 @@ impl Ai {
     }
 }
 
-pub fn configured(cfg: &crate::config::Config) -> bool {
-    cfg.ai_enabled && !cfg.ai_model.trim().is_empty() && !cfg.ai_url.trim().is_empty()
+/// Letzte vier Zeichen des Schlüssels für die Anzeige, nie mehr.
+pub fn key_hint(key: &str) -> String {
+    let n = key.chars().count();
+    if n == 0 {
+        String::new()
+    } else if n < 12 {
+        "••••".into()
+    } else {
+        format!("••••{}", key.chars().skip(n - 4).collect::<String>())
+    }
 }
 
 fn url_host(url: &str) -> String {
@@ -302,20 +556,29 @@ fn url_host(url: &str) -> String {
         .to_string()
 }
 
-fn api_key(cfg: &crate::config::Config) -> String {
-    if cfg.ai_key.is_empty() {
-        std::env::var("OSTRICH_AI_KEY").unwrap_or_default()
-    } else {
-        cfg.ai_key.clone()
-    }
-}
-
-/// Domains, die im Log vorkommen, aber nirgends bekannt sind. Höchstens `limit`, die häufigsten zuerst.
-/// Nur Anfragen von Geräten, deren Log der Admin sehen darf.
-fn candidates(app: &App, limit: usize) -> (Vec<String>, usize) {
+/// Domains, die im Log vorkommen, aber nirgends bekannt sind, mit dem Nutzer, dessen Anfragen sie am meisten
+/// auslösen (leer = Admin). Höchstens `limit`, die häufigsten zuerst. Nur Anfragen von Geräten, deren Log der
+/// Admin sehen darf. Domains von Nutzern, deren Monatsbudget aufgebraucht ist, fehlen hier.
+fn candidates(
+    app: &App,
+    limit: usize,
+    over_budget: &dyn Fn(&str) -> bool,
+) -> (Vec<(String, String)>, usize) {
     let now = now_secs();
     let st = app.store.snapshot();
-    let mut hits: HashMap<String, u32> = HashMap::new();
+    let owner_of: HashMap<&str, String> = st
+        .devices
+        .iter()
+        .map(|d| {
+            (
+                d.name.as_str(),
+                st.find_profile(&d.profile)
+                    .and_then(|p| p.owner.clone())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    let mut hits: HashMap<String, HashMap<String, u32>> = HashMap::new();
     for e in app.log.recent(usize::MAX) {
         if let Some(d) = e.device.as_deref()
             && !st.admin_sees_device(d)
@@ -323,22 +586,38 @@ fn candidates(app: &App, limit: usize) -> (Vec<String>, usize) {
             continue;
         }
         if let Some(reg) = registrable(&e.qname) {
-            *hits.entry(reg).or_default() += 1;
+            let owner = e
+                .device
+                .as_deref()
+                .and_then(|d| owner_of.get(d).cloned())
+                .unwrap_or_default();
+            *hits.entry(reg).or_default().entry(owner).or_default() += 1;
         }
     }
-    let mut list: Vec<(String, u32)> = hits
+    let mut list: Vec<(String, String, u32)> = hits
         .into_iter()
-        .filter(|(d, n)| {
-            *n >= app.cfg.ai_min_hits
-                && askable(d, &app.cfg.public_host)
-                && !app.svc.known(d)
-                && app.svc.ai.needs_asking(d, now)
+        .filter_map(|(d, by)| {
+            let n: u32 = by.values().sum();
+            let owner = by
+                .into_iter()
+                .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                .map(|(o, _)| o)
+                .unwrap_or_default();
+            (n >= app.cfg.ai_min_hits
+                && askable(&d, &app.cfg.public_host)
+                && !app.svc.known(&d)
+                && app.svc.ai.needs_asking(&d, now)
+                && !over_budget(&owner))
+            .then_some((d, owner, n))
         })
         .collect();
-    list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    list.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     let total = list.len();
     (
-        list.into_iter().take(limit).map(|(d, _)| d).collect(),
+        list.into_iter()
+            .take(limit)
+            .map(|(d, o, _)| (d, o))
+            .collect(),
         total,
     )
 }
@@ -400,11 +679,11 @@ pub fn parse_reply(text: &str, asked: &[String], now: u64) -> Vec<(String, Entry
         .collect()
 }
 
-fn request_body(model: &str, domains: &[String]) -> String {
+fn request_body(model: &str, domains: &[String], report_cost: bool) -> String {
     let system = "You label internet domains for a DNS log. Reply with a JSON array only, no other text. \
 One object per input domain: {\"d\":domain,\"s\":product or service name,\"c\":company,\"p\":purpose in German (max 4 words),\"e\":same purpose in English,\"u\":1 if you are guessing or do not know}. \
 Use empty strings when unknown.";
-    serde_json::json!({
+    let mut v = serde_json::json!({
         "model": model,
         "temperature": 0,
         "max_tokens": OUT_PER_DOMAIN * domains.len() as u64 + 40,
@@ -412,12 +691,17 @@ Use empty strings when unknown.";
             {"role": "system", "content": system},
             {"role": "user", "content": domains.join("\n")},
         ],
-    })
-    .to_string()
+    });
+    if report_cost {
+        // OpenRouter: Kosten der Anfrage in `usage.cost` mitschicken lassen.
+        v["usage"] = serde_json::json!({"include": true});
+    }
+    v.to_string()
 }
 
-/// Antwort lesen: Text der KI und verbrauchte Token (laut `usage`, sonst geschätzt).
-pub fn parse_response(body: &str, sent_chars: usize) -> Result<(String, u64), String> {
+/// Antwort lesen: Text der KI, verbrauchte Token (laut `usage`, sonst geschätzt) und Kosten in Mikro-Dollar
+/// (laut `usage.cost`, sonst 0, etwa bei Ollama oder kostenlosen Modellen).
+pub fn parse_response(body: &str, sent_chars: usize) -> Result<(String, u64, i64), String> {
     let v: serde_json::Value =
         serde_json::from_str(body).map_err(|e| format!("keine JSON-Antwort: {e}"))?;
     if let Some(m) = v.pointer("/error/message").and_then(|m| m.as_str()) {
@@ -432,26 +716,16 @@ pub fn parse_response(body: &str, sent_chars: usize) -> Result<(String, u64), St
         .pointer("/usage/total_tokens")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or_else(|| (sent_chars + content.len()) as u64 / 3);
-    Ok((content, tokens))
+    let micro = v
+        .pointer("/usage/cost")
+        .and_then(serde_json::Value::as_f64)
+        .filter(|c| c.is_finite() && *c > 0.0)
+        .map_or(0, |c| (c * 1e6).round() as i64);
+    Ok((content, tokens, micro))
 }
 
-/// Hintergrundjob. Beendet sich sofort, wenn die KI nicht eingerichtet ist.
+/// Hintergrundjob. Prüft bei jedem Durchlauf neu, ob die KI an ist, damit der Schalter in der Oberfläche sofort wirkt.
 pub async fn run(app: std::sync::Arc<App>) {
-    let cfg = app.cfg.clone();
-    if !configured(&cfg) {
-        return;
-    }
-    // Datenbank beim ersten Start anlegen, damit Zähler gespeichert werden können.
-    if let Err(e) = open_db(&app.svc.ai.dir) {
-        eprintln!("ki: {e}");
-        return;
-    }
-    let _ = app.svc.ai.load();
-    eprintln!(
-        "ki: Einordnung an ({} bei {})",
-        cfg.ai_model,
-        url_host(&cfg.ai_url)
-    );
     tokio::time::sleep(std::time::Duration::from_secs(120)).await;
     loop {
         let wait = step(&app).await;
@@ -462,20 +736,39 @@ pub async fn run(app: std::sync::Arc<App>) {
 /// Ein Durchlauf. Gibt die Wartezeit bis zum nächsten in Sekunden zurück.
 async fn step(app: &std::sync::Arc<App>) -> u64 {
     const IDLE: u64 = 600;
+    const OFF: u64 = 60;
     let (cfg, ai) = (&app.cfg, &app.svc.ai);
+    let eff = ai.eff(cfg);
+    if !eff.configured() {
+        return OFF;
+    }
+    if !ai.ensure_loaded() {
+        return IDLE;
+    }
     let now = now_secs();
     ai.roll_day(now);
     if !ai.is_running() {
         return IDLE;
     }
+    // Budgets: gesamt und je Nutzer, in Mikro-Dollar, laufender Monat.
+    let set = ai.settings();
+    let used = ai.month_use();
+    let total_micro: i64 = used.values().map(|u| u.micro).sum();
+    if set.budget_global > 0.0 && total_micro as f64 >= set.budget_global * 1e6 {
+        return IDLE;
+    }
+    let over_budget = |owner: &str| {
+        let b = budget_for(&set, owner);
+        b > 0.0 && used.get(owner).is_some_and(|u| u.micro as f64 >= b * 1e6)
+    };
     let (left_tokens, left_requests) = {
         let rt = ai.rt.lock().unwrap();
         if rt.pause_until > now {
             return rt.pause_until - now;
         }
         (
-            cfg.ai_daily_tokens.saturating_sub(rt.tokens),
-            cfg.ai_daily_requests.saturating_sub(rt.requests),
+            eff.daily_tokens.saturating_sub(rt.tokens),
+            eff.daily_requests.saturating_sub(rt.requests),
         )
     };
     if left_requests == 0 || left_tokens < PROMPT_FIXED + OUT_PER_DOMAIN {
@@ -484,15 +777,17 @@ async fn step(app: &std::sync::Arc<App>) -> u64 {
     // So viele Domains, wie das Resttagesbudget trägt.
     let fit = ((left_tokens - PROMPT_FIXED) / (OUT_PER_DOMAIN + 10)).max(1) as usize;
     let n = cfg.ai_batch.clamp(1, 100).min(fit);
-    let (batch, total) = candidates(app, n);
+    let (picked, total) = candidates(app, n, &over_budget);
     ai.rt.lock().unwrap().waiting = total;
-    if batch.is_empty() {
+    if picked.is_empty() {
         return IDLE;
     }
-    let body = request_body(&cfg.ai_model, &batch);
+    let batch: Vec<String> = picked.iter().map(|(d, _)| d.clone()).collect();
+    let report = url_host(&eff.url).ends_with("openrouter.ai");
+    let body = request_body(&eff.model, &batch, report);
     let sent = body.len();
-    let url = format!("{}/chat/completions", cfg.ai_url.trim_end_matches('/'));
-    let key = api_key(cfg);
+    let url = format!("{}/chat/completions", eff.url.trim_end_matches('/'));
+    let key = eff.key.clone();
     let auth = format!("Bearer {key}");
     let mut headers: Vec<(&str, &str)> = vec![("content-type", "application/json")];
     if !key.is_empty() {
@@ -506,7 +801,20 @@ async fn step(app: &std::sync::Arc<App>) -> u64 {
         };
     let now = now_secs();
     match result {
-        Ok((content, tokens)) => {
+        Ok((content, tokens, micro)) => {
+            let mut parts: HashMap<String, Use> = HashMap::new();
+            let k = picked.len() as u64;
+            for (i, (_, owner)) in picked.iter().enumerate() {
+                let u = parts.entry(owner.clone()).or_default();
+                // Rest der Division geht an die erste Domain, damit nichts verloren geht.
+                let first = u64::from(i == 0);
+                u.tokens += tokens / k + first * (tokens % k);
+                u.micro += micro / k as i64 + if i == 0 { micro % k as i64 } else { 0 };
+                u.domains += 1;
+            }
+            if let Err(e) = ai.record_cost(&parts) {
+                eprintln!("ki: {e}");
+            }
             let entries = parse_reply(&content, &batch, now);
             {
                 let mut map = ai.labels.write().unwrap();
@@ -596,7 +904,7 @@ mod tests {
     #[test]
     fn verbrauch_aus_usage_oder_geschaetzt() {
         let b = r#"{"choices":[{"message":{"content":"[]"}}],"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}"#;
-        assert_eq!(parse_response(b, 0).unwrap(), ("[]".into(), 120));
+        assert_eq!(parse_response(b, 0).unwrap(), ("[]".into(), 120, 0));
         let b = r#"{"choices":[{"message":{"content":"123456"}}]}"#;
         assert_eq!(parse_response(b, 300).unwrap().1, 102);
         let e = parse_response(r#"{"error":{"message":"Rate limit"}}"#, 0);
@@ -605,8 +913,96 @@ mod tests {
     }
 
     #[test]
+    fn kosten_aus_usage_cost() {
+        let b = r#"{"choices":[{"message":{"content":"[]"}}],"usage":{"total_tokens":120,"cost":0.000345}}"#;
+        assert_eq!(parse_response(b, 0).unwrap().2, 345);
+        let free =
+            r#"{"choices":[{"message":{"content":"[]"}}],"usage":{"total_tokens":5,"cost":0}}"#;
+        assert_eq!(parse_response(free, 0).unwrap().2, 0);
+        let v: serde_json::Value =
+            serde_json::from_str(&request_body("m", &asked(), true)).unwrap();
+        assert_eq!(v["usage"]["include"], true);
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&request_body("m", &asked(), false)).unwrap()
+                ["usage"]
+                .is_null()
+        );
+    }
+
+    #[test]
+    fn budget_je_nutzer_und_schluessel() {
+        let mut s = Settings {
+            budget_user: 1.5,
+            ..Default::default()
+        };
+        s.budgets.insert("anna".into(), 0.0);
+        s.budgets.insert("tom".into(), 3.0);
+        assert_eq!(budget_for(&s, "ben"), 1.5);
+        assert_eq!(budget_for(&s, "anna"), 0.0);
+        assert_eq!(budget_for(&s, "tom"), 3.0);
+        assert_eq!(
+            budget_for(&s, ""),
+            0.0,
+            "der Admin hat nur das Gesamtbudget"
+        );
+        assert_eq!(key_hint(""), "");
+        assert_eq!(key_hint("kurz"), "••••");
+        assert_eq!(key_hint("sk-or-v1-abcdef123456"), "••••3456");
+    }
+
+    #[test]
+    fn einstellungen_vor_toml_und_kosten_je_nutzer() {
+        let dir = std::env::temp_dir().join(format!("ostrich-ai3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ai = Ai::open(&dir);
+        let cfg = crate::config::Config::default();
+        assert!(!ai.eff(&cfg).configured());
+        ai.update_settings(|s| {
+            s.enabled = Some(true);
+            s.model = "x/y:free".into();
+            s.key = "geheim-geheim-1234".into();
+        })
+        .unwrap();
+        let e = Ai::open(&dir).eff(&cfg);
+        assert!(e.configured());
+        assert_eq!(e.model, "x/y:free");
+        assert_eq!(e.url, cfg.ai_url);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let m = std::fs::metadata(dir.join("services").join(SETTINGS_FILE)).unwrap();
+            assert_eq!(m.permissions().mode() & 0o777, 0o600);
+        }
+        assert!(ai.ensure_loaded());
+        let mut p = HashMap::new();
+        p.insert(
+            "anna".to_string(),
+            Use {
+                tokens: 100,
+                micro: 2500,
+                domains: 2,
+            },
+        );
+        p.insert(
+            String::new(),
+            Use {
+                tokens: 50,
+                micro: 0,
+                domains: 1,
+            },
+        );
+        ai.record_cost(&p).unwrap();
+        ai.record_cost(&p).unwrap();
+        let u = ai.month_use();
+        assert_eq!(u["anna"].micro, 5000);
+        assert_eq!(u[""].tokens, 100);
+        assert_eq!(ai.cost_today(), 5000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn anfrage_enthaelt_nur_domains() {
-        let b = request_body("m", &asked());
+        let b = request_body("m", &asked(), false);
         let v: serde_json::Value = serde_json::from_str(&b).unwrap();
         assert_eq!(
             v["messages"][1]["content"],

@@ -584,7 +584,7 @@ def backup(page, folder, admin):
     page.get_by_label("Start").select_option("vorlage:kind")
     page.get_by_role("button", name="Anlegen").click()
     page.goto(admin + "/profiles")
-    expect(page.locator("section.pr", has_text="Kleinkind")).to_contain_text("Glücksspiel")
+    expect(page.locator("table.plist tr", has_text="Kleinkind")).to_contain_text("Glücksspiel")
     screenshot(page, "profile-vorlage")
 
     page.goto(admin + "/backup")
@@ -606,7 +606,7 @@ def backup(page, folder, admin):
     expect(page.locator(".notice").first).to_contain_text("Import übernommen")
     assert list((folder / "backup").glob("state-*.toml"))
     page.goto(admin + "/profiles")
-    expect(page.locator("section.pr", has_text="Zweiter")).to_have_count(1)
+    expect(page.locator("table.plist tr", has_text="Zweiter")).to_have_count(1)
     # Kaputte Datei wird abgelehnt, nichts ändert sich.
     page.goto(admin + "/backup")
     page.locator("#bkdata").fill("{}")
@@ -632,7 +632,7 @@ def english_pages(page, admin, doh):
     location = post("/setup/new", name="handy").headers["location"]
     pages = ["/start", "/log", "/rules", "/lists", "/security", "/profiles", "/stats", "/stats?tage=7", "/settings",
              "/settings?rotate=1", "/monitor", "/notices", "/users", "/users/confirm?id=tom", "/sso", "/backup", "/account",
-             "/account/delete", "/map", "/map?server=1", "/setup", "/profiles/confirm?id=standard",
+             "/account/delete", "/map", "/map?server=1", "/setup", "/profiles/confirm?id=standard", "/profiles/edit?id=standard",
              "/setup/confirm?action=delete&name=handy", "/setup/confirm?action=rotate&name=handy",
              "/setup/confirm?action=legacy", "/data/confirm?action=stats", "/data/confirm?action=all",
              "/log/entry?ts=0&q=www.google.com&t=HTTPS&d=handy"]
@@ -750,7 +750,7 @@ def check(page, folder, admin, doh, password):
     page.get_by_role("link", name="Einstellungen").click()
     page.get_by_label("Nur Geblocktes").check()
     page.locator('[name="up_url"]').fill("ungültig")
-    page.get_by_role("button", name="Speichern").click()
+    page.get_by_role("button", name="[ Speichern ]", exact=True).click()
     expect(page.locator(".notice")).to_contain_text("Nichts gespeichert")
     expect(page.get_by_label("Alles")).to_be_checked()
     screenshot(page, "einstellungen")
