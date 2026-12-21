@@ -847,9 +847,13 @@ mod tests {
         format!("{h}.{p}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()))
     }
 
-    fn claims() -> Value {
-        json!({"iss": "https://auth.example/application/o/ostrich/", "aud": "cid", "exp": 2000, "nonce": "n1", "sub": "abc",
+    fn claims_mit_nonce(nonce: &str) -> Value {
+        json!({"iss": "https://auth.example/application/o/ostrich/", "aud": "cid", "exp": 2000, "nonce": nonce, "sub": "abc",
                "preferred_username": "Max.Muster", "groups": ["ostrich-user"]})
+    }
+
+    fn claims() -> Value {
+        claims_mit_nonce("n1")
     }
 
     #[test]
@@ -864,37 +868,41 @@ mod tests {
     #[test]
     fn id_token_wird_geprueft() {
         let geheim = crate::auth::random_hex(16);
+        let nonce = crate::auth::random_hex(8);
+        let andere_nonce = crate::auth::random_hex(8);
         let falsch = crate::auth::random_hex(16);
         let iss = "https://auth.example/application/o/ostrich";
-        let t = hs256(&claims(), &geheim);
-        assert!(check_id_token(&t, "", &geheim, iss, "cid", "n1", 1000).is_ok());
+        let t = hs256(&claims_mit_nonce(&nonce), &geheim);
+        assert!(check_id_token(&t, "", &geheim, iss, "cid", &nonce, 1000).is_ok());
         assert!(
-            check_id_token(&t, "", &falsch, iss, "cid", "n1", 1000).is_err(),
+            check_id_token(&t, "", &falsch, iss, "cid", &nonce, 1000).is_err(),
             "Signatur"
         );
         assert!(
-            check_id_token(&t, "", &geheim, "https://anders", "cid", "n1", 1000).is_err(),
+            check_id_token(&t, "", &geheim, "https://anders", "cid", &nonce, 1000).is_err(),
             "Aussteller"
         );
         assert!(
-            check_id_token(&t, "", &geheim, iss, "andere", "n1", 1000).is_err(),
+            check_id_token(&t, "", &geheim, iss, "andere", &nonce, 1000).is_err(),
             "Zielgruppe"
         );
         assert!(
-            check_id_token(&t, "", &geheim, iss, "cid", "n2", 1000).is_err(),
+            check_id_token(&t, "", &geheim, iss, "cid", &andere_nonce, 1000).is_err(),
             "Nonce"
         );
         assert!(
-            check_id_token(&t, "", &geheim, iss, "cid", "n1", 2000).is_err(),
+            check_id_token(&t, "", &geheim, iss, "cid", &nonce, 2000).is_err(),
             "abgelaufen"
         );
-        let mut c = claims();
+        let mut c = claims_mit_nonce(&nonce);
         c["aud"] = json!(["x", "cid"]);
-        assert!(check_id_token(&hs256(&c, &geheim), "", &geheim, iss, "cid", "n1", 1000).is_ok());
+        assert!(check_id_token(&hs256(&c, &geheim), "", &geheim, iss, "cid", &nonce, 1000).is_ok());
         // alg „none“ und andere Verfahren werden abgelehnt
         let h = URL_SAFE_NO_PAD.encode(br#"{"alg":"none"}"#);
-        let p = URL_SAFE_NO_PAD.encode(claims().to_string());
-        assert!(check_id_token(&format!("{h}.{p}."), "", &geheim, iss, "cid", "n1", 1000).is_err());
+        let p = URL_SAFE_NO_PAD.encode(claims_mit_nonce(&nonce).to_string());
+        assert!(
+            check_id_token(&format!("{h}.{p}."), "", &geheim, iss, "cid", &nonce, 1000).is_err()
+        );
     }
 
     #[test]
