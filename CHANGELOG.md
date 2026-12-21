@@ -5,11 +5,16 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.16.0] - 2026-12-21
+
 ### Hinzugefügt
 - KI: Das Modell wählst du aus einer Liste, die Ostrich vom Anbieter lädt (OpenRouter `GET /models`), mit Preis je 1 Mio. Token und markierten Empfehlungen (günstig, bekannte Familien, genug Kontext). Mit einem OpenRouter-Schlüssel (`sk-or-…`) ist der Endpunkt automatisch OpenRouter, ein eigener Endpunkt steht unter „Eigener Endpunkt“.
 
 ### Geändert
 - Einstellungen aufgeräumt: „Dienste im Log“ und die KI haben eine eigene Seite (Einstellungen → KI) mit klarer Gliederung: Quellen, Schalter, Verbindung (Endpunkt, Modell, Schlüssel in einem Formular mit „Speichern“ und „Schlüssel löschen“), Limits und Budgets, Verbrauch, Budget je Nutzer. Jeder Abschnitt hat sein eigenes „Speichern“, die Texte sind kürzer. Auf der Seite „Allgemein“ stehen jetzt Passwort, Betrieb, Version und die Lösch-Knöpfe in dieser Reihenfolge am Ende, Abstände einheitlich. Die Adressen der KI-Formulare ändern sich (`/ai/…` statt `/settings/ai/…`), das betrifft nur die Oberfläche.
+
+### Wichtig beim Update
+- Keine Schema-Änderung. Die Adressen der KI-Formulare ändern sich (`/ai/…`), gespeicherte Einstellungen und der Schlüssel bleiben erhalten. Die KI-Einstellungen stehen jetzt unter Einstellungen → KI.
 
 ## [0.15.0] - 2026-12-21
 
