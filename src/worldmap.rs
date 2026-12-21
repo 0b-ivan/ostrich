@@ -2,6 +2,7 @@
 //! Eigene Projektion (Plattkarte, Breite 84 bis -58 Grad). Einheit der Karte: 0,2 Grad.
 //! Alles Dynamische (Zoom, Auswahl) kommt als Link-Parameter; JavaScript ist nur eine Zugabe.
 use crate::admin::esc;
+use crate::i18n::tx;
 use crate::mapdata::{CITIES, LAND};
 use crate::mapdata_fine::TILES as FINE_TILES;
 
@@ -233,8 +234,14 @@ pub fn render(sc: &Scene) -> String {
     let mut svg = String::with_capacity(60_000);
     let _ = write!(
         svg,
-        "<svg viewBox=\"{:.1} {:.1} {:.1} {:.1}\" class=\"map\" role=\"img\" aria-label=\"Weltkarte: Ostrich-Server, Verbindungen von den Geräten zum Server und vom Server zu den erreichten Servern. Die Zahlen stehen in der Tabelle darunter.\">",
-        v.x, v.y, v.w, vh
+        "<svg viewBox=\"{:.1} {:.1} {:.1} {:.1}\" class=\"map\" role=\"img\" aria-label=\"{t1}\">",
+        v.x,
+        v.y,
+        v.w,
+        vh,
+        t1 = tx(
+            "Weltkarte: Ostrich-Server, Verbindungen von den Geräten zum Server und vom Server zu den erreichten Servern. Die Zahlen stehen in der Tabelle darunter."
+        )
     );
     // Land: Punktraster als Füllung des Küstenpfads, Strichstärken in Kartenmaßen (ohne non-scaling-stroke,
     // das macht den Browser beim Zoomen langsam). Nahe Ansichten nehmen die feinen Kacheln (50m).
@@ -361,11 +368,11 @@ pub fn render(sc: &Scene) -> String {
             if sel { " sel" } else { "" },
             esc(&c.labels.join(", ")),
             esc(&if c.city.is_empty() {
-                "Land".to_string()
+                tx("Land").to_string()
             } else {
                 c.city.clone()
             }),
-            if c.coarse { ", nur grob" } else { "" }
+            if c.coarse { tx(", nur grob") } else { "" }
         );
         if wide {
             let text = match c.labels.len() {
@@ -408,7 +415,7 @@ pub fn render(sc: &Scene) -> String {
         let sel = sc.sel_target == Some(t.key.as_str());
         let _ = write!(
             nodes,
-            "<a href=\"{}&amp;ort={}\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r:.2}\" class=\"t{}{}\"><title>{}: {} Anfragen</title></circle></a>",
+            "<a href=\"{}&amp;ort={}\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r:.2}\" class=\"t{}{}\"><title>{}: {} {t1}</title></circle></a>",
             sc.link,
             urlenc(&t.key),
             p.0,
@@ -416,7 +423,8 @@ pub fn render(sc: &Scene) -> String {
             if act { " hot" } else { "" },
             if sel { " sel" } else { "" },
             esc(&t.label),
-            t.n
+            t.n,
+            t1 = tx("Anfragen")
         );
         if wide || act {
             pl.label(p.0, p.1, r, &t.label, "", false);
@@ -425,14 +433,15 @@ pub fn render(sc: &Scene) -> String {
     if let Some((name, _, _, p)) = server {
         let _ = write!(
             nodes,
-            "<a href=\"{}&amp;server=1\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.2}\" class=\"sr\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r0:.2}\" class=\"sv\"><title>Ostrich-Server: {}</title></circle></a>",
+            "<a href=\"{}&amp;server=1\"><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.2}\" class=\"sr\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r0:.2}\" class=\"sv\"><title>{t1} {}</title></circle></a>",
             sc.link,
             p.0,
             p.1,
             9.0 / k,
             p.0,
             p.1,
-            esc(name)
+            esc(name),
+            t1 = tx("Ostrich-Server:")
         );
     }
     // Große Städte: nur beim Reinzoomen, höchstens vier, nur nahe an einem Punkt und ohne Überdeckung.

@@ -1,5 +1,6 @@
 //! Oberfläche für Profile: Umschalter auf den Seiten Regeln, Listen und Sicherheit sowie die Seite „Profile“.
 use crate::admin::{Resp, esc, page, with_profile_forms, with_profile_url};
+use crate::i18n::{tx, txf, txh};
 use crate::state::{Profile, STANDARD, State};
 
 /// Höchstzahl der Profile. Jedes kostet nur Einstellungen, die Listen werden geteilt, aber die Bedienung soll übersichtlich bleiben.
@@ -51,7 +52,7 @@ pub fn devices_of<'a>(st: &'a State, id: &str) -> Vec<&'a str> {
 
 /// Umschalter oben auf Regeln, Listen und Sicherheit.
 pub fn bar(st: &State, pid: &str, base: &str) -> String {
-    let mut o = String::from(
+    let mut o = txh(
         "<div class=\"pbar\"><span class=\"lbl\">Profil</span><nav class=\"tabs\" aria-label=\"Profil\">",
     );
     for p in &st.profiles {
@@ -66,25 +67,31 @@ pub fn bar(st: &State, pid: &str, base: &str) -> String {
             esc(&p.name)
         ));
     }
-    o.push_str("<a href=\"/profiles\">+ Neu</a></nav>");
+    o.push_str(&txh("<a href=\"/profiles\">+ Neu</a></nav>"));
     let devs = devices_of(st, pid);
     let who = if devs.is_empty() {
-        "Noch kein Gerät zugeordnet.".to_string()
+        tx("Noch kein Gerät zugeordnet.").to_string()
     } else {
-        format!(
-            "Gilt für {} {}: {}.",
-            devs.len(),
-            if devs.len() == 1 { "Gerät" } else { "Geräte" },
-            esc(&devs.join(", "))
-        )
+        if devs.len() == 1 {
+            txf(
+                "Gilt für {0} Gerät: {1}.",
+                &[&devs.len(), &esc(&devs.join(", "))],
+            )
+        } else {
+            txf(
+                "Gilt für {0} Geräte: {1}.",
+                &[&devs.len(), &esc(&devs.join(", "))],
+            )
+        }
     };
     let extra = if pid == STANDARD {
-        " Dazu gehören der Altzugang und Anfragen ohne Schlüssel."
+        tx(" Dazu gehören der Altzugang und Anfragen ohne Schlüssel.")
     } else {
         ""
     };
     o.push_str(&format!(
-        "<p class=\"mute\">{who}{extra} <a href=\"/profiles\">Profile verwalten</a></p></div>"
+        "<p class=\"mute\">{who}{extra} <a href=\"/profiles\">{t1}</a></p></div>",
+        t1 = tx("Profile verwalten")
     ));
     o
 }
@@ -99,48 +106,56 @@ fn summary(p: &Profile) -> String {
         .categories
         .iter()
         .filter_map(|id| crate::catalog::find(id))
-        .map(|c| c.name.to_string())
+        .map(|c| tx(c.name).to_string())
         .collect();
     if !p.services.is_empty() {
         let names: Vec<&str> = p
             .services
             .iter()
             .filter_map(|id| crate::catalog::service(id))
-            .map(|s| s.name)
+            .map(|s| tx(s.name))
             .collect();
-        parts.push(format!("Dienste gesperrt: {}", names.join(", ")));
+        parts.push(txf("Dienste gesperrt: {0}", &[&names.join(", ")]));
     }
     if !p.rules.is_empty() {
-        parts.push(format!("{} Regeln", p.rules.len()));
+        parts.push(txf("{0} Regeln", &[&p.rules.len()]));
     }
     if !p.lists.is_empty() {
-        parts.push(format!("{} eigene Listen", p.lists.len()));
+        parts.push(txf("{0} eigene Listen", &[&p.lists.len()]));
     }
     let ss = p.safesearch;
     if ss.google || ss.bing || ss.duckduckgo || ss.youtube > 0 {
-        parts.push("Sichere Suche an".into());
+        parts.push(tx("Sichere Suche an").into());
     }
     if parts.is_empty() {
-        "Nichts eingeschaltet.".into()
+        tx("Nichts eingeschaltet.").into()
     } else {
         esc(&parts.join(" · "))
     }
 }
 
 pub fn profiles_page(st: &State, error: Option<&str>, server: &[String]) -> Resp {
-    let mut body = String::from(
+    let mut body = txh(
         "<div class=\"row\"><h1>Profile</h1></div><p class=\"mute\">Ein Profil bündelt Regeln, Listen, Dienste, Sicherheit, Sichere Suche und Zeitpläne. Jedes Gerät gehört zu genau einem Profil. Geräte ordnest du unter „Geräte“ zu.</p>",
     );
     match error {
         Some("name") => {
-            body.push_str("<p class=\"notice\">Gib dem Profil einen Namen (bis 30 Zeichen).</p>");
+            body.push_str(&txh(
+                "<p class=\"notice\">Gib dem Profil einen Namen (bis 30 Zeichen).</p>",
+            ));
         }
         Some("viele") => body.push_str(&format!(
-            "<p class=\"notice\">Mehr als {MAX_PROFILES} Profile sind nicht möglich.</p>"
+            "<p class=\"notice\">{t1} {MAX_PROFILES} {t2}</p>",
+            t1 = tx("Mehr als"),
+            t2 = tx("Profile sind nicht möglich.")
         )),
-        Some("fehler") => body.push_str("<p class=\"notice\">Speichern hat nicht geklappt.</p>"),
+        Some("fehler") => body.push_str(&txh(
+            "<p class=\"notice\">Speichern hat nicht geklappt.</p>",
+        )),
         Some("fallback") => {
-            body.push_str("<p class=\"notice\">Upstream und Fallback müssen verschieden sein.</p>");
+            body.push_str(&txh(
+                "<p class=\"notice\">Upstream und Fallback müssen verschieden sein.</p>",
+            ));
         }
         _ => {}
     }
@@ -149,29 +164,30 @@ pub fn profiles_page(st: &State, error: Option<&str>, server: &[String]) -> Resp
         let std = p.id == STANDARD;
         let q = esc(&p.id);
         body.push_str(&format!(
-            "<section class=\"pr\"><div class=\"row\"><h2>{}{}</h2><span class=\"meta\">{} {}</span></div><p class=\"mute\">{}</p><div class=\"acts\"><a class=\"btn sm\" href=\"{}\">[ Einstellungen ]</a>{}</div>",
+            "<section class=\"pr\"><div class=\"row\"><h2>{}{}</h2><span class=\"meta\">{} {}</span></div><p class=\"mute\">{}</p><div class=\"acts\"><a class=\"btn sm\" href=\"{}\">{t1}</a>{}</div>",
             esc(&p.name),
-            if std { " <span class=\"mute\">(Vorgabe)</span>" } else { "" },
+            if std { txh(" <span class=\"mute\">(Vorgabe)</span>") } else { String::new() },
             n,
-            if n == 1 { "Gerät" } else { "Geräte" },
+            if n == 1 { tx("Gerät") } else { tx("Geräte") },
             summary(p),
             esc(&with_profile_url("/lists", &p.id)),
             if std {
                 String::new()
             } else {
-                format!("<a class=\"btn sm\" href=\"/profiles/confirm?id={q}\">[ Löschen ]</a>")
-            }
+                format!("<a class=\"btn sm\" href=\"/profiles/confirm?id={q}\">{t1}</a>", t1 = tx("[ Löschen ]"))
+            }, t1 = tx("[ Einstellungen ]")
         ));
         let select = |name: &str, cur: Option<&str>| {
             let mut o = format!(
-                "<select name=\"{name}\"><option value=\"\"{}>Vorgabe des Servers</option>",
-                if cur.is_none() { " selected" } else { "" }
+                "<select name=\"{name}\"><option value=\"\"{}>{t1}</option>",
+                if cur.is_none() { " selected" } else { "" },
+                t1 = tx("Vorgabe des Servers")
             );
             for (k, l) in crate::views::UPSTREAM_LABELS {
                 o.push_str(&format!(
                     "<option value=\"{k}\"{}>{}</option>",
                     if cur == Some(k) { " selected" } else { "" },
-                    esc(l)
+                    esc(tx(l))
                 ));
             }
             o.push_str("</select>");
@@ -184,9 +200,9 @@ pub fn profiles_page(st: &State, error: Option<&str>, server: &[String]) -> Resp
                 .map(|(_, u)| crate::views::upstream_label(&u))
         };
         let srv = if server.is_empty() {
-            "Server".to_string()
+            tx("Server").to_string()
         } else {
-            format!("Server ({})", server.join(", "))
+            txf("Server ({0})", &[&server.join(", ")])
         };
         let chain = match (label(&p.upstream), label(&p.upstream_fallback)) {
             (Some(u), Some(f)) => format!("{u} → {f} → {srv}"),
@@ -195,16 +211,16 @@ pub fn profiles_page(st: &State, error: Option<&str>, server: &[String]) -> Resp
             (None, None) => srv,
         };
         body.push_str(&format!(
-            "<form method=\"post\" action=\"/profiles/upstream\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Upstream{}</label><label>Fallback{}</label><button class=\"btn sm\">[ Speichern ]</button><p class=\"mute\">Reihenfolge bei Ausfall: {}</p></form>",
+            "<form method=\"post\" action=\"/profiles/upstream\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Upstream{}</label><label>{t1}{}</label><button class=\"btn sm\">{t2}</button><p class=\"mute\">{t3} {}</p></form>",
             esc(&p.id),
             select("upstream", p.upstream.as_deref()),
             select("fallback", p.upstream_fallback.as_deref()),
-            esc(&chain)
+            esc(&chain), t1 = tx("Fallback"), t2 = tx("[ Speichern ]"), t3 = tx("Reihenfolge bei Ausfall:")
         ));
         body.push_str(&format!(
-            "<form method=\"post\" action=\"/profiles/rename\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Name<input name=\"name\" value=\"{}\" maxlength=\"30\" required></label><button class=\"btn sm\">[ Umbenennen ]</button></form></section>",
+            "<form method=\"post\" action=\"/profiles/rename\" class=\"fields ren\"><input type=\"hidden\" name=\"id\" value=\"{}\"><label>Name<input name=\"name\" value=\"{}\" maxlength=\"30\" required></label><button class=\"btn sm\">{t1}</button></form></section>",
             esc(&p.id),
-            esc(&p.name)
+            esc(&p.name), t1 = tx("[ Umbenennen ]")
         ));
     }
     let mut opts = String::new();
@@ -216,15 +232,16 @@ pub fn profiles_page(st: &State, error: Option<&str>, server: &[String]) -> Resp
         opts.push_str(&format!(
             "<option value=\"vorlage:{}\">{}</option>",
             t.id,
-            esc(t.name)
+            esc(tx(t.name))
         ));
     }
     opts.push_str("</optgroup><optgroup label=\"Kopie\">");
     for p in &st.profiles {
         opts.push_str(&format!(
-            "<option value=\"copy:{}\">Kopie von {}</option>",
+            "<option value=\"copy:{}\">{t1} {}</option>",
             esc(&p.id),
-            esc(&p.name)
+            esc(&p.name),
+            t1 = tx("Kopie von")
         ));
     }
     opts.push_str("</optgroup>");
@@ -233,13 +250,17 @@ pub fn profiles_page(st: &State, error: Option<&str>, server: &[String]) -> Resp
         if t.needs_schedule && crate::admin::who().is_some() {
             continue;
         }
-        tdesc.push_str(&format!("<li><b>{}</b>: {}</li>", esc(t.name), esc(t.desc)));
+        tdesc.push_str(&format!(
+            "<li><b>{}</b>: {}</li>",
+            esc(tx(t.name)),
+            esc(tx(t.desc))
+        ));
     }
     tdesc.push_str("</ul>");
     body.push_str(&format!(
-        "<h2>Neues Profil</h2><form method=\"post\" action=\"/profiles/new\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"z. B. Kinder\"></label><label>Start<select name=\"from\">{opts}<option value=\"empty\">Leer (nichts eingeschaltet)</option></select></label><button class=\"btn\">[ Anlegen ]</button></form>{tdesc}"
+        "<h2>{t1}</h2><form method=\"post\" action=\"/profiles/new\" class=\"fields\"><label>Name<input name=\"name\" required maxlength=\"30\" placeholder=\"{t2}\"></label><label>{t3}<select name=\"from\">{opts}<option value=\"empty\">{t4}</option></select></label><button class=\"btn\">{t5}</button></form>{tdesc}", t1 = tx("Neues Profil"), t2 = tx("z. B. Kinder"), t3 = tx("Start"), t4 = tx("Leer (nichts eingeschaltet)"), t5 = tx("[ Anlegen ]")
     ));
-    page("profiles", "Profile", &body, true)
+    page("profiles", tx("Profile"), &body, true)
 }
 
 pub fn delete_confirm(st: &State, id: &str) -> Resp {
@@ -248,14 +269,24 @@ pub fn delete_confirm(st: &State, id: &str) -> Resp {
     };
     let n = devices_of(st, id).len();
     let body = format!(
-        "<div class=\"row\"><h1>Profil löschen</h1></div><p class=\"notice\"><strong>Achtung:</strong> Das Profil <b>{}</b> mit allen seinen Einstellungen wird gelöscht. {} Das lässt sich nicht rückgängig machen.</p><form method=\"post\" action=\"/profiles/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn\">[ Löschen ]</button><a href=\"/profiles\">Abbrechen</a></form>",
+        "<div class=\"row\"><h1>{t1}</h1></div><p class=\"notice\"><strong>{t2}</strong> {t3} <b>{}</b> {t4} {} {t5}</p><form method=\"post\" action=\"/profiles/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn\">{t6}</button><a href=\"/profiles\">{t7}</a></form>",
         esc(&p.name),
         if n == 0 {
-            "Es sind keine Geräte zugeordnet.".to_string()
+            tx("Es sind keine Geräte zugeordnet.").to_string()
         } else {
-            format!("Die {n} zugeordneten Geräte wechseln zum Profil „Standard“.")
+            txf(
+                "Die {0} zugeordneten Geräte wechseln zum Profil „Standard“.",
+                &[&n],
+            )
         },
-        esc(id)
+        esc(id),
+        t1 = tx("Profil löschen"),
+        t2 = tx("Achtung:"),
+        t3 = tx("Das Profil"),
+        t4 = tx("mit allen seinen Einstellungen wird gelöscht."),
+        t5 = tx("Das lässt sich nicht rückgängig machen."),
+        t6 = tx("[ Löschen ]"),
+        t7 = tx("Abbrechen")
     );
-    page("profiles", "Profil löschen", &body, true)
+    page("profiles", tx("Profil löschen"), &body, true)
 }

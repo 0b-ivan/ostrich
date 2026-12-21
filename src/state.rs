@@ -118,6 +118,8 @@ pub struct User {
     pub max_devices: u32,
     /// Konto eines Admins, der sich per SSO anmeldet (Rolle, kein eigener Nutzertyp). Sein Log sieht jeder Admin.
     pub is_admin: bool,
+    /// Sprache der Oberfläche (`de`, `en`); leer = nach Browser.
+    pub lang: String,
 }
 
 /// SSO-Einstellungen aus der Oberfläche. Sind sie gesetzt, gelten sie statt der Werte in der Konfigurationsdatei.
@@ -163,6 +165,8 @@ pub struct State {
     pub oidc: Option<OidcSettings>,
     /// Auf neue Version prüfen (übersteuert die Config).
     pub update_check: Option<bool>,
+    /// Sprache der Oberfläche für den Passwort-Admin (`de`, `en`); leer = nach Browser.
+    pub lang: Option<String>,
     /// Weggeklickte Meldungen (Kennungen).
     pub dismissed: Vec<String>,
     /// Upstream aus der Oberfläche (übersteuert die Config). `upstream_fallback`: Some(leer) = bewusst keiner.

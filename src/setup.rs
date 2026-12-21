@@ -1,4 +1,5 @@
 //! Einmal-Links für die Geräte-Einrichtung (QR-Code) und QR-Erzeugung als SVG.
+use crate::i18n::tx;
 use qrcodegen::{QrCode, QrCodeEcc};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -82,7 +83,8 @@ pub fn qr_svg(text: &str) -> Option<String> {
     }
     let s = n + 2 * q;
     Some(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {s} {s}\" width=\"280\" height=\"280\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"QR-Code\"><rect width=\"{s}\" height=\"{s}\" fill=\"#fff\"/><path d=\"{d}\" fill=\"#000\"/></svg>"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {s} {s}\" width=\"280\" height=\"280\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"{t1}\"><rect width=\"{s}\" height=\"{s}\" fill=\"#fff\"/><path d=\"{d}\" fill=\"#000\"/></svg>",
+        t1 = tx("QR-Code")
     ))
 }
 

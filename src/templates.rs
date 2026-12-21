@@ -1,4 +1,5 @@
 //! Vorlagen für neue Profile. Sie benutzen nur vorhandene Bausteine (Kategorien, Dienste, Sichere Suche, Zeitpläne).
+use crate::i18n::txk;
 use crate::safesearch::SafeSearch;
 use crate::state::{Profile, Schedule, State, Timing};
 
@@ -13,32 +14,38 @@ pub struct Template {
 pub const TEMPLATES: [Template; 5] = [
     Template {
         id: "werbung",
-        name: "Nur Werbung",
-        desc: "Blockt nur Werbung und Tracker. Sonst bleibt alles offen.",
+        name: txk("Nur Werbung"),
+        desc: txk("Blockt nur Werbung und Tracker. Sonst bleibt alles offen."),
         needs_schedule: false,
     },
     Template {
         id: "standard",
-        name: "Standard",
-        desc: "Werbung, Tracker und Schadsoftware. Mit Schutz vor DNS-Rebinding.",
+        name: txk("Standard"),
+        desc: txk("Werbung, Tracker und Schadsoftware. Mit Schutz vor DNS-Rebinding."),
         needs_schedule: false,
     },
     Template {
         id: "streng",
-        name: "Streng (Sicherheit)",
-        desc: "Alle Sicherheitsoptionen: Schadsoftware, neue Domains, DynDNS, Schadsoftware-Hoster, Missbrauchs-Endungen, Mining, Tunnel- und IPFS-Dienste.",
+        name: txk("Streng (Sicherheit)"),
+        desc: txk(
+            "Alle Sicherheitsoptionen: Schadsoftware, neue Domains, DynDNS, Schadsoftware-Hoster, Missbrauchs-Endungen, Mining, Tunnel- und IPFS-Dienste.",
+        ),
         needs_schedule: false,
     },
     Template {
         id: "kind",
-        name: "Kind",
-        desc: "Werbung, Schadsoftware, Erwachsenes und Glücksspiel gesperrt. Sichere Suche an, YouTube streng, Tunnel-Dienste gesperrt. Nur der Admin ändert das Profil.",
+        name: txk("Kind"),
+        desc: txk(
+            "Werbung, Schadsoftware, Erwachsenes und Glücksspiel gesperrt. Sichere Suche an, YouTube streng, Tunnel-Dienste gesperrt. Nur der Admin ändert das Profil.",
+        ),
         needs_schedule: false,
     },
     Template {
         id: "fokus",
-        name: "Fokus (Arbeit)",
-        desc: "Werbung und Schadsoftware. Soziale Netze, Streaming und Spiele sind Mo bis Fr von 8 bis 17 Uhr gesperrt.",
+        name: txk("Fokus (Arbeit)"),
+        desc: txk(
+            "Werbung und Schadsoftware. Soziale Netze, Streaming und Spiele sind Mo bis Fr von 8 bis 17 Uhr gesperrt.",
+        ),
         needs_schedule: true,
     },
 ];

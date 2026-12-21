@@ -1,6 +1,6 @@
 """Erzeugt die Bilder für README und Doku aus einer frischen Instanz mit Testdaten.
 
-    python3 tests/shots.py [Zielordner]      # Standard: docs/img
+    python3 tests/shots.py [Zielordner] [de|en]      # Standard: docs/img, Deutsch (Englisch: docs/img/en)
 
 Startet Ostrich mit einem Fake-Upstream, legt Profile, Nutzer und Geräte an, schickt Beispielverkehr und
 macht Bilder am Desktop (1280 px) und am Handy (390 px). Keine echten Schlüssel, Adressen oder Namen.
@@ -33,7 +33,10 @@ ROOT = Path(__file__).resolve().parent.parent
 BINARY = Path(os.getenv("OSTRICH_BIN") or Path(os.getenv("CARGO_TARGET_DIR", ROOT / "target")) / "debug/ostrich")
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "docs/img")
 TOKEN = "t" * 40
-LOCALE_DE = {"locale": "de-DE", "timezone_id": "Europe/Berlin"}
+LANG = sys.argv[2] if len(sys.argv) > 2 else "de"
+# Sprache der Oberfläche, Zeitzone und die Überschriften, nach denen die Bilder scrollen.
+LOCALE_DE = {"locale": {"de": "de-DE", "en": "en-US"}[LANG], "timezone_id": "Europe/Berlin"}
+H_NEW_PROFILE, H_SAVED = {"de": ("Neues Profil", "Eingespart"), "en": ("New profile", "Saved")}[LANG]
 
 OK = ["google.com", "youtube.com", "wikipedia.org", "github.com", "apple.com", "icloud.com", "spiegel.de",
       "zeit.de", "tagesschau.de", "amazon.de", "netflix.com", "spotify.com", "whatsapp.net", "cloudflare.com",
@@ -209,13 +212,13 @@ def seed_and_shoot(admin, doh, password, ads_file):
             page.screenshot(path=str(OUT / f"{name}.png"))
         # Profil aus Vorlage anlegen: Formular und Beschreibungen
         page.goto(admin + "/profiles")
-        page.locator("h2", has_text="Neues Profil").scroll_into_view_if_needed()
+        page.locator("h2", has_text=H_NEW_PROFILE).scroll_into_view_if_needed()
         page.evaluate("window.scrollBy(0, -40)")
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUT / "profil-neu.png"))
         # Abschnitt „Eingespart (Schätzung)“ der Statistik
         page.goto(admin + "/stats?tage=7")
-        page.locator("h2", has_text="Eingespart").scroll_into_view_if_needed()
+        page.locator("h2", has_text=H_SAVED).scroll_into_view_if_needed()
         page.evaluate("window.scrollBy(0, -40)")
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUT / "gespart.png"))

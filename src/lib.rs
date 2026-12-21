@@ -26,6 +26,7 @@ pub mod devsetup;
 pub mod dns53;
 pub mod filter;
 pub mod geo;
+pub mod i18n;
 pub mod ident;
 pub mod inspect;
 pub mod jwt;

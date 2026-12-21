@@ -2,6 +2,7 @@
 //! mit dem Upstream, der gerade aktiv ist. Ergebnis sind Meldungen in der Oberfläche. Es wird nie
 //! von selbst umgeschaltet.
 use crate::app::App;
+use crate::i18n::{tx, txf, txh};
 use crate::querylog::now_secs;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -187,27 +188,27 @@ fn server_notices(app: &App, admin: bool) -> Vec<Notice> {
     } else if bad.len() == up.len() {
         vec![mk(
             "upstream-down",
-            "Kein Upstream erreichbar",
+            tx("Kein Upstream erreichbar"),
             if admin {
-                format!(
-                    "Alle Upstreams antworten nicht ({}). Anfragen ohne Cache-Treffer scheitern.",
-                    bad.join(", ")
+                txf(
+                    "Alle Upstreams antworten nicht ({0}). Anfragen ohne Cache-Treffer scheitern.",
+                    &[&bad.join(", ")],
                 )
             } else {
-                "Ostrich erreicht seinen Upstream nicht. Anfragen ohne Cache-Treffer scheitern. Der Admin kümmert sich darum.".into()
+                tx("Ostrich erreicht seinen Upstream nicht. Anfragen ohne Cache-Treffer scheitern. Der Admin kümmert sich darum.").into()
             },
         )]
     } else {
         vec![mk(
             "upstream-partial",
-            "Ein Upstream antwortet nicht",
+            tx("Ein Upstream antwortet nicht"),
             if admin {
-                format!(
-                    "Nicht erreichbar: {}. Ostrich nutzt den Ausweichserver.",
-                    bad.join(", ")
+                txf(
+                    "Nicht erreichbar: {0}. Ostrich nutzt den Ausweichserver.",
+                    &[&bad.join(", ")],
                 )
             } else {
-                "Ostrich nutzt einen Ausweichserver. Es sollte weiter funktionieren.".into()
+                tx("Ostrich nutzt einen Ausweichserver. Es sollte weiter funktionieren.").into()
             },
         )]
     }
@@ -231,14 +232,15 @@ fn device_notices(app: &App, user: &str) -> Vec<Notice> {
         let (id, title, text) = if last == 0 {
             (
                 format!("dev-new-{}", d.name),
-                format!("„{label}“ ist noch nicht eingerichtet"),
-                "Von diesem Gerät kam noch keine Anfrage. Richte es unter Geräte ein.".to_string(),
+                txf("„{0}“ ist noch nicht eingerichtet", &[&label]),
+                tx("Von diesem Gerät kam noch keine Anfrage. Richte es unter Geräte ein.")
+                    .to_string(),
             )
         } else if now.saturating_sub(last) > 7 * 86_400 {
             (
                 format!("dev-quiet-{}", d.name),
-                format!("„{label}“ ist seit über 7 Tagen still"),
-                "Das Gerät sendet keine Anfragen mehr. Prüfe, ob die Einrichtung noch aktiv ist."
+                txf("„{0}“ ist seit über 7 Tagen still", &[&label]),
+                tx("Das Gerät sendet keine Anfragen mehr. Prüfe, ob die Einrichtung noch aktiv ist.")
                     .to_string(),
             )
         } else {
@@ -273,13 +275,13 @@ fn profile_notices(app: &App, user: &str) -> Vec<Notice> {
         })
         .map(|p| Notice {
             id: format!("unbound-profile-{}", p.id),
-            title: format!("Unbound ist für „{}“ warm, Umschalten empfohlen", p.name),
-            text: "Der lokale Resolver kennt genug von deinem eigenen Verkehr und antwortet fast so schnell wie dein bisheriger Upstream. Mit Unbound sieht kein Anbieter mehr deine Domains. Fällt Unbound aus, antwortet der Upstream des Servers.".into(),
+            title: txf("Unbound ist für „{0}“ warm, Umschalten empfohlen", &[&p.name]),
+            text: tx("Der lokale Resolver kennt genug von deinem eigenen Verkehr und antwortet fast so schnell wie dein bisheriger Upstream. Mit Unbound sieht kein Anbieter mehr deine Domains. Fällt Unbound aus, antwortet der Upstream des Servers.").into(),
             action: None,
             dismissable: false,
             extra: format!(
-                "<form method=\"post\" action=\"/notices/unbound-profile\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn\">[ Profil auf Unbound umschalten ]</button></form>",
-                esc(&p.id)
+                "<form method=\"post\" action=\"/notices/unbound-profile\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn\">{t1}</button></form>",
+                esc(&p.id), t1 = tx("[ Profil auf Unbound umschalten ]")
             ),
         })
         .collect()
@@ -319,10 +321,10 @@ fn admin_notices(app: &App) -> Vec<Notice> {
         let n = latest.trim_start_matches('v');
         v.push(Notice {
             id: format!("update-{n}"),
-            title: format!("Neue Version {n} verfügbar"),
-            text: format!(
-                "Du nutzt {}. Die Änderungen stehen im Änderungsprotokoll.",
-                crate::VERSION
+            title: txf("Neue Version {0} verfügbar", &[&n]),
+            text: txf(
+                "Du nutzt {0}. Die Änderungen stehen im Änderungsprotokoll.",
+                &[&crate::VERSION],
             ),
             action: None,
             dismissable: true,
@@ -337,15 +339,12 @@ fn admin_notices(app: &App) -> Vec<Notice> {
     {
         v.push(Notice {
             id: "unbound-warm".into(),
-            title: "Unbound ist warm, Umschalten empfohlen".into(),
-            text: format!(
-                "Der lokale Resolver antwortet bei {} Proben zu {} % und im Mittel (Median) in {} ms, der aktive Upstream in {} ms. Mit Unbound sieht kein Anbieter mehr deine Domains. Der bisherige Upstream bleibt Ausweichziel.",
-                vd.samples,
-                vd.ok_pct,
-                vd.med_local.unwrap_or(0),
-                vd.med_active.unwrap_or(0)
+            title: tx("Unbound ist warm, Umschalten empfohlen").into(),
+            text: txf(
+                "Der lokale Resolver antwortet bei {0} Proben zu {1} % und im Mittel (Median) in {2} ms, der aktive Upstream in {3} ms. Mit Unbound sieht kein Anbieter mehr deine Domains. Der bisherige Upstream bleibt Ausweichziel.",
+                &[&vd.samples, &vd.ok_pct, &vd.med_local.unwrap_or(0), &vd.med_active.unwrap_or(0)],
             ),
-            action: Some(("Auf Unbound umschalten", "/notices/unbound")),
+            action: Some((tx("Auf Unbound umschalten"), "/notices/unbound")),
             dismissable: true,
             extra: String::new(),
         });
@@ -358,16 +357,17 @@ fn admin_notices(app: &App) -> Vec<Notice> {
 pub fn notices_page(app: &App) -> crate::admin::Resp {
     use crate::admin::esc;
     let member = crate::admin::who();
-    let mut b = String::from("<div class=\"row\"><h1>Meldungen</h1></div>");
+    let mut b = txh("<div class=\"row\"><h1>Meldungen</h1></div>");
     let list = notices_for(app, member.as_deref());
     if list.is_empty() {
-        b.push_str("<p class=\"mute\">Keine offenen Meldungen.</p>");
+        b.push_str(&txh("<p class=\"mute\">Keine offenen Meldungen.</p>"));
     }
     for n in &list {
         let dismiss = if n.dismissable {
             format!(
-                "<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">[ Ausblenden ]</button></form>",
-                esc(&n.id)
+                "<form method=\"post\" action=\"/notices/dismiss\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button class=\"btn small\">{t1}</button></form>",
+                esc(&n.id),
+                t1 = tx("[ Ausblenden ]")
             )
         } else {
             String::new()
@@ -386,43 +386,51 @@ pub fn notices_page(app: &App) -> crate::admin::Resp {
         ));
     }
     if member.is_some() {
-        return crate::admin::page("notices", "Meldungen", &b, true);
+        return crate::admin::page("notices", tx("Meldungen"), &b, true);
     }
     // Zustand des lokalen Resolvers, damit nachvollziehbar ist, warum (noch) nichts empfohlen wird.
     let shadow = &app.cfg.shadow_upstream;
     if !shadow.is_empty() {
         let v = app.watch.verdict();
         let state = match v.up {
-            None => "noch nicht geprüft".to_string(),
-            Some(false) => "nicht erreichbar (läuft Unbound? `docker compose up -d`)".to_string(),
-            Some(true) => format!(
-                "erreichbar · {} Domains vorgewärmt · {} von mindestens {} Vergleichsproben{} · {}",
-                v.preheated,
-                v.samples,
-                SAMPLE_MIN,
-                match (v.med_local, v.med_active) {
-                    (Some(l), Some(a)) => format!(" · Median {l} ms gegen {a} ms aktiv"),
-                    _ => String::new(),
-                },
-                if v.warm { "warm" } else { "noch nicht warm" }
+            None => tx("noch nicht geprüft").to_string(),
+            Some(false) => {
+                tx("nicht erreichbar (läuft Unbound? `docker compose up -d`)").to_string()
+            }
+            Some(true) => txf(
+                "erreichbar · {0} Domains vorgewärmt · {1} von mindestens {2} Vergleichsproben{3} · {4}",
+                &[
+                    &v.preheated,
+                    &v.samples,
+                    &SAMPLE_MIN,
+                    &match (v.med_local, v.med_active) {
+                        (Some(l), Some(a)) => txf(" · Median {0} ms gegen {1} ms aktiv", &[&l, &a]),
+                        _ => String::new(),
+                    },
+                    &if v.warm {
+                        tx("warm")
+                    } else {
+                        tx("noch nicht warm")
+                    },
+                ],
             ),
         };
         b.push_str(&format!(
-            "<h2>Lokaler Resolver</h2><p><code>{}</code></p><p class=\"mute\">{}</p><p class=\"mute\">„Warm“ heißt: mindestens {} Proben und {} Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).</p>",
+            "<h2>{t1}</h2><p><code>{}</code></p><p class=\"mute\">{}</p><p class=\"mute\">{t2} {} {t3} {} {t4}</p>",
             esc(shadow),
             esc(&state),
             SAMPLE_MIN,
-            WARM_AFTER / 60
+            WARM_AFTER / 60, t1 = tx("Lokaler Resolver"), t2 = tx("„Warm“ heißt: mindestens"), t3 = tx("Proben und"), t4 = tx("Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).")
         ));
     }
     let on = update_enabled(app);
     b.push_str(&format!(
-        "<h2>Neue Version prüfen</h2><p class=\"mute\">Ostrich fragt alle 6 Stunden bei GitHub nach dem neuesten Release. Dabei geht nur die Anfrage an api.github.com hinaus, ohne Daten von dir. Jetzt: <strong>{}</strong>.</p><form method=\"post\" action=\"/notices/updates\"><input type=\"hidden\" name=\"value\" value=\"{}\"><button class=\"btn\">[ {} ]</button></form>",
+        "<h2>{t1}</h2><p class=\"mute\">{t2} <strong>{}</strong>.</p><form method=\"post\" action=\"/notices/updates\"><input type=\"hidden\" name=\"value\" value=\"{}\"><button class=\"btn\">[ {} ]</button></form>",
         if on { "an" } else { "aus" },
         if on { "aus" } else { "an" },
-        if on { "Ausschalten" } else { "Einschalten" }
+        if on { tx("Ausschalten") } else { tx("Einschalten") }, t1 = tx("Neue Version prüfen"), t2 = tx("Ostrich fragt alle 6 Stunden bei GitHub nach dem neuesten Release. Dabei geht nur die Anfrage an api.github.com hinaus, ohne Daten von dir. Jetzt:")
     ));
-    crate::admin::page("notices", "Meldungen", &b, true)
+    crate::admin::page("notices", tx("Meldungen"), &b, true)
 }
 
 /// Für die API: offene Meldungen und Zustand des lokalen Resolvers.

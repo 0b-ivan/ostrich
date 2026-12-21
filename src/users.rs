@@ -4,6 +4,7 @@
 //! und die Geräte dieser Profile. Kinderprofile ändert nur der Admin.
 
 use crate::admin::{Resp, esc, page};
+use crate::i18n::{tx, txh};
 use crate::state::{STANDARD, State};
 use std::collections::HashMap;
 
@@ -42,6 +43,7 @@ const ALLOWED: &[&str] = &[
     "/notices",
     "/notices/unbound-profile",
     "/avatar",
+    "/lang",
     "/log",
     "/log/entry",
     "/rules",
@@ -129,7 +131,7 @@ pub fn check(
     query: &HashMap<String, String>,
 ) -> Result<(), &'static str> {
     if !ALLOWED.contains(&path) {
-        return Err("Nur für den Admin");
+        return Err(tx("Nur für den Admin"));
     }
     let get = |k: &str| {
         form.get(k)
@@ -138,7 +140,7 @@ pub fn check(
             .unwrap_or("")
     };
     if post && pid_scoped(path) && !pid.is_some_and(|p| unlocked(st, user, p)) {
-        return Err("Dieses Profil ist gesperrt");
+        return Err(tx("Dieses Profil ist gesperrt"));
     }
     let own_profiles = st
         .profiles
@@ -153,12 +155,12 @@ pub fn check(
     match path {
         "/profiles/new" => {
             if own_profiles >= max_profiles_for(st, user) {
-                return Err("Zu viele Profile");
+                return Err(tx("Zu viele Profile"));
             }
             if let Some(src) = get("from").strip_prefix("copy:")
                 && mine(st, user, src).is_none()
             {
-                return Err("Fremdes Profil");
+                return Err(tx("Fremdes Profil"));
             }
         }
         "/profiles/rename"
@@ -167,30 +169,30 @@ pub fn check(
         | "/profiles/delete"
         | "/profiles/confirm" => {
             if !unlocked(st, user, get("id")) {
-                return Err("Fremdes oder gesperrtes Profil");
+                return Err(tx("Fremdes oder gesperrtes Profil"));
             }
         }
         "/account/delete" => {
             if post && crate::accountdel::can_self_delete(st, user).is_err() {
-                return Err("Nur der Admin löscht dieses Konto");
+                return Err(tx("Nur der Admin löscht dieses Konto"));
             }
         }
         "/setup/new" => {
             if own_devices >= max_devices_for(st, user) {
-                return Err("Zu viele Geräte");
+                return Err(tx("Zu viele Geräte"));
             }
             if !unlocked(st, user, get("profile")) {
-                return Err("Fremdes oder gesperrtes Profil");
+                return Err(tx("Fremdes oder gesperrtes Profil"));
             }
         }
         "/setup/rotate" | "/setup/delete" => {
             if !own_device(st, user, get("name")) {
-                return Err("Fremdes Gerät");
+                return Err(tx("Fremdes Gerät"));
             }
         }
         "/setup/confirm" => {
             if get("action") == "legacy" || !own_device(st, user, get("name")) {
-                return Err("Fremdes Gerät");
+                return Err(tx("Fremdes Gerät"));
             }
         }
         "/setup/profile" => {
@@ -200,7 +202,7 @@ pub fn check(
                 .find(|d| d.name == get("name"))
                 .is_some_and(|d| unlocked(st, user, &d.profile));
             if !cur_ok || !unlocked(st, user, get("profile")) {
-                return Err("Fremdes oder gesperrtes Profil");
+                return Err(tx("Fremdes oder gesperrtes Profil"));
             }
         }
         _ => {}
@@ -220,34 +222,34 @@ pub fn valid_id(s: &str, admin_user: &str) -> bool {
 
 /// Seite „Nutzer“ (nur Admin).
 pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
-    let mut o = String::from("<div class=\"row\"><h1>Nutzer</h1></div>");
+    let mut o = txh("<div class=\"row\"><h1>Nutzer</h1></div>");
     match msg {
-        Some("name") => o.push_str("<p class=\"notice\">Name ungültig oder schon vergeben (a–z, 0–9, „-“, 2–20 Zeichen).</p>"),
-        Some("pw") => o.push_str("<p class=\"notice\">Passwort zu kurz (mindestens 10 Zeichen).</p>"),
-        Some("viele") => o.push_str("<p class=\"notice\">Zu viele Nutzer.</p>"),
-        Some("admin") => o.push_str("<p class=\"notice\">Das letzte Admin-Konto lässt sich nicht löschen.</p>"),
-        Some("fehler") => o.push_str("<p class=\"notice\">Speichern fehlgeschlagen.</p>"),
-        Some("ok") => o.push_str("<p class=\"notice\">Gespeichert.</p>"),
+        Some("name") => o.push_str(&txh("<p class=\"notice\">Name ungültig oder schon vergeben (a–z, 0–9, „-“, 2–20 Zeichen).</p>")),
+        Some("pw") => o.push_str(&txh("<p class=\"notice\">Passwort zu kurz (mindestens 10 Zeichen).</p>")),
+        Some("viele") => o.push_str(&txh("<p class=\"notice\">Zu viele Nutzer.</p>")),
+        Some("admin") => o.push_str(&txh("<p class=\"notice\">Das letzte Admin-Konto lässt sich nicht löschen.</p>")),
+        Some("fehler") => o.push_str(&txh("<p class=\"notice\">Speichern fehlgeschlagen.</p>")),
+        Some("ok") => o.push_str(&txh("<p class=\"notice\">Gespeichert.</p>")),
         _ => {}
     }
     if st.users.is_empty() {
-        o.push_str("<p class=\"notice\">Noch kein Nutzer. Lege unten einen an. Er bekommt ein eigenes Profil und meldet sich mit Name und Passwort an.</p>");
+        o.push_str(&txh("<p class=\"notice\">Noch kein Nutzer. Lege unten einen an. Er bekommt ein eigenes Profil und meldet sich mit Name und Passwort an.</p>"));
     } else {
-        o.push_str("<table class=\"devtab\"><tr><th>Nutzer</th><th>Profile</th><th>Log für Admin</th><th></th></tr>");
+        o.push_str(&txh("<table class=\"devtab\"><tr><th>Nutzer</th><th>Profile</th><th>Log für Admin</th><th></th></tr>"));
         for u in &st.users {
             let profs: Vec<String> = st
                 .profiles
                 .iter()
                 .filter(|p| p.owner.as_deref() == Some(u.id.as_str()))
-                .map(|p| format!("{}{}", esc(&p.name), if p.kid { " (Kind)" } else { "" }))
+                .map(|p| format!("{}{}", esc(&p.name), if p.kid { tx(" (Kind)") } else { "" }))
                 .collect();
             o.push_str(&format!(
-                "<tr><td>{id}{who}</td><td>{profs}</td><td>{share}</td><td><form method=\"post\" action=\"/users/password\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input name=\"password\" type=\"password\" minlength=\"10\" placeholder=\"neues Passwort\" autocomplete=\"new-password\" required><button class=\"btn small\">[ Setzen ]</button></form> <a href=\"/users/confirm?id={id}\">Löschen</a></td></tr>",
+                "<tr><td>{id}{who}</td><td>{profs}</td><td>{share}</td><td><form method=\"post\" action=\"/users/password\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input name=\"password\" type=\"password\" minlength=\"10\" placeholder=\"{t1}\" autocomplete=\"new-password\" required><button class=\"btn small\">{t2}</button></form> <a href=\"/users/confirm?id={id}\">{t3}</a></td></tr>",
                 id = esc(&u.id),
                 who = {
                     let mut t: Vec<String> = vec![];
                     if u.is_admin {
-                        t.push("Admin".into());
+                        t.push(tx("Admin").into());
                     }
                     if !u.oidc.is_empty() {
                         t.push("SSO".into());
@@ -265,53 +267,69 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
                     }
                 },
                 profs = if profs.is_empty() { "–".into() } else { profs.join(", ") },
-                share = if u.share_log || u.is_admin { "sichtbar" } else { "nur Zähler" },
+                share = if u.share_log || u.is_admin { tx("sichtbar") } else { tx("nur Zähler") }, t1 = tx("neues Passwort"), t2 = tx("[ Setzen ]"), t3 = tx("Löschen"),
             ));
         }
         o.push_str("</table>");
     }
-    o.push_str("<h2>Neuer Nutzer</h2><form method=\"post\" action=\"/users/new\" class=\"fields\"><label>Name<input name=\"id\" autocomplete=\"off\" required></label><label>Passwort (mindestens 10 Zeichen)<input name=\"password\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><label><input type=\"checkbox\" name=\"kid\" value=\"1\"> Kinderprofil (nur ich ändere es, ich sehe das Log)</label><button class=\"btn\">[ Nutzer anlegen ]</button></form>");
-    page("users", "Nutzer", &o, true)
+    o.push_str(&txh("<h2>Neuer Nutzer</h2><form method=\"post\" action=\"/users/new\" class=\"fields\"><label>Name<input name=\"id\" autocomplete=\"off\" required></label><label>Passwort (mindestens 10 Zeichen)<input name=\"password\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><label><input type=\"checkbox\" name=\"kid\" value=\"1\"> Kinderprofil (nur ich ändere es, ich sehe das Log)</label><button class=\"btn\">[ Nutzer anlegen ]</button></form>"));
+    page("users", tx("Nutzer"), &o, true)
 }
 
 pub fn delete_confirm(id: &str) -> Resp {
     let n = esc(id);
     let body = format!(
-        "<div class=\"row\"><h1>Nutzer löschen</h1></div><p class=\"notice\"><strong>Achtung:</strong> <b>{n}</b> wird gelöscht. Das lässt sich nicht rückgängig machen. Du hast zwei Wege:</p>\
-<h2>Alles löschen</h2><p>Profile, Geräte samt Schlüsseln, Log, Statistik und Foto verschwinden. Die Geräte des Nutzers haben danach kein Internet mehr, bis er sie umstellt.</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><input type=\"hidden\" name=\"mode\" value=\"alles\"><button class=\"btn\">[ Alles löschen ]</button></form>\
-<h2>Nur das Konto löschen</h2><p>Profile und Geräte gehen an dich (Admin) über und filtern weiter.</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><button class=\"btn\">[ Konto löschen, Daten übernehmen ]</button><a href=\"/users\">Abbrechen</a></form>"
+        "<div class=\"row\"><h1>{t1}</h1></div><p class=\"notice\"><strong>{t2}</strong> <b>{n}</b> {t3}</p>\
+<h2>{t4}</h2><p>{t5}</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><input type=\"hidden\" name=\"mode\" value=\"alles\"><button class=\"btn\">{t6}</button></form>\
+<h2>{t7}</h2><p>{t8}</p><form method=\"post\" action=\"/users/delete\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{n}\"><button class=\"btn\">{t9}</button><a href=\"/users\">{t10}</a></form>",
+        t1 = tx("Nutzer löschen"),
+        t2 = tx("Achtung:"),
+        t3 = tx("wird gelöscht. Das lässt sich nicht rückgängig machen. Du hast zwei Wege:"),
+        t4 = tx("Alles löschen"),
+        t5 = tx(
+            "Profile, Geräte samt Schlüsseln, Log, Statistik und Foto verschwinden. Die Geräte des Nutzers haben danach kein Internet mehr, bis er sie umstellt."
+        ),
+        t6 = tx("[ Alles löschen ]"),
+        t7 = tx("Nur das Konto löschen"),
+        t8 = tx("Profile und Geräte gehen an dich (Admin) über und filtern weiter."),
+        t9 = tx("[ Konto löschen, Daten übernehmen ]"),
+        t10 = tx("Abbrechen")
     );
-    page("users", "Nutzer löschen", &body, true)
+    page("users", tx("Nutzer löschen"), &body, true)
 }
 
 /// Seite „Konto“ (Mitglied): Passwort und Log-Sichtbarkeit.
 pub fn account_page(st: &State, user: &str, msg: Option<&str>) -> Resp {
     let u = st.users.iter().find(|u| u.id == user);
     let mut o = format!(
-        "<div class=\"row\"><h1>Einstellungen</h1></div><p class=\"mute\">Angemeldet als {}.</p>",
-        esc(user)
+        "<div class=\"row\"><h1>{t1}</h1></div><p class=\"mute\">{t2} {}.</p>",
+        esc(user),
+        t1 = tx("Einstellungen"),
+        t2 = tx("Angemeldet als")
     );
     match msg {
-        Some("ok") => o.push_str("<p class=\"notice\">Gespeichert.</p>"),
-        Some("falsch") => o.push_str("<p class=\"notice\">Altes Passwort falsch.</p>"),
+        Some("ok") => o.push_str(&txh("<p class=\"notice\">Gespeichert.</p>")),
+        Some("falsch") => o.push_str(&txh("<p class=\"notice\">Altes Passwort falsch.</p>")),
         Some("pw") => {
-            o.push_str("<p class=\"notice\">Neues Passwort zu kurz (mindestens 10 Zeichen).</p>");
+            o.push_str(&txh(
+                "<p class=\"notice\">Neues Passwort zu kurz (mindestens 10 Zeichen).</p>",
+            ));
         }
-        Some("fehler") => o.push_str("<p class=\"notice\">Speichern fehlgeschlagen.</p>"),
+        Some("fehler") => o.push_str(&txh("<p class=\"notice\">Speichern fehlgeschlagen.</p>")),
         _ => {}
     }
     let share = u.is_some_and(|u| u.share_log);
     o.push_str(&format!(
-        "<h2>Log</h2><form method=\"post\" action=\"/account/share\" class=\"fields\"><label class=\"chk\"><input type=\"checkbox\" name=\"share\" value=\"1\"{}><span>Der Admin darf meine Abfragen (Domains) sehen. Ohne Haken sieht er nur Zähler. Kinderprofile sieht er immer.</span></label><button class=\"btn\">[ Speichern ]</button></form>",
-        if share { " checked" } else { "" }
+        "<h2>Log</h2><form method=\"post\" action=\"/account/share\" class=\"fields\"><label class=\"chk\"><input type=\"checkbox\" name=\"share\" value=\"1\"{}><span>{t1}</span></label><button class=\"btn\">{t2}</button></form>",
+        if share { " checked" } else { "" }, t1 = tx("Der Admin darf meine Abfragen (Domains) sehen. Ohne Haken sieht er nur Zähler. Kinderprofile sieht er immer."), t2 = tx("[ Speichern ]")
     ));
     if u.is_some_and(|u| !u.oidc.is_empty()) {
-        o.push_str("<h2>Anmeldung</h2><p class=\"mute\">Du meldest dich über SSO an. Passwort und zweiter Faktor verwaltest du beim Anmeldeserver.</p>");
+        o.push_str(&txh("<h2>Anmeldung</h2><p class=\"mute\">Du meldest dich über SSO an. Passwort und zweiter Faktor verwaltest du beim Anmeldeserver.</p>"));
     } else {
-        o.push_str("<h2>Passwort ändern</h2><form method=\"post\" action=\"/account/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort (mindestens 10 Zeichen)<input name=\"new\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
+        o.push_str(&txh("<h2>Passwort ändern</h2><form method=\"post\" action=\"/account/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort (mindestens 10 Zeichen)<input name=\"new\" type=\"password\" minlength=\"10\" autocomplete=\"new-password\" required></label><button class=\"btn\">[ Ändern ]</button></form>"));
     }
-    o.push_str("<h2>Konto löschen</h2><p class=\"mute\">Löscht dein Konto mit allen Profilen, Geräten, dem Log und der Statistik. Vorher zeigt dir die nächste Seite, wie du deine Geräte abmeldest.</p><p><a class=\"btn\" href=\"/account/delete\">[ Konto löschen … ]</a></p>");
-    page("account", "Einstellungen", &o, true)
+    o.push_str(&txh("<h2>Konto löschen</h2><p class=\"mute\">Löscht dein Konto mit allen Profilen, Geräten, dem Log und der Statistik. Vorher zeigt dir die nächste Seite, wie du deine Geräte abmeldest.</p><p><a class=\"btn\" href=\"/account/delete\">[ Konto löschen … ]</a></p>"));
+    page("account", tx("Einstellungen"), &o, true)
 }
 
 #[cfg(test)]

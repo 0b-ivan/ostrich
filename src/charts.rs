@@ -1,5 +1,6 @@
 //! Diagramme als SVG, serverseitig gezeichnet (kein Skript). Nur Attribute, kein `style` (die CSP erlaubt
 //! kein Inline-CSS). Farben wie die Oberfläche: Weiß, Grautöne, kein Akzent.
+use crate::i18n::tx;
 use crate::stats::{BOUNDS_US, BUCKETS, Point, quantile_us};
 use std::fmt::Write;
 
@@ -214,8 +215,9 @@ pub fn latency(pts: &[Point], title: &str, w: f64) -> String {
                 if let Some((x, y)) = line.last() {
                     let ty = if cache { y + 14.0 } else { y - 7.0 };
                     s += &format!(
-                        "<text x=\"{:.1}\" y=\"{ty:.1}\" text-anchor=\"end\" fill=\"{color}\" font-size=\"12\" font-weight=\"600\" stroke=\"#141414\" stroke-width=\"3\" paint-order=\"stroke\">{name} Median</text>",
-                        x - 4.0
+                        "<text x=\"{:.1}\" y=\"{ty:.1}\" text-anchor=\"end\" fill=\"{color}\" font-size=\"12\" font-weight=\"600\" stroke=\"#141414\" stroke-width=\"3\" paint-order=\"stroke\">{name} {t1}</text>",
+                        x - 4.0,
+                        t1 = tx("Median")
                     );
                 }
             }
@@ -230,7 +232,7 @@ pub fn latency(pts: &[Point], title: &str, w: f64) -> String {
         ly - 4.0,
         ly - 4.0
     );
-    s += &text(LEFT + 22.0, ly, "start", "Median");
+    s += &text(LEFT + 22.0, ly, "start", tx("Median"));
     let _ = write!(
         s,
         "<line x1=\"{}\" x2=\"{}\" y1=\"{}\" y2=\"{}\" stroke=\"{TEXT}\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>",
@@ -299,7 +301,7 @@ pub fn histogram(cache: &[u32], up: &[u32], title: &str, w: f64) -> String {
         if i % 2 == 0 {
             let label = match BOUNDS_US.get(i) {
                 Some(us) if *us >= 1_000_000 => "1 s".to_string(),
-                Some(us) => format!("{}", *us as f64 / 1000.0).replace('.', ","),
+                Some(us) => crate::i18n::dec(format!("{}", *us as f64 / 1000.0)),
                 None => ">1 s".into(),
             };
             s += &text(LEFT + slot * (i as f64 + 0.5), h - 6.0, "middle", &label);

@@ -80,16 +80,34 @@ cargo test --release --locked --test answers cache_treffer_messen -- --ignored -
 
 Ziel auf Linux x86_64 bei freier CPU sind p50 unter 25 µs und p95 unter 80 µs. Drei Läufe auf derselben Maschine vergleichen. Die Werte gelten nur für diesen Test. Durchsatz mit mehreren Clients und Laufzeiten auf arm64 separat messen.
 
+## Die Oberfläche übersetzen
+
+Die Oberfläche ist deutsch und englisch. Der deutsche Text im Quelltext ist der Schlüssel des Katalogs (wie bei gettext), der englische steht in `src/i18n/en.tsv`, eine Zeile je Eintrag als `deutsch<TAB>english`, Zeilen mit `#` sind Kommentare. Die Datei wird per `include_str!` ins Binary gebaut, zur Laufzeit wird nichts geladen.
+
+| Funktion | Verwendung |
+|---|---|
+| `tx("Text")` | einfacher Text, liefert Englisch oder das deutsche Original |
+| `txf("Das sind {0} von {1}", &[&a, &b])` | Text mit Platzhaltern `{0}`, `{1}`, die Zahlen gehören nicht in den Schlüssel |
+| `txh("<b>Text</b>")` | Text mit HTML, gleiche Regeln, liefert `String` |
+| `txk("Text")` | nur als Marker in `const`/`static`-Tabellen (dort ist kein Funktionsaufruf erlaubt), bei der Ausgabe mit `tx()` übersetzen |
+| `i18n::thousands(n)`, `i18n::dec(s)` | Zahlenformat (`1.234,5` oder `1,234.5`) |
+
+Nicht übersetzt werden Meldungen der API, die Hilfe von `ostrich ctl`, Konsolen-Logs, Statusmeldungen des Updates und Fehlertexte des Anmeldeservers. Übersetzte Texte nie vergleichen (`if tx("x") == …`), sondern das deutsche Original.
+
+`cargo test --lib i18n` durchsucht den Quelltext und schlägt bei **fehlenden** Schlüsseln, **überzähligen** Einträgen, Doppelten und falschen Platzhaltern fehl. Die CI führt ihn mit den übrigen Tests aus, ein neuer Text ohne Übersetzung kommt nicht durch. `tests/ui.py` lädt die Seiten zusätzlich auf Englisch und schlägt bei deutschen Resten an.
+
+**Neue Sprache:** Variante in `Lang` (`src/i18n.rs`: `code`, `name`, `parse`, `from_accept`, `ALL`), eine weitere Katalogdatei neben `en.tsv`, den Test erweitern. Der Umschalter zeigt alle Sprachen aus `Lang::ALL` selbst.
+
 ## Doku pflegen
 
-Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnitt „Unveröffentlicht“ im `CHANGELOG.md` mit.**
+Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnitt „Unveröffentlicht“ im `CHANGELOG.md` mit.** README und Doku gibt es deutsch (maßgeblich) und englisch (`README.en.md`, `docs/en/`). Changelog, API-Referenz, Messwerte und Roadmap nur deutsch.
 
 | Was | Befehl | Prüfung |
 |---|---|---|
 | API-Tabelle und `ostrich ctl`-Hilfe in `docs/api.md` | `UPDATE_DOCS=1 cargo test --test docs` (Marken `<!-- api:start -->` und `<!-- ctl:start -->`, Quelle `api::ROUTES` und `ctl::HELP`) | `cargo test` wird rot, wenn sie nicht stimmen. Ein Test stellt außerdem sicher, dass jeder Pfad in `api.rs` in `ROUTES` steht |
-| Config-Schlüssel | von Hand in `docs/konfiguration.md` | `cargo test` wird rot, wenn ein Schlüssel der Config dort fehlt |
+| Config-Schlüssel | von Hand in `docs/konfiguration.md` (und `docs/en/configuration.md`) | `cargo test` wird rot, wenn ein Schlüssel der Config dort fehlt |
 | Version | `Cargo.toml`, Fußzeile, `--version`, Release-Tag, Badges | `cargo test` wird rot, wenn der Changelog keinen Abschnitt für die Version hat |
-| Bilder in `docs/img` | `python3 tests/shots.py` (Testinstanz mit Demodaten, Desktop 1280 px und Handy 390 px; Playwright, Chromium über `CHROMIUM_PATH`) | keine, die Bilder enthalten Uhrzeiten |
+| Bilder in `docs/img` (deutsch) und `docs/img/en` (englisch) | `python3 tests/shots.py docs/img de` und `python3 tests/shots.py docs/img/en en` (der Docs-Workflow macht beides; Testinstanz mit Demodaten, Desktop 1280 px und Handy 390 px; Playwright, Chromium über `CHROMIUM_PATH`) | keine, die Bilder enthalten Uhrzeiten |
 
 ## Branches und Commits
 

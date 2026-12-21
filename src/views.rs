@@ -1,6 +1,7 @@
 //! Seiten Statistik, Karte und Einstellungen.
 use crate::admin::{Resp, esc, page, page_head};
 use crate::app::App;
+use crate::i18n::{tx, txf, txh, txk};
 use crate::querylog::{now_secs, time_string};
 use crate::stats::{quantile_us, top};
 use std::collections::HashMap;
@@ -10,7 +11,7 @@ pub(crate) fn num(n: u64) -> String {
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
         if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push('.');
+            out.push(crate::i18n::thousands());
         }
         out.push(c);
     }
@@ -21,18 +22,18 @@ pub(crate) fn pct(a: u64, b: u64) -> String {
     if b == 0 {
         "0 %".into()
     } else {
-        format!("{:.1} %", a as f64 * 100.0 / b as f64).replace('.', ",")
+        crate::i18n::dec(format!("{:.1} %", a as f64 * 100.0 / b as f64))
     }
 }
 
 fn rank(title: &str, rows: &[(String, u64)], total: u64) -> String {
     let mut s = format!("<h2>{}</h2>", esc(title));
     if rows.is_empty() {
-        s.push_str("<p class=\"mute\">Noch nichts.</p>");
+        s.push_str(&txh("<p class=\"mute\">Noch nichts.</p>"));
         return s;
     }
     let max = rows.iter().map(|r| r.1).max().unwrap_or(1).max(1);
-    s.push_str("<table><tr><th>Platz</th><th>Name</th><th>Anfragen</th><th class=\"hide-s\">Anteil</th><th></th></tr>");
+    s.push_str(&txh("<table><tr><th>Platz</th><th>Name</th><th>Anfragen</th><th class=\"hide-s\">Anteil</th><th></th></tr>"));
     for (i, (name, n)) in rows.iter().enumerate() {
         s.push_str(&format!(
             "<tr><td>{:02}</td><td>{}</td><td>{}</td><td class=\"hide-s\">{}</td><td class=\"hide-s\"><progress max=\"{max}\" value=\"{n}\"></progress></td></tr>",
@@ -51,9 +52,9 @@ fn ms_parts(us: Option<u64>) -> (String, &'static str) {
     match us {
         None => ("–".into(), ""),
         Some(us) if us < 100 => ("<0,1".into(), "ms"),
-        Some(us) if us < 10_000 => (format!("{:.1}", us as f64 / 1000.0).replace('.', ","), "ms"),
+        Some(us) if us < 10_000 => (crate::i18n::dec(format!("{:.1}", us as f64 / 1000.0)), "ms"),
         Some(us) if us < 1_000_000 => (num(us / 1000), "ms"),
-        Some(us) => (format!("{:.1}", us as f64 / 1e6).replace('.', ","), "s"),
+        Some(us) => (crate::i18n::dec(format!("{:.1}", us as f64 / 1e6)), "s"),
     }
 }
 
@@ -97,8 +98,7 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     if crate::admin::who().is_some() {
         return stats_member(app, &d, days, now);
     }
-    let mut tech =
-        String::from("<h2>Technik <span class=\"mute\">· Antwortzeit und Upstream</span></h2>");
+    let mut tech = txh("<h2>Technik <span class=\"mute\">· Antwortzeit und Upstream</span></h2>");
     let pts = app.stats.series(now, days);
     let (hc, hu) = app.stats.latency_hists(now, days);
     let sel = |n: u64| {
@@ -109,10 +109,14 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
         }
     };
     let mut body = format!(
-        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div>",
+        "<div class=\"row\"><h1>{t1}</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>{t2}</a> · <a href=\"/stats?tage=7\"{}>{t3}</a> · <a href=\"/stats?tage=30\"{}>{t4}</a></span></div>",
         sel(1),
         sel(7),
-        sel(30)
+        sel(30),
+        t1 = tx("Statistik"),
+        t2 = tx("Heute"),
+        t3 = tx("7 Tage"),
+        t4 = tx("30 Tage")
     );
     // Vier große Kennzahlen. Cache-Quote: Anteil der Anfragen ohne Block, die aus dem Cache kamen (nie über 100 %).
     let answered = d.total.saturating_sub(d.blocked);
@@ -127,40 +131,49 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let rate = pct(d.blocked, d.total);
     let quote = pct(d.cache_hits.min(answered), answered);
     body.push_str("<div class=\"kpis\">");
-    body.push_str(&kpi(&num(d.total), "", "Anfragen", ""));
-    body.push_str(&kpi(quote.trim_end_matches(" %"), "%", "Cache-Quote", ""));
+    body.push_str(&kpi(&num(d.total), "", tx("Anfragen"), ""));
+    body.push_str(&kpi(
+        quote.trim_end_matches(" %"),
+        "%",
+        tx("Cache-Quote"),
+        "",
+    ));
     body.push_str(&kpi(
         &mv,
         mu,
-        "Antwortzeit (Median)",
-        &format!(
-            "Cache {} · Upstream {}",
-            ms_text(quantile_us(&hc, 0.5)),
-            ms_text(quantile_us(&hu, 0.5))
+        tx("Antwortzeit (Median)"),
+        &txf(
+            "Cache {0} · Upstream {1}",
+            &[
+                &ms_text(quantile_us(&hc, 0.5)),
+                &ms_text(quantile_us(&hu, 0.5)),
+            ],
         ),
     ));
-    body.push_str(&kpi(&num(d.blocked), "", "Geblockt", &rate));
+    body.push_str(&kpi(&num(d.blocked), "", tx("Geblockt"), &rate));
     body.push_str("</div>");
     body.push_str(&saved_section(app, &d, days, now));
 
     let span = match days {
-        1 => "letzte 24 Stunden",
-        7 => "7 Tage, stündlich",
-        _ => "30 Tage, täglich",
+        1 => tx("letzte 24 Stunden"),
+        7 => tx("7 Tage, stündlich"),
+        _ => tx("30 Tage, täglich"),
     };
     body.push_str(&format!(
-        "<h2>Anfragen <span class=\"mute\">· {span} · grau alle, weiß geblockt</span></h2>"
+        "<h2>{t1} <span class=\"mute\">· {span} {t2}</span></h2>",
+        t1 = tx("Anfragen"),
+        t2 = tx("· grau alle, weiß geblockt")
     ));
     body.push_str(&dual(|w| {
-        crate::charts::requests(&pts, "Anfragen und Geblocktes im Zeitverlauf", w)
+        crate::charts::requests(&pts, tx("Anfragen und Geblocktes im Zeitverlauf"), w)
     }));
     body.push_str(&rank(
-        "Meist geblockte Domains",
+        tx("Meist geblockte Domains"),
         &top(&d.top_blocked, 10),
         d.blocked,
     ));
     body.push_str(&rank(
-        "Meist erlaubte Domains",
+        tx("Meist erlaubte Domains"),
         &top(&d.top_allowed, 10),
         d.total.saturating_sub(d.blocked),
     ));
@@ -169,14 +182,14 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
         .into_iter()
         .map(|(n, c)| (dev_labels.device_label(&n), c))
         .collect();
-    body.push_str(&rank("Geräte nach Anfragen", &dev_top, d.total));
+    body.push_str(&rank(tx("Geräte nach Anfragen"), &dev_top, d.total));
     // Nebenwerte in einer schmalen Zeile.
     let minor = [
-        (ms_text(quantile_us(&hu, 0.95)), "p95 Upstream"),
-        (num(d.upstream_errors), "Upstream-Fehler"),
-        (num(d.refresh_errors), "Hintergrund-Fehler"),
-        (num(d.stale_served), "veraltet geliefert"),
-        (num(d.prefetches), "vorab erneuert"),
+        (ms_text(quantile_us(&hu, 0.95)), tx("p95 Upstream")),
+        (num(d.upstream_errors), tx("Upstream-Fehler")),
+        (num(d.refresh_errors), tx("Hintergrund-Fehler")),
+        (num(d.stale_served), tx("veraltet geliefert")),
+        (num(d.prefetches), tx("vorab erneuert")),
     ];
     tech.push_str("<p class=\"minor\">");
     for (v, l) in &minor {
@@ -188,13 +201,15 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     }
     tech.push_str("</p>");
 
-    tech.push_str("<h2>Antwortzeit <span class=\"mute\">· Median und p95</span></h2>");
+    tech.push_str(&txh(
+        "<h2>Antwortzeit <span class=\"mute\">· Median und p95</span></h2>",
+    ));
     tech.push_str(&dual(|w| {
-        crate::charts::latency(&pts, "Antwortzeit im Zeitverlauf", w)
+        crate::charts::latency(&pts, tx("Antwortzeit im Zeitverlauf"), w)
     }));
-    tech.push_str("<h2>Verteilung der Antwortzeit <span class=\"mute\">· weiß Cache, grau Upstream</span></h2>");
+    tech.push_str(&txh("<h2>Verteilung der Antwortzeit <span class=\"mute\">· weiß Cache, grau Upstream</span></h2>"));
     tech.push_str(&dual(|w| {
-        crate::charts::histogram(&hc, &hu, "Verteilung der Antwortzeiten", w)
+        crate::charts::histogram(&hc, &hu, tx("Verteilung der Antwortzeiten"), w)
     }));
 
     // Upstream-Zustand
@@ -203,9 +218,9 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     for (i, t) in st.iter().enumerate() {
         let mut state = vec![
             match (t.ok, t.active) {
-                (true, true) => "aktiv",
-                (true, false) => "bereit",
-                _ => "ausgefallen",
+                (true, true) => tx("aktiv"),
+                (true, false) => tx("bereit"),
+                _ => tx("ausgefallen"),
             }
             .to_string(),
         ];
@@ -224,10 +239,10 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     body.push_str(&crate::admin::fold("technik", false, &tech));
     body.push_str("<script src=\"/static/fold.js\" defer></script>");
     body.push_str(&format!(
-        "<details class=\"meta hint\"><summary>Hinweise</summary><p>Zahlen nach Kalendertagen in der Zeitzone {tz}, alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.</p></details>",
-        tz = crate::admin::esc(&crate::tz::name())
+        "<details class=\"meta hint\"><summary>{t1}</summary><p>{t2} {tz}{t3}</p></details>",
+        tz = crate::admin::esc(&crate::tz::name()), t1 = tx("Hinweise"), t2 = tx("Zahlen nach Kalendertagen in der Zeitzone"), t3 = tx(", alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.")
     ));
-    page("stats", "Statistik", &body, true)
+    page("stats", tx("Statistik"), &body, true)
 }
 
 /// Statistik für Nutzer: nur Zähler der eigenen Geräte. Server-Technik, Diagramme und Top-Listen
@@ -243,10 +258,14 @@ fn stats_member(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Resp {
         }
     };
     let mut body = format!(
-        "<div class=\"row\"><h1>Statistik</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>Heute</a> · <a href=\"/stats?tage=7\"{}>7 Tage</a> · <a href=\"/stats?tage=30\"{}>30 Tage</a></span></div>",
+        "<div class=\"row\"><h1>{t1}</h1><span class=\"meta\"><a href=\"/stats?tage=1\"{}>{t2}</a> · <a href=\"/stats?tage=7\"{}>{t3}</a> · <a href=\"/stats?tage=30\"{}>{t4}</a></span></div>",
         sel(1),
         sel(7),
-        sel(30)
+        sel(30),
+        t1 = tx("Statistik"),
+        t2 = tx("Heute"),
+        t3 = tx("7 Tage"),
+        t4 = tx("30 Tage")
     );
     let mut rows: Vec<(String, crate::stats::DevAgg)> = st
         .devices
@@ -261,12 +280,19 @@ fn stats_member(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Resp {
     let total: u64 = rows.iter().map(|(_, a)| a.q).sum();
     let blocked: u64 = rows.iter().map(|(_, a)| a.blocked).sum();
     body.push_str("<div class=\"kpis\">");
-    body.push_str(&kpi(&num(total), "", "Anfragen", ""));
-    body.push_str(&kpi(&num(blocked), "", "Geblockt", &pct(blocked, total)));
+    body.push_str(&kpi(&num(total), "", tx("Anfragen"), ""));
+    body.push_str(&kpi(
+        &num(blocked),
+        "",
+        tx("Geblockt"),
+        &pct(blocked, total),
+    ));
     body.push_str("</div>");
     body.push_str(&saved_section(app, d, days, now));
     if rows.is_empty() {
-        body.push_str("<p class=\"notice\">Noch kein Gerät. Ohne Gerät gibt es keine Zahlen.</p>");
+        body.push_str(&txh(
+            "<p class=\"notice\">Noch kein Gerät. Ohne Gerät gibt es keine Zahlen.</p>",
+        ));
     } else {
         rows.sort_by(|a, b| b.1.q.cmp(&a.1.q).then(a.0.cmp(&b.0)));
         let dev: Vec<(String, u64)> = rows
@@ -275,18 +301,17 @@ fn stats_member(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Resp {
             .take(10)
             .map(|(n, a)| (st.device_label(n), a.q))
             .collect();
-        body.push_str(&rank("Meine Geräte nach Anfragen", &dev, total));
+        body.push_str(&rank(tx("Meine Geräte nach Anfragen"), &dev, total));
     }
-    body.push_str("<p class=\"mute\">Gezählt werden nur deine Geräte. Einzelne Domains findest du im Log.</p>");
-    page("stats", "Statistik", &body, true)
+    body.push_str(&txh("<p class=\"mute\">Gezählt werden nur deine Geräte. Einzelne Domains findest du im Log.</p>"));
+    page("stats", tx("Statistik"), &body, true)
 }
 
 /// Abschnitt „Eingespart (Schätzung)“: insgesamt, je Profil und je Gerät. Immer als Schätzung gekennzeichnet.
 fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> String {
     let who = crate::admin::who();
     let st = crate::admin::view_state(app);
-    let mut o =
-        String::from("<h2>Eingespart <span class=\"mute\">· Schätzung, keine Messung</span></h2>");
+    let mut o = txh("<h2>Eingespart <span class=\"mute\">· Schätzung, keine Messung</span></h2>");
     // Mitglieder sehen nur ihre eigenen Profile und Geräte.
     let devs = app.stats.devices(now, days);
     let mut by_dev: Vec<(String, u64)> = devs
@@ -326,21 +351,19 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
     o.push_str(&kpi(
         &v,
         &unit,
-        "Daten gespart (geschätzt)",
+        tx("Daten gespart (geschätzt)"),
         &if total == 0 {
-            "noch keine Werbe-Blocks".to_string()
+            tx("noch keine Werbe-Blocks").to_string()
         } else {
-            format!(
-                "{} Anfragen · Spanne {}–{}",
-                num(total),
-                bytes_round(lo),
-                bytes_round(hi)
+            txf(
+                "{0} Anfragen · Spanne {1}–{2}",
+                &[&num(total), &bytes_round(lo), &bytes_round(hi)],
             )
         },
     ));
     o.push_str("</div>");
     if total > 0 {
-        o.push_str("<table><tr><th>Profil</th><th class=\"w\">Anfragen</th><th class=\"w\">Geschätzt</th></tr>");
+        o.push_str(&txh("<table><tr><th>Profil</th><th class=\"w\">Anfragen</th><th class=\"w\">Geschätzt</th></tr>"));
         for (n, c) in &by_prof {
             o.push_str(&format!(
                 "<tr><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
@@ -353,12 +376,13 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
         let rest = total.saturating_sub(prof_sum);
         if rest > 0 {
             o.push_str(&format!(
-                "<tr><td>Gelöschte Profile</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
+                "<tr><td>{t1}</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
                 num(rest),
-                crate::savings::text(rest)
+                crate::savings::text(rest),
+                t1 = tx("Gelöschte Profile")
             ));
         }
-        o.push_str("</table><table><tr><th>Gerät</th><th class=\"w\">Anfragen</th><th class=\"w\">Geschätzt</th></tr>");
+        o.push_str(&txh("</table><table><tr><th>Gerät</th><th class=\"w\">Anfragen</th><th class=\"w\">Geschätzt</th></tr>"));
         for (n, c) in by_dev.iter().take(10) {
             o.push_str(&format!(
                 "<tr><td>{}</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
@@ -370,18 +394,19 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
         let rest = total.saturating_sub(dev_sum);
         if rest > 0 {
             o.push_str(&format!(
-                "<tr><td>Frühere Geräte</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
+                "<tr><td>{t1}</td><td class=\"w\">{}</td><td class=\"w\">{}</td></tr>",
                 num(rest),
-                crate::savings::text(rest)
+                crate::savings::text(rest),
+                t1 = tx("Frühere Geräte")
             ));
         }
         o.push_str("</table>");
     }
     o.push_str(&format!(
-        "<p class=\"mute\">DNS sieht keine Datenmengen. Gezählt wird jede Anfrage, die eine Werbe- oder Tracker-Liste blockiert hat, mal eine Annahme von {} bis {} je Anfrage (Mitte {}). Die Spanne ist nicht gemessen und kann weit danebenliegen. Dienste, Erwachsenes und Sicherheit zählen nicht mit.</p>",
+        "<p class=\"mute\">{t1} {} {t2} {} {t3} {}{t4}</p>",
         bytes_round(crate::savings::PER_BLOCK.0),
         bytes_round(crate::savings::PER_BLOCK.2),
-        bytes_round(crate::savings::PER_BLOCK.1)
+        bytes_round(crate::savings::PER_BLOCK.1), t1 = tx("DNS sieht keine Datenmengen. Gezählt wird jede Anfrage, die eine Werbe- oder Tracker-Liste blockiert hat, mal eine Annahme von"), t2 = tx("bis"), t3 = tx("je Anfrage (Mitte"), t4 = tx("). Die Spanne ist nicht gemessen und kann weit danebenliegen. Dienste, Erwachsenes und Sicherheit zählen nicht mit.")
     ));
     o
 }
@@ -398,7 +423,7 @@ pub(crate) fn bytes_round(b: u64) -> String {
     let r = if v >= 10.0 {
         format!("{v:.0}")
     } else {
-        format!("{v:.1}").replace('.', ",")
+        crate::i18n::dec(format!("{v:.1}"))
     };
     format!("{r} {}", U[i])
 }
@@ -407,17 +432,20 @@ pub(crate) fn bytes_text(b: u64) -> String {
     match b {
         0..=1023 => format!("{b} B"),
         1024..=1_048_575 => format!("{} KiB", b / 1024),
-        1_048_576..=1_073_741_823 => format!("{:.1} MiB", b as f64 / 1_048_576.0).replace('.', ","),
-        _ => format!("{:.1} GiB", b as f64 / 1_073_741_824.0).replace('.', ","),
+        1_048_576..=1_073_741_823 => crate::i18n::dec(format!("{:.1} MiB", b as f64 / 1_048_576.0)),
+        _ => crate::i18n::dec(format!("{:.1} GiB", b as f64 / 1_073_741_824.0)),
     }
 }
 
 fn duration_text(secs: u64) -> String {
     match secs {
-        0..=59 => format!("{secs} s"),
-        60..=3599 => format!("{} Min", secs / 60),
-        3600..=86399 => format!("{} Std {} Min", secs / 3600, secs % 3600 / 60),
-        _ => format!("{} Tage {} Std", secs / 86400, secs % 86400 / 3600),
+        0..=59 => txf("{0} s", &[&secs]),
+        60..=3599 => txf("{0} Min", &[&(secs / 60)]),
+        3600..=86399 => txf("{0} Std {1} Min", &[&(secs / 3600), &(secs % 3600 / 60)]),
+        _ => txf(
+            "{0} Tage {1} Std",
+            &[&(secs / 86400), &(secs % 86400 / 3600)],
+        ),
     }
 }
 
@@ -427,7 +455,9 @@ fn server_panel(app: &App, now: u64, close: &str) -> String {
     let d = app.stats.summary(now, 1);
     let answered = d.total.saturating_sub(d.blocked);
     let mut o = format!(
-        "<div class=\"panel\"><div class=\"row\"><h2>Ostrich-Server</h2><a class=\"btn sm\" href=\"{close}\">[ Schließen ]</a></div>"
+        "<div class=\"panel\"><div class=\"row\"><h2>{t1}</h2><a class=\"btn sm\" href=\"{close}\">{t2}</a></div>",
+        t1 = tx("Ostrich-Server"),
+        t2 = tx("[ Schließen ]")
     );
 
     // Cache
@@ -436,26 +466,29 @@ fn server_panel(app: &App, now: u64, close: &str) -> String {
     o.push_str(&kv(&[
         (
             format!("{} / {}", num(c.len() as u64), num(c.capacity() as u64)),
-            "Einträge",
+            tx("Einträge"),
         ),
-        (pct(d.cache_hits.min(answered), answered), "Treffer heute"),
-        (num(d.stale_served), "Veraltet geliefert"),
-        (num(d.prefetches), "Vorab erneuert"),
+        (
+            pct(d.cache_hits.min(answered), answered),
+            tx("Treffer heute"),
+        ),
+        (num(d.stale_served), tx("Veraltet geliefert")),
+        (num(d.prefetches), tx("Vorab erneuert")),
         (
             c.preheated()
                 .map(|(q, n)| format!("{} / {}", num(q as u64), num(n as u64)))
                 .unwrap_or_else(dash),
-            "Vorgewärmt (Anfr. / Dom.)",
+            tx("Vorgewärmt (Anfr. / Dom.)"),
         ),
     ]));
 
     // Ressourcen
     let (cpu_min, cpu_all) = crate::sysinfo::cpu_percent();
     let pc = |v: Option<f64>| {
-        v.map(|v| format!("{v:.1} %").replace('.', ","))
+        v.map(|v| crate::i18n::dec(format!("{v:.1} %")))
             .unwrap_or_else(dash)
     };
-    o.push_str("<h3>Ressourcen (Ostrich-Prozess)</h3>");
+    o.push_str(&txh("<h3>Ressourcen (Ostrich-Prozess)</h3>"));
     o.push_str(&kv(&[
         (
             crate::sysinfo::rss_bytes()
@@ -463,38 +496,43 @@ fn server_panel(app: &App, now: u64, close: &str) -> String {
                 .unwrap_or_else(dash),
             "RAM",
         ),
-        (pc(cpu_min), "CPU, letzte Minute"),
-        (pc(cpu_all), "CPU, seit Start"),
+        (pc(cpu_min), tx("CPU, letzte Minute")),
+        (pc(cpu_all), tx("CPU, seit Start")),
         (
             duration_text(crate::sysinfo::uptime().as_secs()),
-            "Laufzeit",
+            tx("Laufzeit"),
         ),
         (
             crate::sysinfo::threads().map(num).unwrap_or_else(dash),
-            "Threads",
+            tx("Threads"),
         ),
         (
             bytes_text(crate::sysinfo::dir_size(&app.cfg.data_dir)),
-            "Daten auf der Platte",
+            tx("Daten auf der Platte"),
         ),
     ]));
-    o.push_str(
+    o.push_str(&txh(
         "<p class=\"meta\">CPU in Prozent eines Kerns. RAM und Threads nur unter Linux.</p>",
-    );
+    ));
 
     // Upstream
     let (_, hu) = app.stats.latency_hists(now, 1);
     let ms = |p: f64| {
         crate::stats::quantile_us(&hu, p)
-            .map(|us| format!("≈ {} ms", num(us / 1000).replace('.', "")))
+            .map(|us| {
+                format!(
+                    "≈ {} ms",
+                    num(us / 1000).replace(crate::i18n::thousands(), "")
+                )
+            })
             .unwrap_or_else(dash)
     };
     o.push_str("<h3>Upstream</h3>");
     o.push_str(&kv(&[
-        (ms(0.5), "Median heute"),
-        (ms(0.95), "p95 heute"),
-        (num(d.upstream_errors), "Fehler (Anfragen)"),
-        (num(d.refresh_errors), "Fehler im Hintergrund"),
+        (ms(0.5), tx("Median heute")),
+        (ms(0.95), tx("p95 heute")),
+        (num(d.upstream_errors), tx("Fehler (Anfragen)")),
+        (num(d.refresh_errors), tx("Fehler im Hintergrund")),
     ]));
     let mut rows: Vec<(String, String)> = vec![];
     for (i, t) in app.upstream.status_full().iter().enumerate() {
@@ -517,10 +555,10 @@ fn server_panel(app: &App, now: u64, close: &str) -> String {
     // Listen
     let ls = app.list_status.lock().unwrap().clone();
     let total: usize = ls.iter().map(|l| l.entries).sum();
-    o.push_str("<h3>Blocklisten</h3>");
+    o.push_str(&txh("<h3>Blocklisten</h3>"));
     o.push_str(&kv(&[
-        (num(total as u64), "Einträge gesamt"),
-        (num(ls.len() as u64), "Listen"),
+        (num(total as u64), tx("Einträge gesamt")),
+        (num(ls.len() as u64), tx("Listen")),
     ]));
     if !ls.is_empty() {
         o.push_str("<table>");
@@ -529,14 +567,16 @@ fn server_panel(app: &App, now: u64, close: &str) -> String {
                 "<tr><td>{}</td><td>{}</td></tr>",
                 esc(&l.name),
                 match &l.error {
-                    Some(e) => format!("Fehler: {}", esc(e)),
+                    Some(e) => txf("Fehler: {0}", &[&esc(e)]),
                     None => num(l.entries as u64),
                 }
             ));
         }
         o.push_str("</table>");
     }
-    o.push_str("<p><a class=\"btn\" href=\"/stats\">[ Zur Statistik ]</a></p></div>");
+    o.push_str(&txh(
+        "<p><a class=\"btn\" href=\"/stats\">[ Zur Statistik ]</a></p></div>",
+    ));
     o
 }
 
@@ -569,10 +609,10 @@ fn counters(items: &[(String, &str)]) -> String {
 
 pub(crate) fn ago(secs: u64) -> String {
     match secs {
-        0..=59 => "gerade eben".into(),
-        60..=3599 => format!("vor {} Min", secs / 60),
-        3600..=86399 => format!("vor {} Std", secs / 3600),
-        _ => format!("vor {} Tagen", secs / 86400),
+        0..=59 => tx("gerade eben").into(),
+        60..=3599 => txf("vor {0} Min", &[&(secs / 60)]),
+        3600..=86399 => txf("vor {0} Std", &[&(secs / 3600)]),
+        _ => txf("vor {0} Tagen", &[&(secs / 86400)]),
     }
 }
 
@@ -634,7 +674,7 @@ pub fn map_events(app: &App, q: &HashMap<String, String>) -> Resp {
 pub fn map_page(app: &App, q: &HashMap<String, String>) -> Resp {
     match map_content(app, q, "/map", false) {
         MapOut::Resp(r) => r,
-        MapOut::Body(body, head) => page_head("map", "Karte", &body, true, &head),
+        MapOut::Body(body, head) => page_head("map", tx("Karte"), &body, true, &head),
     }
 }
 
@@ -682,14 +722,14 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
     let sel_tgt = q.get("ort").filter(|d| !d.is_empty()).map(String::as_str);
     let sel_server = q.get("server").map(String::as_str) == Some("1");
 
-    let mut body = String::from(if embedded {
-        "<h2>Karte</h2>"
+    let mut body = if embedded {
+        txh("<h2>Karte</h2>")
     } else {
-        "<div class=\"row\"><h1>Karte</h1></div>"
-    });
-    body.push_str("<p class=\"mute\">Von deinen Geräten über den Ostrich-Server zu den Servern, die sie erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.</p>");
+        txh("<div class=\"row\"><h1>Karte</h1></div>")
+    };
+    body.push_str(&txh("<p class=\"mute\">Von deinen Geräten über den Ostrich-Server zu den Servern, die sie erreichen. Geblockte Anfragen haben keinen Standort, denn Ostrich löst sie nicht auf.</p>"));
     if !app.geo.loaded() {
-        body.push_str("<p class=\"notice\">Die Standort-Datenbank wird geladen. Das dauert beim ersten Mal etwas. Lade die Seite gleich neu.</p>");
+        body.push_str(&txh("<p class=\"notice\">Die Standort-Datenbank wird geladen. Das dauert beim ersten Mal etwas. Lade die Seite gleich neu.</p>"));
     }
 
     // Daten
@@ -806,19 +846,20 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         )
     };
     body.push_str(&format!(
-        "<p class=\"meta\">Zeitraum: {} · {} · {}</p>",
-        tlink(1, false, "1 Std"),
-        tlink(24, false, "24 Std"),
+        "<p class=\"meta\">{t1} {} · {} · {}</p>",
+        tlink(1, false, tx("1 Std")),
+        tlink(24, false, tx("24 Std")),
         tlink(
             hours,
             !live,
             if live {
-                "Live aus"
+                tx("Live aus")
             } else {
-                "Live an (jede Anfrage)"
+                tx("Live an (jede Anfrage)")
             }
         )
-        .replace(" aria-current=\"page\"", "")
+        .replace(" aria-current=\"page\"", ""),
+        t1 = tx("Zeitraum:")
     ));
     // Zoom ohne JavaScript: Links
     let (slon, slat) = server
@@ -826,12 +867,14 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         .map(|s| (s.lon, s.lat))
         .unwrap_or((10.0, 50.0));
     let mut zb = format!(
-        "<a class=\"btn sm\" href=\"{}\">[ + ]</a><a class=\"btn sm\" href=\"{}\">[ − ]</a><a class=\"btn sm\" href=\"{}\">[ Welt ]</a><a class=\"btn sm\" href=\"{}\">[ Europa ]</a><a class=\"btn sm\" href=\"{}\">[ Server ]</a>",
+        "<a class=\"btn sm\" href=\"{}\">[ + ]</a><a class=\"btn sm\" href=\"{}\">[ − ]</a><a class=\"btn sm\" href=\"{}\">{t1}</a><a class=\"btn sm\" href=\"{}\">{t2}</a><a class=\"btn sm\" href=\"{}\">[ Server ]</a>",
         mk(view.zoomed(1.25), true),
         mk(view.zoomed(1.0 / 1.25), true),
         mk(View::world(), true),
         mk(View::centered(12.0, 50.0, 420.0), true),
         mk(View::centered(slon, slat, 150.0), true),
+        t1 = tx("[ Welt ]"),
+        t2 = tx("[ Europa ]"),
     );
     if view != View::world() {
         for (t, dx, dy) in [
@@ -841,8 +884,9 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             ("►", 0.4, 0.0),
         ] {
             zb.push_str(&format!(
-                "<a class=\"btn sm\" href=\"{}\" aria-label=\"verschieben\">[ {t} ]</a>",
-                mk(view.panned(dx, dy), true)
+                "<a class=\"btn sm\" href=\"{}\" aria-label=\"{t1}\">[ {t} ]</a>",
+                mk(view.panned(dx, dy), true),
+                t1 = tx("verschieben")
             ));
         }
     }
@@ -853,9 +897,9 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         u8::from(live),
         render(&scene)
     ));
-    body.push_str(&format!("<p class=\"meta legend\">● Server &nbsp;■ Gerät &nbsp;○ Anfrage &nbsp;• Antwort &nbsp;━ aktiv &nbsp;┅ inaktiv</p><details class=\"meta\"><summary>Mehr</summary><p>Server-Standort: {}. Ring = Anfrage auf dem Weg zum Ziel, Punkt = Antwort auf dem Rückweg (aus dem Cache nur bis zum Server). Linie durchgezogen: in den letzten 5 Minuten aktiv, gestrichelt und blasser: länger her. Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk ist oft nur grob (bei reinem Landtreffer gestrichelter Kreis), Geräte im lokalen Netz haben keinen Standort. Geblockte Anfragen haben keinen Zielstandort.</p></details>", esc(server.as_ref().map_or("unbekannt", |s| s.source))));
+    body.push_str(&format!("<p class=\"meta legend\">{t1}</p><details class=\"meta\"><summary>{t2}</summary><p>{t3} {}{t4}</p></details>", esc(server.as_ref().map_or(tx("unbekannt"), |s| tx(s.source))), t1 = tx("● Server &nbsp;■ Gerät &nbsp;○ Anfrage &nbsp;• Antwort &nbsp;━ aktiv &nbsp;┅ inaktiv"), t2 = tx("Mehr"), t3 = tx("Server-Standort:"), t4 = tx(". Ring = Anfrage auf dem Weg zum Ziel, Punkt = Antwort auf dem Rückweg (aus dem Cache nur bis zum Server). Linie durchgezogen: in den letzten 5 Minuten aktiv, gestrichelt und blasser: länger her. Gerätestandorte kommen aus der Client-IP und nur bei eingeschaltetem Log. Mobilfunk ist oft nur grob (bei reinem Landtreffer gestrichelter Kreis), Geräte im lokalen Netz haben keinen Standort. Geblockte Anfragen haben keinen Zielstandort.")));
     if server.is_none() && app.geo.loaded() {
-        body.push_str("<p class=\"notice\">Der Server-Standort ist unbekannt. Setze <code>public_host</code> oder <code>server_lat</code> und <code>server_lon</code> in der Konfiguration.</p>");
+        body.push_str(&txh("<p class=\"notice\">Der Server-Standort ist unbekannt. Setze <code>public_host</code> oder <code>server_lat</code> und <code>server_lon</code> in der Konfiguration.</p>"));
     }
 
     // Panels
@@ -872,7 +916,7 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             .first()
             .map(|e| ago(now.saturating_sub(e.ts)))
             .unwrap_or_else(|| "–".into());
-        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{}</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div>", esc(&app.store.snapshot().device_label(dev)), mk(view, false)));
+        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{}</h2><a class=\"btn sm\" href=\"{}\">{t1}</a></div>", esc(&app.store.snapshot().device_label(dev)), mk(view, false), t1 = tx("[ Schließen ]")));
         if let Some(c) = clients.iter().find(|c| c.names.iter().any(|n| n == dev))
             && c.names.len() > 1
         {
@@ -888,13 +932,13 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             body.push_str("</p>");
         }
         body.push_str(&counters(&[
-            (num(log_ev.len() as u64), "Anfragen im Log"),
-            (num(blocked), "Geblockt"),
-            (pct(blocked, log_ev.len() as u64), "Block-Rate"),
-            (last, "Zuletzt aktiv"),
+            (num(log_ev.len() as u64), tx("Anfragen im Log")),
+            (num(blocked), tx("Geblockt")),
+            (pct(blocked, log_ev.len() as u64), tx("Block-Rate")),
+            (last, tx("Zuletzt aktiv")),
         ]));
         body.push_str(&rank(
-            "Meist geblockte Domains",
+            tx("Meist geblockte Domains"),
             &named(top_by(
                 log_ev.iter().filter(|e| e.blocked).map(|e| e.qname.clone()),
                 5,
@@ -902,7 +946,7 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             blocked,
         ));
         body.push_str(&rank(
-            "Meist erlaubte Domains",
+            tx("Meist erlaubte Domains"),
             &named(top_by(
                 log_ev
                     .iter()
@@ -917,36 +961,39 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             .filter(|e| e.device.as_deref() == Some(dev))
             .collect();
         body.push_str(&rank(
-            "Ziele nach Ort",
+            tx("Ziele nach Ort"),
             &named(top_by(mine.iter().map(|e| e.target.label()), 5)),
             mine.len() as u64,
         ));
         if let Some(c) = clients.iter().find(|c| c.names.iter().any(|n| n == dev)) {
             body.push_str(&format!(
-                "<p class=\"meta\">Standort: {}{}, aus der Client-IP.</p>",
+                "<p class=\"meta\">{t1} {}{}{t2}</p>",
                 if c.city.is_empty() {
-                    "nur Land bekannt".to_string()
+                    tx("nur Land bekannt").to_string()
                 } else {
                     esc(&c.city)
                 },
-                if c.coarse { " (grob)" } else { "" }
+                if c.coarse { tx(" (grob)") } else { "" },
+                t1 = tx("Standort:"),
+                t2 = tx(", aus der Client-IP.")
             ));
         } else {
-            body.push_str("<p class=\"meta\">Kein Standort: lokale Adresse, Log aus oder noch nicht gesehen.</p>");
+            body.push_str(&txh("<p class=\"meta\">Kein Standort: lokale Adresse, Log aus oder noch nicht gesehen.</p>"));
         }
         body.push_str(&format!(
-            "<p><a class=\"btn\" href=\"/log?geraet={}\">[ Im Log zeigen ]</a></p></div>",
-            crate::worldmap::urlenc(dev)
+            "<p><a class=\"btn\" href=\"/log?geraet={}\">{t1}</a></p></div>",
+            crate::worldmap::urlenc(dev),
+            t1 = tx("[ Im Log zeigen ]")
         ));
     } else if sel_server {
         if mine.is_some() {
             body.push_str(&format!(
-                "<div class=\"panel\"><div class=\"row\"><h2>Ostrich-Server</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div><p>{}</p></div>",
+                "<div class=\"panel\"><div class=\"row\"><h2>{t1}</h2><a class=\"btn sm\" href=\"{}\">{t2}</a></div><p>{}</p></div>",
                 mk(view, false),
                 server.as_ref().map_or_else(
-                    || "Standort unbekannt.".to_string(),
-                    |s| format!("Standort: {}.", esc(&s.name))
-                )
+                    || tx("Standort unbekannt.").to_string(),
+                    |s| txf("Standort: {0}.", &[&esc(&s.name)])
+                ), t1 = tx("Ostrich-Server"), t2 = tx("[ Schließen ]")
             ));
         } else {
             body.push_str(&server_panel(app, now, &mk(view, false)));
@@ -966,32 +1013,33 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             .last()
             .map(|e| ago(now.saturating_sub(e.t)))
             .unwrap_or_else(|| "–".into());
-        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{} ({})</h2><a class=\"btn sm\" href=\"{}\">[ Schließen ]</a></div>", esc(&label), esc(country), mk(view, false)));
+        body.push_str(&format!("<div class=\"panel\"><div class=\"row\"><h2>{} ({})</h2><a class=\"btn sm\" href=\"{}\">{t1}</a></div>", esc(&label), esc(country), mk(view, false), t1 = tx("[ Schließen ]")));
         body.push_str(&counters(&[
-            (num(mine.len() as u64), "Anfragen"),
-            (num(domains.len() as u64), "Domains"),
-            (num(devs.len() as u64), "Geräte"),
-            (last, "Zuletzt"),
+            (num(mine.len() as u64), tx("Anfragen")),
+            (num(domains.len() as u64), tx("Domains")),
+            (num(devs.len() as u64), tx("Geräte")),
+            (last, tx("Zuletzt")),
         ]));
         body.push_str(&rank(
-            "Hier aufgelöste Domains",
+            tx("Hier aufgelöste Domains"),
             &named(top_by(mine.iter().map(|e| e.domain.to_string()), 10)),
             mine.len() as u64,
         ));
         let dev_snap = app.store.snapshot();
         body.push_str(&rank(
-            "Angefragt von",
+            tx("Angefragt von"),
             &named(top_by(
                 mine.iter().map(|e| {
-                    e.device
-                        .as_deref()
-                        .map_or_else(|| "(ohne Namen)".to_string(), |d| dev_snap.device_label(d))
+                    e.device.as_deref().map_or_else(
+                        || tx("(ohne Namen)").to_string(),
+                        |d| dev_snap.device_label(d),
+                    )
                 }),
                 5,
             )),
             mine.len() as u64,
         ));
-        body.push_str("<p class=\"meta\">Der Ort kommt aus der IP des Zielservers. Bei CDNs ist das der nächste Knoten, nicht der Firmensitz.</p></div>");
+        body.push_str(&txh("<p class=\"meta\">Der Ort kommt aus der IP des Zielservers. Bei CDNs ist das der nächste Knoten, nicht der Firmensitz.</p></div>"));
     }
 
     // Länder
@@ -1007,16 +1055,21 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             .sum(),
     };
     body.push_str(&format!(
-        "<p class=\"mute\">{} Anfragen · {} geblockt heute</p><h2>Länder</h2>",
+        "<p class=\"mute\">{} {t1} {} {t2}</p><h2>{t3}</h2>",
         num(located),
-        num(blocked_today)
+        num(blocked_today),
+        t1 = tx("Anfragen ·"),
+        t2 = tx("geblockt heute"),
+        t3 = tx("Länder")
     ));
     let by_cc = top_by(ev.iter().map(|e| e.target.cc_str().to_string()), 15);
     if by_cc.is_empty() {
-        body.push_str("<p class=\"notice\">Noch keine Anfragen mit Standort.</p>");
+        body.push_str(&txh(
+            "<p class=\"notice\">Noch keine Anfragen mit Standort.</p>",
+        ));
     } else {
         let max = by_cc.first().map(|c| c.1).unwrap_or(1).max(1);
-        body.push_str("<table><tr><th>Platz</th><th>Land</th><th>Anfragen</th><th class=\"hide-s\"></th></tr>");
+        body.push_str(&txh("<table><tr><th>Platz</th><th>Land</th><th>Anfragen</th><th class=\"hide-s\"></th></tr>"));
         for (i, (cc, n)) in by_cc.iter().enumerate() {
             let name = crate::countries::lookup(cc)
                 .map(|c| c.0)
@@ -1031,7 +1084,9 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         body.push_str("</table>");
     }
     if live {
-        body.push_str("<h2>Zuletzt</h2><table><tr><th>Zeit</th><th>Domain</th><th>Ort</th></tr>");
+        body.push_str(&txh(
+            "<h2>Zuletzt</h2><table><tr><th>Zeit</th><th>Domain</th><th>Ort</th></tr>",
+        ));
         for e in app
             .geo
             .recent(64)
@@ -1049,7 +1104,7 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         }
         body.push_str("</table>");
     }
-    body.push_str("<p class=\"mute\">Standortdaten: <a href=\"https://db-ip.com\">IP Geolocation by DB-IP</a> (CC BY 4.0). Karte: Natural Earth (Public Domain).</p>");
+    body.push_str(&txh("<p class=\"mute\">Standortdaten: <a href=\"https://db-ip.com\">IP Geolocation by DB-IP</a> (CC BY 4.0). Karte: Natural Earth (Public Domain).</p>"));
     body.push_str("<script src=\"/static/map.js\" defer></script>");
     let head = if live {
         "<noscript><meta http-equiv=\"refresh\" content=\"5\"></noscript>"
@@ -1102,7 +1157,7 @@ pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
         .into_iter()
         .find(|h| !h.is_empty())
         .map(String::as_str)
-        .unwrap_or("dein.host");
+        .unwrap_or(tx("dein.host"));
     let tls = c.tls_cert.is_some() || !c.acme_domain.is_empty();
     let port = public_port_part(&c.listen, c.public_port, tls);
     format!(
@@ -1184,84 +1239,99 @@ pub fn mobileconfig(app: &App, key: &str, device: &str) -> Option<String> {
 
 pub fn settings_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let msg = match q.get("m").map(String::as_str) {
-        Some("ok") => "Passwort geändert. Andere Sitzungen wurden abgemeldet.",
-        Some("alt") => "Das alte Passwort stimmt nicht.",
-        Some("kurz") => "Das neue Passwort braucht mindestens 10 Zeichen.",
-        Some("gleich") => "Die beiden neuen Passwörter sind verschieden.",
-        Some("fehler") => "Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?",
-        Some("eingabe") => "Ungültige Eingabe.",
-        Some("gespeichert") => "Gespeichert.",
-        Some("geloescht") => "Gelöscht.",
-        Some("up_url") => {
-            "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (https:// mit öffentlichem Host oder dns://host:port)."
-        }
+        Some("ok") => tx("Passwort geändert. Andere Sitzungen wurden abgemeldet."),
+        Some("alt") => tx("Das alte Passwort stimmt nicht."),
+        Some("kurz") => tx("Das neue Passwort braucht mindestens 10 Zeichen."),
+        Some("gleich") => tx("Die beiden neuen Passwörter sind verschieden."),
+        Some("fehler") => tx("Speichern fehlgeschlagen. Ist das Datenverzeichnis beschreibbar?"),
+        Some("eingabe") => tx("Ungültige Eingabe."),
+        Some("gespeichert") => tx("Gespeichert."),
+        Some("geloescht") => tx("Gelöscht."),
+        Some("up_url") => tx(
+            "Nichts gespeichert: Eine Upstream-Adresse ist ungültig (https:// mit öffentlichem Host oder dns://host:port).",
+        ),
         Some("up_test") => {
-            "Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen."
+            tx("Nichts gespeichert: Die Testanfrage an den Upstream ist fehlgeschlagen.")
         }
         Some("up_test_fb") => {
-            "Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen."
+            tx("Nichts gespeichert: Die Testanfrage an das Ausweichziel ist fehlgeschlagen.")
         }
-        Some("rotiert") => "Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage.",
+        Some("rotiert") => tx("Neuer Pfad ist aktiv. Der alte gilt noch 7 Tage."),
         _ => "",
     };
-    let mut b = String::from("<div class=\"row\"><h1>Einstellungen</h1></div>");
+    let mut b = txh("<div class=\"row\"><h1>Einstellungen</h1></div>");
     if !msg.is_empty() {
         b.push_str(&format!("<p class=\"notice\">{msg}</p>"));
     }
     let blk = app.live.block_response();
     let mut f = String::from("<form method=\"post\" action=\"/settings/save\" class=\"saveform\">");
     f.push_str(&format!(
-        "<h2>Antwort bei geblockter Domain</h2><div class=\"fields\">{}</div><p class=\"mute\">Empfohlen: „Gibt es nicht“. Apps geben dann am schnellsten auf.</p>",
-        radios("value", blk.as_str(), &[("nxdomain", "Gibt es nicht (NXDOMAIN)"), ("null", "Leere Adresse (0.0.0.0)"), ("refused", "Verweigert")])
+        "<h2>{t1}</h2><div class=\"fields\">{}</div><p class=\"mute\">{t2}</p>",
+        radios(
+            "value",
+            blk.as_str(),
+            &[
+                ("nxdomain", tx("Gibt es nicht (NXDOMAIN)")),
+                ("null", tx("Leere Adresse (0.0.0.0)")),
+                ("refused", tx("Verweigert"))
+            ]
+        ),
+        t1 = tx("Antwort bei geblockter Domain"),
+        t2 = tx("Empfohlen: „Gibt es nicht“. Apps geben dann am schnellsten auf.")
     ));
     f.push_str(&format!(
-        "<h2>Log</h2><div class=\"fields cols\"><fieldset><legend>Umfang</legend>{}</fieldset><fieldset><legend>Aufbewahrung</legend>{}</fieldset></div>",
-        radios("mode", app.log.mode().as_str(), &[("alles", "Alles"), ("geblockt", "Nur Geblocktes"), ("aus", "Aus")]),
-        radios("days", &app.live.retention_days().to_string(), &[("1", "1 Tag"), ("7", "7 Tage"), ("30", "30 Tage")])
+        "<h2>Log</h2><div class=\"fields cols\"><fieldset><legend>{t1}</legend>{}</fieldset><fieldset><legend>{t2}</legend>{}</fieldset></div>",
+        radios("mode", app.log.mode().as_str(), &[("alles", tx("Alles")), ("geblockt", tx("Nur Geblocktes")), ("aus", tx("Aus"))]),
+        radios("days", &app.live.retention_days().to_string(), &[("1", tx("1 Tag")), ("7", tx("7 Tage")), ("30", tx("30 Tage"))]), t1 = tx("Umfang"), t2 = tx("Aufbewahrung")
     ));
     f.push_str(&format!(
-        "<h2>Karte</h2><div class=\"fields\">{}</div><p class=\"mute\">An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.</p>",
-        radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", "An"), ("aus", "Aus")])
+        "<h2>{t1}</h2><div class=\"fields\">{}</div><p class=\"mute\">{t2}</p>",
+        radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", tx("An")), ("aus", tx("Aus"))]), t1 = tx("Karte"), t2 = tx("An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.")
     ));
     f.push_str(&upstream_fields(app));
-    f.push_str("<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>");
+    f.push_str(&txh(
+        "<div class=\"savebar\"><button class=\"btn\">[ Speichern ]</button></div></form>",
+    ));
     b.push_str(&f);
 
     if app.cfg.tls_cert.is_some() || !app.cfg.acme_domain.is_empty() {
-        b.push_str("<h2>Gerät einrichten</h2><p class=\"mute\">Anleitung mit deiner DoH-Adresse für iPhone, Android, Windows, Linux und Browser.</p><p><a class=\"btn\" href=\"/setup\">[ Gerät einrichten ]</a></p>");
+        b.push_str(&txh("<h2>Gerät einrichten</h2><p class=\"mute\">Anleitung mit deiner DoH-Adresse für iPhone, Android, Windows, Linux und Browser.</p><p><a class=\"btn\" href=\"/setup\">[ Gerät einrichten ]</a></p>"));
     }
     let slug = app.live.slugs().current.clone();
     if app.live.legacy_on() {
         b.push_str(&format!(
-        "<h2 class=\"danger\">Altzugang</h2><p class=\"mute\">Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage.</p><table><tr><td>DoH-Adresse</td><td><code>{}</code></td></tr>",
-        esc(&doh_address(app, &slug, "handy"))
+        "<h2 class=\"danger\">{t1}</h2><p class=\"mute\">{t2}</p><table><tr><td>{t3}</td><td><code>{}</code></td></tr>",
+        esc(&doh_address(app, &slug, "handy")), t1 = tx("Altzugang"), t2 = tx("Wer diese Adresse kennt, kann Ostrich mitbenutzen. Rotiere sie, wenn du ihr Abfließen vermutest. Der alte Pfad gilt danach noch 7 Tage."), t3 = tx("DoH-Adresse")
     ));
         if let Some(h) = dot_hostname(app, &slug, "handy") {
             b.push_str(&format!(
-                "<tr><td>DoT-Hostname</td><td><code>{}</code></td></tr>",
-                esc(&h)
+                "<tr><td>{t1}</td><td><code>{}</code></td></tr>",
+                esc(&h),
+                t1 = tx("DoT-Hostname")
             ));
         }
-        b.push_str("<tr><td colspan=\"2\" class=\"mute\">Beispiele für das Gerät „handy“. Den Namen ersetzt du pro Gerät.</td></tr>");
+        b.push_str(&txh("<tr><td colspan=\"2\" class=\"mute\">Beispiele für das Gerät „handy“. Den Namen ersetzt du pro Gerät.</td></tr>"));
         b.push_str("</table>");
         if q.get("rotate").map(String::as_str) == Some("1") {
-            b.push_str("<p class=\"notice\"><strong>Achtung:</strong> Neuen Pfad erzeugen? Alle Geräte brauchen danach die neue Adresse. Das Internet auf Geräten mit dem alten Pfad geht nach 7 Tagen nicht mehr.</p><form method=\"post\" action=\"/settings/rotate\" class=\"fields\"><button class=\"btn\">[ Pfad rotieren ]</button> <a href=\"/settings\">Abbrechen</a></form>");
+            b.push_str(&txh("<p class=\"notice\"><strong>Achtung:</strong> Neuen Pfad erzeugen? Alle Geräte brauchen danach die neue Adresse. Das Internet auf Geräten mit dem alten Pfad geht nach 7 Tagen nicht mehr.</p><form method=\"post\" action=\"/settings/rotate\" class=\"fields\"><button class=\"btn\">[ Pfad rotieren ]</button> <a href=\"/settings\">Abbrechen</a></form>"));
         } else {
-            b.push_str("<p><a class=\"btn\" href=\"/settings?rotate=1\">[ Pfad rotieren ]</a></p>");
+            b.push_str(&txh(
+                "<p><a class=\"btn\" href=\"/settings?rotate=1\">[ Pfad rotieren ]</a></p>",
+            ));
         }
-        b.push_str("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>");
+        b.push_str(&txh("<p class=\"mute\">Der Schlüssel steckt bei DoH im Pfad und bei DoT im Hostnamen. Beide wechseln zusammen. Port 53 gehört nie offen ins Netz.</p>"));
     }
 
-    b.push_str(&format!("<h2>Version</h2><p class=\"mute\">Ostrich v{} · Build {} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">Änderungsprotokoll</a></p>", crate::VERSION, crate::COMMIT));
-    b.push_str("<h2 class=\"danger\">Daten</h2><p class=\"mute\">Statistik und Verlauf löschen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben. Das ist kein Werksreset.</p><div class=\"actions\"><a class=\"btn\" href=\"/data/confirm?action=stats\">[ Statistik zurücksetzen ]</a><a class=\"btn\" href=\"/data/confirm?action=all\">[ Alle meine Daten löschen ]</a></div>");
+    b.push_str(&format!("<h2>Version</h2><p class=\"mute\">{t1}{} {t2} {} · <a href=\"https://github.com/0b-ivan/ostrich/blob/main/CHANGELOG.md\" rel=\"noopener\">{t3}</a></p>", crate::VERSION, crate::COMMIT, t1 = tx("Ostrich v"), t2 = tx("· Build"), t3 = tx("Änderungsprotokoll")));
+    b.push_str(&txh("<h2 class=\"danger\">Daten</h2><p class=\"mute\">Statistik und Verlauf löschen. Einstellungen, Regeln, Listen, Geräte und Schlüssel bleiben. Das ist kein Werksreset.</p><div class=\"actions\"><a class=\"btn\" href=\"/data/confirm?action=stats\">[ Statistik zurücksetzen ]</a><a class=\"btn\" href=\"/data/confirm?action=all\">[ Alle meine Daten löschen ]</a></div>"));
 
-    b.push_str("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>");
+    b.push_str(&txh("<h2 class=\"danger\">Passwort ändern</h2><form method=\"post\" action=\"/settings/password\" class=\"fields\"><label>Altes Passwort<input name=\"old\" type=\"password\" autocomplete=\"current-password\" required></label><label>Neues Passwort<input name=\"new\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Wiederholen<input name=\"again\" type=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><button class=\"btn\">[ Ändern ]</button></form>"));
     let c = &app.cfg;
     b.push_str(&format!(
-        "<h2>Betrieb</h2><table><tr><td>Cache</td><td>{} Einträge max.</td></tr><tr><td>Veraltet liefern</td><td>{} Std.</td></tr><tr><td>Listen-Update</td><td>alle {} Std.</td></tr></table><p class=\"mute\">Cache und Listen-Update stehen in der Konfigurationsdatei und gelten nach einem Neustart.</p>",
-        c.cache_size, c.serve_stale_hours, c.list_update_hours
+        "<h2>{t1}</h2><table><tr><td>Cache</td><td>{} {t2}</td></tr><tr><td>{t3}</td><td>{} {t4}</td></tr><tr><td>{t5}</td><td>{t6} {} {t7}</td></tr></table><p class=\"mute\">{t8}</p>",
+        c.cache_size, c.serve_stale_hours, c.list_update_hours, t1 = tx("Betrieb"), t2 = tx("Einträge max."), t3 = tx("Veraltet liefern"), t4 = tx("Std."), t5 = tx("Listen-Update"), t6 = tx("alle"), t7 = tx("Std."), t8 = tx("Cache und Listen-Update stehen in der Konfigurationsdatei und gelten nach einem Neustart.")
     ));
-    page("settings", "Einstellungen", &b, true)
+    page("settings", tx("Einstellungen"), &b, true)
 }
 
 /// Voreinstellungen für den Upstream (DoH).
@@ -1278,13 +1348,16 @@ pub const UPSTREAM_PRESETS: &[(&str, &str)] = &[
 
 /// Beschriftung der Voreinstellungen in der Oberfläche.
 pub const UPSTREAM_LABELS: [(&str, &str); 5] = [
-    ("quad9", "Quad9 (filtert Schadseiten)"),
-    ("cf-security", "Cloudflare Security (filtert Schadseiten)"),
-    ("cloudflare", "Cloudflare (ohne Filter)"),
-    ("nextdns", "NextDNS (ohne eigene Konfiguration)"),
+    ("quad9", txk("Quad9 (filtert Schadseiten)")),
+    (
+        "cf-security",
+        txk("Cloudflare Security (filtert Schadseiten)"),
+    ),
+    ("cloudflare", txk("Cloudflare (ohne Filter)")),
+    ("nextdns", txk("NextDNS (ohne eigene Konfiguration)")),
     (
         "unbound",
-        "Unbound (lokal, fragt selbst nach, kein Anbieter)",
+        txk("Unbound (lokal, fragt selbst nach, kein Anbieter)"),
     ),
 ];
 
@@ -1338,21 +1411,24 @@ fn upstream_fields(app: &App) -> String {
         let mut o = String::new();
         if name == "fb" {
             o.push_str(&format!(
-                "<option value=\"\"{}>Keiner</option>",
-                if cur.is_none() { " selected" } else { "" }
+                "<option value=\"\"{}>{t1}</option>",
+                if cur.is_none() { " selected" } else { "" },
+                t1 = tx("Keiner")
             ));
         }
         for (k, l) in names {
             let sel = preset.is_some_and(|(pk, _)| *pk == k);
             o.push_str(&format!(
-                "<option value=\"{k}\"{}>{l}</option>",
-                if sel { " selected" } else { "" }
+                "<option value=\"{k}\"{}>{}</option>",
+                if sel { " selected" } else { "" },
+                tx(l)
             ));
         }
         let custom = cur.is_some() && preset.is_none();
         o.push_str(&format!(
-            "<option value=\"eigen\"{}>Eigene Adresse …</option>",
-            if custom { " selected" } else { "" }
+            "<option value=\"eigen\"{}>{t1}</option>",
+            if custom { " selected" } else { "" },
+            t1 = tx("Eigene Adresse …")
         ));
         let val = if custom {
             cur.map(|c| c.url.as_str()).unwrap_or("")
@@ -1360,13 +1436,13 @@ fn upstream_fields(app: &App) -> String {
             ""
         };
         let state = match cur {
-            None => "<span class=\"mute\">kein Ausweichziel</span>".to_string(),
+            None => txh("<span class=\"mute\">kein Ausweichziel</span>").clone(),
             Some(c) => {
                 let mut t = vec![
                     if c.ok {
-                        "erreichbar"
+                        tx("erreichbar")
                     } else {
-                        "zuletzt ausgefallen"
+                        tx("zuletzt ausgefallen")
                     }
                     .to_string(),
                 ];
@@ -1384,14 +1460,19 @@ fn upstream_fields(app: &App) -> String {
             }
         };
         format!(
-            "<div class=\"uprow\"><label>{title}<select name=\"{name}\">{o}</select></label><div class=\"upstate\">{state}</div><label class=\"upcustom\">Eigene Adresse<input name=\"{name}_url\" value=\"{}\" placeholder=\"https://…/dns-query oder dns://host:port\" maxlength=\"200\"></label></div>",
-            esc(val)
+            "<div class=\"uprow\"><label>{title}<select name=\"{name}\">{o}</select></label><div class=\"upstate\">{state}</div><label class=\"upcustom\">{t1}<input name=\"{name}_url\" value=\"{}\" placeholder=\"{t2}\" maxlength=\"200\"></label></div>",
+            esc(val),
+            t1 = tx("Eigene Adresse"),
+            t2 = tx("https://…/dns-query oder dns://host:port")
         )
     };
     format!(
-        "<h2>Upstream</h2>{}{}<p class=\"mute\">DoH über https oder Klartext-DNS an einen lokalen Resolver (dns://host:port, z. B. Unbound). Jede Adresse wird beim Speichern getestet. Ein DoH-Anbieter sieht jede Domain, die du aufrufst.</p>",
+        "<h2>Upstream</h2>{}{}<p class=\"mute\">{t1}</p>",
         row("Upstream", "up", st.first()),
-        row("Ausweichziel", "fb", st.get(1)),
+        row(tx("Ausweichziel"), "fb", st.get(1)),
+        t1 = tx(
+            "DoH über https oder Klartext-DNS an einen lokalen Resolver (dns://host:port, z. B. Unbound). Jede Adresse wird beim Speichern getestet. Ein DoH-Anbieter sieht jede Domain, die du aufrufst."
+        ),
     )
 }
 
