@@ -5,6 +5,14 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.12.1] - 2026-12-21
+
+### Hinzugefügt
+- Update-Hinweis mit Changelog: Die Meldungen-Seite zeigt unter „Neue Version verfügbar“ die Änderungen **aller** Versionen zwischen der installierten und der neuen (neueste aufgeklappt, ältere eingeklappt, mit Link zu GitHub; Überschriften, Listen, `code` und **fett** lesbar gesetzt). Ostrich lädt dafür die letzten 20 Releases von GitHub statt nur des neuesten. Die Benachrichtigung „Neue Version“ nimmt den Changelog der neuesten Version mit: bei ntfy gekürzt (Markdown) mit Klick und Knopf zur Release-Seite, im Webhook vollständig als Feld `changelog` plus `url`.
+
+### Wichtig beim Update
+- Keine Schema-Änderung, nichts zu tun. 0.12.0 wurde ohne diesen Punkt veröffentlicht, 0.12.1 enthält ihn.
+
 ## [0.12.0] - 2026-12-21
 
 ### Hinzugefügt
@@ -17,7 +25,6 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Meldungen: Die Glocke ist auf der Seite unterstrichen. Die Seite zeigt immer einen Systemstatus (Upstream, Blocklisten, Zertifikat bis wann, Version), den Verlauf der letzten Zustellungen und einen Link zur Einrichtung der Benachrichtigungen.
 - Konto löschen: Die Seite prüft selbst, welche Geräte noch fragen (still = seit 5 Minuten keine Anfrage), zeigt sie mit Status und klappt nur die Anleitungen auf, die zur Verbindungsart der noch aktiven Geräte passen (nummerierte Schritte, Rest eingeklappt). „Neu prüfen“ lädt den Stand neu. Fragt noch ein Gerät, steht der Löschknopf hinter „Trotzdem löschen“. Mehrzahl sauber („1 Profil“, „3 Geräte“), auch auf Englisch.
 
-- Update-Hinweis mit Changelog: Die Meldungen-Seite zeigt unter „Neue Version verfügbar“ die Änderungen **aller** Versionen zwischen der installierten und der neuen (neueste aufgeklappt, ältere eingeklappt, mit Link zu GitHub; Überschriften, Listen, `code` und **fett** lesbar gesetzt). Ostrich lädt dafür die letzten 20 Releases von GitHub statt nur des neuesten. Die Benachrichtigung „Neue Version“ nimmt den Changelog der neuesten Version mit: bei ntfy gekürzt (Markdown) mit Klick und Knopf zur Release-Seite, im Webhook vollständig als Feld `changelog` plus `url`.
 
 ### Behoben
 - Das Log nannte bei Listen aus der Config als Quelle „raw.githubusercontent.com 1“ (Host der Adresse plus Nummer). Jetzt steht ein Name aus der Adresse da, bei GitHub „Eigentümer: Datei“ (z. B. „StevenBlack: hosts“). Bestehende Listen mit dem alten erzeugten Namen werden beim Start umbenannt, selbst vergebene Namen bleiben.
