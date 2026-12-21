@@ -38,6 +38,20 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
         _ => "",
     };
     let mut b = format!("<div class=\"row\"><h1>{}</h1></div>", tx("KI und Dienste"));
+    match q.get("m").map(String::as_str) {
+        Some("keyok") => b.push_str(&format!(
+            "<p class=\"notice\">{} {}</p>",
+            tx("Schlüssel gültig:"),
+            esc(q.get("e").map_or("", String::as_str))
+        )),
+        Some("keyfehler") => b.push_str(&format!(
+            "<p class=\"notice\"><strong>{}</strong> {}<br>{}</p>",
+            tx("Schlüssel abgelehnt oder nicht prüfbar:"),
+            esc(q.get("e").map_or("", String::as_str)),
+            tx("Bei HTTP 401 ist der Schlüssel ungültig, widerrufen oder gehört zu keinem Konto. Erzeuge bei OpenRouter unter „Keys“ einen neuen und füge ihn hier ein.")
+        )),
+        _ => {}
+    }
     if q.get("m").map(String::as_str) == Some("modellfehler") {
         b.push_str(&format!(
             "<p class=\"notice\">{} {}</p>",
@@ -115,7 +129,13 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
     // 3. Verbindung: Endpunkt, Modell, Schlüssel in einem Formular.
     let key_state = match s.key_src {
         KeySrc::Env => tx("aus der Umgebung (.env), hat Vorrang").to_string(),
-        KeySrc::Ui => format!("{} {}", tx("gesetzt"), esc(&s.key_hint)),
+        KeySrc::Ui => format!(
+            "{} {}, {} {}",
+            tx("gesetzt"),
+            esc(&s.key_hint),
+            s.key_len,
+            tx("Zeichen")
+        ),
         KeySrc::Toml => format!("{} {}", tx("aus ostrich.toml"), esc(&s.key_hint)),
         KeySrc::None => tx("nicht gesetzt").to_string(),
     };
@@ -241,7 +261,7 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
 <label>{t_model}{model_ctl}</label><p class=\"mute\">{models_note}</p>\
 <details><summary>{t_adv}: {auto}</summary><label>{t_url}<input name=\"url\" value=\"{url}\" placeholder=\"{ph_url}\"></label></details>\
 <div class=\"actions\"><button class=\"btn\">{t_save}</button>{del}</div></form>\
-<form method=\"post\" action=\"/ai/models\" class=\"inline\"><button class=\"btn\">{t_load}</button></form>\
+<div class=\"actions\"><form method=\"post\" action=\"/ai/keytest\" class=\"inline\"><button class=\"btn\">{t_test}</button></form><form method=\"post\" action=\"/ai/models\" class=\"inline\"><button class=\"btn\">{t_load}</button></form></div>\
 <p class=\"mute\">{t_note}</p>",
             t_key = tx("Schlüssel"),
             ph_key = tx("Neuen Schlüssel einfügen (leer = behalten)"),
@@ -252,6 +272,7 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
             ph_url = esc(&c.ai_url),
             t_save = tx("[ Speichern ]"),
             t_load = tx("[ Modelle neu laden ]"),
+            t_test = tx("[ Schlüssel testen ]"),
             t_note = tx("Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt. Ein Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang. Die Empfehlung ist eine Faustregel nach Preis und Modellfamilie, keine Qualitätsmessung."),
         ),
     ));

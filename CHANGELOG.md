@@ -5,6 +5,13 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- KI: „Schlüssel testen“ auf der Seite KI fragt bei OpenRouter `GET /key` und zeigt Name, Verbrauch und Restguthaben, bei Ablehnung den Grund des Anbieters (zum Beispiel HTTP 401 „User not found“ = Schlüssel ungültig oder ohne Konto). Bei anderen Anbietern wird die Modellliste mit dem Schlüssel abgefragt.
+- Die Schlüsselanzeige nennt bei OpenRouter-Schlüsseln die Vorsilbe (`sk-or-…6a63`) und die Länge, damit ein abgeschnittener oder falscher Schlüssel auffällt.
+
+### Geändert
+- Beim Einfügen des Schlüssels fallen Leerraum, Anführungszeichen, `Bearer ` und `OSTRICH_AI_KEY=` weg.
+
 ## [0.16.0] - 2026-12-21
 
 ### Hinzugefügt

@@ -1598,7 +1598,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 .chars()
                 .take(200)
                 .collect();
-            let key = f("key").trim().to_string();
+            let key = crate::ai::clean_key(f("key"));
             let delete = f("delkey") == "1";
             if !delete
                 && !key.is_empty()
@@ -1630,6 +1630,10 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             }
             redirect(if ok { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
         }
+        (Method::POST, "/ai/keytest") => match app.svc.ai.test_key(&app.client, &app.cfg).await {
+            Ok(m) => redirect(&format!("/ai?m=keyok&e={}", crate::worldmap::urlenc(&m.chars().take(200).collect::<String>())), None),
+            Err(e) => redirect(&format!("/ai?m=keyfehler&e={}", crate::worldmap::urlenc(&e.chars().take(200).collect::<String>())), None),
+        },
         (Method::POST, "/ai/models") => match app.svc.ai.refresh_models(&app.client, &app.cfg).await {
             Ok(_) => redirect("/ai?m=modelle", None),
             Err(e) => redirect(&format!("/ai?m=modellfehler&e={}", crate::worldmap::urlenc(&e.chars().take(120).collect::<String>())), None),

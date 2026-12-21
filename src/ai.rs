@@ -233,6 +233,7 @@ pub struct Status {
     pub url: String,
     pub key_src: KeySrc,
     pub key_hint: String,
+    pub key_len: usize,
     pub cost_today: i64,
     pub cost_month: i64,
     pub budget_global: f64,
@@ -425,6 +426,33 @@ impl Ai {
         self.models.lock().unwrap().clone()
     }
 
+    /// Schlüssel prüfen: bei OpenRouter `GET …/key` (Name, Verbrauch, Restguthaben), sonst die Modellliste mit dem
+    /// Schlüssel. Gibt eine lesbare Meldung zurück, bei Ablehnung den Grund des Anbieters.
+    pub async fn test_key(
+        &self,
+        client: &crate::upstream::HttpsClient,
+        cfg: &crate::config::Config,
+    ) -> Result<String, String> {
+        let eff = self.eff(cfg);
+        if eff.key.is_empty() {
+            return Err("Kein Schlüssel gesetzt".into());
+        }
+        let openrouter = url_host(&eff.url).ends_with("openrouter.ai");
+        let path = if openrouter { "key" } else { "models" };
+        let url = format!("{}/{path}", eff.url.trim_end_matches('/'));
+        let auth = format!("Bearer {}", eff.key);
+        let headers: Vec<(&str, &str)> =
+            vec![("accept", "application/json"), ("authorization", &auth)];
+        let (status, text) = crate::upstream::request(client, "GET", &url, &headers, None).await?;
+        if status != 200 {
+            return Err(format!("HTTP {status}: {}", clean(&text)));
+        }
+        if !openrouter {
+            return Ok("Der Anbieter hat den Schlüssel angenommen".into());
+        }
+        key_summary(&text)
+    }
+
     /// Modellliste des Anbieters laden (`…/models`). Mit Schlüssel, falls einer gesetzt ist.
     pub async fn refresh_models(
         &self,
@@ -608,6 +636,7 @@ impl Ai {
             url: eff.url.clone(),
             key_src: eff.key_src,
             key_hint: key_hint(&eff.key),
+            key_len: eff.key.chars().count(),
             cost_today,
             cost_month,
             budget_global: set.budget_global,
@@ -679,15 +708,72 @@ impl Ai {
     }
 }
 
-/// Letzte vier Zeichen des Schlüssels für die Anzeige, nie mehr.
+/// Antwort von OpenRouter `GET /key` als eine Zeile: Name, Verbrauch, Restguthaben, Free-Tier.
+pub fn key_summary(text: &str) -> Result<String, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("keine JSON-Antwort: {e}"))?;
+    let d = v.get("data").unwrap_or(&v);
+    let label = clean(d.get("label").and_then(|x| x.as_str()).unwrap_or("?"));
+    let usage = d
+        .get("usage")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.0);
+    let left = match d.get("limit_remaining").and_then(serde_json::Value::as_f64) {
+        Some(l) => format!("${l:.2}"),
+        None => "ohne Limit".into(),
+    };
+    let free = d
+        .get("is_free_tier")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    Ok(format!(
+        "{label} · Verbrauch ${usage:.4} · Rest {left}{}",
+        if free {
+            " · Free-Tier (ohne Guthaben)"
+        } else {
+            ""
+        }
+    ))
+}
+
+/// Schlüssel aus eingefügtem Text: Leerraum, Anführungszeichen, `Bearer ` und `OSTRICH_AI_KEY=` fallen weg.
+pub fn clean_key(raw: &str) -> String {
+    let mut k = raw.trim();
+    loop {
+        let before = k;
+        k = k
+            .trim_matches(|c: char| c == '"' || c == '\'' || c == '`')
+            .trim();
+        for p in [
+            "OSTRICH_AI_KEY=",
+            "export OSTRICH_AI_KEY=",
+            "Bearer ",
+            "bearer ",
+        ] {
+            if let Some(r) = k.strip_prefix(p) {
+                k = r.trim();
+            }
+        }
+        if k == before {
+            break;
+        }
+    }
+    k.to_string()
+}
+
+/// Anzeige des Schlüssels: bei OpenRouter-Schlüsseln die Vorsilbe und die letzten vier Zeichen, sonst nur die
+/// letzten vier. Nie mehr, damit sich der Schlüssel nicht erraten lässt.
 pub fn key_hint(key: &str) -> String {
     let n = key.chars().count();
+    let tail = |k: usize| key.chars().skip(n.saturating_sub(k)).collect::<String>();
     if n == 0 {
         String::new()
     } else if n < 12 {
         "••••".into()
+    } else if key.starts_with("sk-or-") {
+        format!("sk-or-…{}", tail(4))
     } else {
-        format!("••••{}", key.chars().skip(n - 4).collect::<String>())
+        format!("••••{}", tail(4))
     }
 }
 
@@ -1130,6 +1216,20 @@ mod tests {
     }
 
     #[test]
+    fn schluesselpruefung_liest_openrouter_antwort() {
+        let ok = r#"{"data":{"label":"sk-or-v1-abc...xyz","usage":0.42,"limit_remaining":4.58,"is_free_tier":false}}"#;
+        let m = key_summary(ok).unwrap();
+        assert!(
+            m.contains("sk-or-v1-abc...xyz") && m.contains("$0.4200") && m.contains("$4.58"),
+            "{m}"
+        );
+        let free = r#"{"data":{"label":"k","usage":0,"limit_remaining":null,"is_free_tier":true}}"#;
+        let m = key_summary(free).unwrap();
+        assert!(m.contains("ohne Limit") && m.contains("Free-Tier"), "{m}");
+        assert!(key_summary("<html>").is_err());
+    }
+
+    #[test]
     fn budget_je_nutzer_und_schluessel() {
         let mut s = Settings {
             budget_user: 1.5,
@@ -1147,7 +1247,11 @@ mod tests {
         );
         assert_eq!(key_hint(""), "");
         assert_eq!(key_hint("kurz"), "••••");
-        assert_eq!(key_hint("sk-or-v1-abcdef123456"), "••••3456");
+        assert_eq!(key_hint("sk-or-v1-abcdef123456"), "sk-or-…3456");
+        assert_eq!(key_hint("abcdefghijkl3456"), "••••3456");
+        assert_eq!(clean_key("  \"sk-or-v1-abc\"\n"), "sk-or-v1-abc");
+        assert_eq!(clean_key("OSTRICH_AI_KEY='sk-or-v1-abc'"), "sk-or-v1-abc");
+        assert_eq!(clean_key("Bearer sk-or-v1-abc"), "sk-or-v1-abc");
     }
 
     #[test]

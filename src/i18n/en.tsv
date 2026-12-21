@@ -1145,3 +1145,8 @@ nicht in der Liste	not in the list
 oder Modell-ID von Hand	or model ID by hand
 {0} Modelle, Preise in $ je 1 Mio. Token (Eingabe / Ausgabe), geladen {1}.	{0} models, prices in $ per 1M tokens (input / output), loaded {1}.
 – Modell wählen –	– Choose a model –
+[ Schlüssel testen ]	[ Test key ]
+Schlüssel gültig:	Key valid:
+Schlüssel abgelehnt oder nicht prüfbar:	Key rejected or not testable:
+Bei HTTP 401 ist der Schlüssel ungültig, widerrufen oder gehört zu keinem Konto. Erzeuge bei OpenRouter unter „Keys“ einen neuen und füge ihn hier ein.	With HTTP 401 the key is invalid, revoked or belongs to no account. Create a new one at OpenRouter under “Keys” and paste it here.
+Zeichen	characters
