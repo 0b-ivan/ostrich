@@ -245,6 +245,7 @@ fn nav_groups() -> Vec<Group> {
                 tx("Einstellungen"),
                 vec![
                     ("settings", tx("Allgemein")),
+                    ("ai", tx("KI")),
                     ("users", tx("Nutzer")),
                     ("sso", "SSO"),
                     ("backup", tx("Sicherung")),
@@ -1571,23 +1572,53 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             }
             redirect("/settings?m=gespeichert", None)
         }
-        (Method::POST, "/settings/ai") => {
+        (Method::GET, "/ai") => crate::aiui::ai_page(&app, &query),
+        (Method::POST, "/ai/action") => {
             let done = match f("action") {
                 "stop" => app.svc.ai.set_running(false),
                 "start" => app.svc.ai.set_running(true),
                 "clear" => app.svc.ai.clear(),
-                _ => return redirect("/settings?m=eingabe", None),
+                _ => return redirect("/ai?m=eingabe", None),
             };
-            redirect(
-                if done.is_ok() {
-                    "/settings?m=gespeichert"
-                } else {
-                    "/settings?m=fehler"
-                },
-                None,
-            )
+            redirect(if done.is_ok() { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
         }
-        (Method::POST, "/settings/ai/save") => {
+        (Method::POST, "/ai/toggle") => {
+            let on = f("enabled") == "1";
+            let ok = app.svc.ai.update_settings(|s| s.enabled = Some(on)).is_ok();
+            redirect(if ok { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
+        }
+        (Method::POST, "/ai/conn") => {
+            let url = f("url").trim().to_string();
+            if !url.is_empty() && !(url.starts_with("https://") || url.starts_with("http://")) {
+                return redirect("/ai?m=eingabe", None);
+            }
+            let model: String = f("model").trim().chars().take(200).collect();
+            let key = f("key").trim().to_string();
+            let delete = f("delkey") == "1";
+            if !delete
+                && !key.is_empty()
+                && (key.len() < 8
+                    || key.len() > 300
+                    || key.chars().any(|c| c.is_control() || c.is_whitespace()))
+            {
+                return redirect("/ai?m=eingabe", None);
+            }
+            let ok = app
+                .svc
+                .ai
+                .update_settings(|s| {
+                    s.url = url;
+                    s.model = model;
+                    if delete {
+                        s.key.clear();
+                    } else if !key.is_empty() {
+                        s.key = key;
+                    }
+                })
+                .is_ok();
+            redirect(if ok { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
+        }
+        (Method::POST, "/ai/limits") => {
             let dollars = |v: &str| -> f64 {
                 v.trim()
                     .replace(',', ".")
@@ -1596,51 +1627,42 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                     .filter(|x| x.is_finite() && *x > 0.0)
                     .map_or(0.0, |x| x.min(100_000.0))
             };
-            let url = f("url").trim().to_string();
-            if !url.is_empty() && !(url.starts_with("https://") || url.starts_with("http://")) {
-                return redirect("/settings?m=eingabe", None);
-            }
-            let model: String = f("model").trim().chars().take(200).collect();
+            let (dt, dr) = (
+                f("daily_tokens").trim().parse::<u64>().ok().filter(|v| *v > 0),
+                f("daily_requests").trim().parse::<u32>().ok().filter(|v| *v > 0),
+            );
+            let (bg, bu) = (dollars(f("budget_global")), dollars(f("budget_user")));
+            let ok = app
+                .svc
+                .ai
+                .update_settings(|s| {
+                    s.daily_tokens = dt;
+                    s.daily_requests = dr;
+                    s.budget_global = bg;
+                    s.budget_user = bu;
+                })
+                .is_ok();
+            redirect(if ok { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
+        }
+        (Method::POST, "/ai/budgets") => {
             let st = app.store.snapshot();
             let mut budgets = std::collections::BTreeMap::new();
             let mut ids: Vec<&str> = vec![""];
             ids.extend(st.users.iter().map(|u| u.id.as_str()));
             for id in ids {
-                let v = f(&format!("ub_{id}")).trim();
-                if !v.is_empty() {
-                    budgets.insert(id.to_string(), dollars(v));
+                let v = f(&format!("ub_{id}")).trim().replace(',', ".");
+                if v.is_empty() {
+                    continue;
                 }
+                let b = v
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|x| x.is_finite() && *x >= 0.0)
+                    .map_or(0.0, |x| x.min(100_000.0));
+                budgets.insert(id.to_string(), b);
             }
-            let (dt, dr) = (
-                f("daily_tokens").trim().parse::<u64>().ok().filter(|v| *v > 0),
-                f("daily_requests").trim().parse::<u32>().ok().filter(|v| *v > 0),
-            );
-            let (bg, bu, on) = (dollars(f("budget_global")), dollars(f("budget_user")), f("enabled") == "1");
-            let ok = app
-                .svc
-                .ai
-                .update_settings(|s| {
-                    s.enabled = Some(on);
-                    s.url = url;
-                    s.model = model;
-                    s.daily_tokens = dt;
-                    s.daily_requests = dr;
-                    s.budget_global = bg;
-                    s.budget_user = bu;
-                    s.budgets = budgets;
-                })
-                .is_ok();
-            redirect(if ok { "/settings?m=gespeichert" } else { "/settings?m=fehler" }, None)
-        }
-        (Method::POST, "/settings/ai/key") => {
-            let key = if f("delete") == "1" { String::new() } else { f("key").trim().to_string() };
-            if !key.is_empty()
-                && (key.len() < 8 || key.len() > 300 || key.chars().any(|c| c.is_control() || c.is_whitespace()))
-            {
-                return redirect("/settings?m=eingabe", None);
-            }
-            let ok = app.svc.ai.update_settings(|s| s.key = key).is_ok();
-            redirect(if ok { "/settings?m=gespeichert" } else { "/settings?m=fehler" }, None)
+            let ok = app.svc.ai.update_settings(|s| s.budgets = budgets).is_ok();
+            redirect(if ok { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
         }
         (Method::POST, "/settings/rotate") => {
             let now = now_secs();

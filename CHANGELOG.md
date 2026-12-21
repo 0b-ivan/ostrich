@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Einstellungen aufgeräumt: „Dienste im Log“ und die KI haben eine eigene Seite (Einstellungen → KI) mit klarer Gliederung: Quellen, Schalter, Verbindung (Endpunkt, Modell, Schlüssel in einem Formular mit „Speichern“ und „Schlüssel löschen“), Limits und Budgets, Verbrauch, Budget je Nutzer. Jeder Abschnitt hat sein eigenes „Speichern“, die Texte sind kürzer. Auf der Seite „Allgemein“ stehen jetzt Passwort, Betrieb, Version und die Lösch-Knöpfe in dieser Reihenfolge am Ende, Abstände einheitlich. Die Adressen der KI-Formulare ändern sich (`/ai/…` statt `/settings/ai/…`), das betrifft nur die Oberfläche.
+
 ## [0.15.0] - 2026-12-21
 
 ### Hinzugefügt

@@ -10,6 +10,7 @@ pub mod acl;
 pub mod acme;
 pub mod admin;
 pub mod ai;
+pub mod aiui;
 pub mod api;
 pub mod app;
 pub mod auth;
