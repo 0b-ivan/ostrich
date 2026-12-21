@@ -51,6 +51,7 @@ pub struct DevDay {
     pub ads: u32,
     pub doh: u32,
     pub dot: u32,
+    pub doq: u32,
     pub dns: u32,
     /// Zeitpunkt der letzten Anfrage (UTC-Sekunden).
     pub last: u64,
@@ -136,6 +137,7 @@ pub struct DevAgg {
     pub blocked: u64,
     pub doh: u64,
     pub dot: u64,
+    pub doq: u64,
     pub dns: u64,
     pub last: u64,
     pub hist: Vec<u32>,
@@ -207,6 +209,7 @@ impl Stats {
             match proto {
                 "DoH" => x.doh += 1,
                 "DoT" => x.dot += 1,
+                "DoQ" => x.doq += 1,
                 _ => x.dns += 1,
             }
             x.last = now;
@@ -293,6 +296,7 @@ impl Stats {
                 a.ads += x.ads as u64;
                 a.doh += x.doh as u64;
                 a.dot += x.dot as u64;
+                a.doq += x.doq as u64;
                 a.dns += x.dns as u64;
                 if key == today {
                     a.today = x.q as u64;

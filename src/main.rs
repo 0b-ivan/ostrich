@@ -59,15 +59,9 @@ fn seed(cfg: &Config) -> State {
     let mut st = State::default();
     // Neue Installation: Bedrohungsfeeds an (Malware, Phishing, Betrug).
     st.std_mut().categories.push("malware".into());
-    for (i, url) in cfg.lists.iter().enumerate() {
-        let name = url
-            .split('/')
-            .nth(2)
-            .filter(|h| !h.is_empty())
-            .unwrap_or("Liste")
-            .to_string();
+    for url in &cfg.lists {
         st.std_mut().lists.push(ListSrc {
-            name: format!("{name} {}", i + 1),
+            name: ostrich::state::list_name_from_url(url),
             url: url.clone(),
             enabled: true,
         });
@@ -258,6 +252,7 @@ async fn run() -> Result<(), String> {
         list_status: Mutex::new(vec![]),
         sets: Mutex::new(Default::default()),
         watch: Default::default(),
+        notify: Default::default(),
         oidc: Default::default(),
     });
     app.reload_lists().await;
@@ -288,6 +283,7 @@ async fn run() -> Result<(), String> {
         cache,
         prefetch: Arc::new(tokio::sync::Semaphore::new(cfg.prefetch_max)),
         rate: ostrich::ratelimit::RateLimit::new(cfg.rate_limit_ip, cfg.rate_limit_device),
+        check_memo: Default::default(),
         trusted_proxies: ostrich::acl::Acl::parse(&if cfg.trusted_proxies.is_empty() {
             ostrich::acl::default_nets()
         } else {
@@ -335,6 +331,7 @@ async fn run() -> Result<(), String> {
     }
 
     ostrich::watch::spawn(app.clone());
+    ostrich::notify::spawn(app.clone(), resolver.clone());
 
     // TLS: eigene Dateien oder ACME (Zertifikat unter data/tls/).
     let (cert, key) = if !cfg.acme_domain.is_empty() {
@@ -418,6 +415,26 @@ async fn run() -> Result<(), String> {
         );
         tasks.push(tokio::spawn(net::serve_dot(
             l,
+            tls,
+            resolver.clone(),
+            cfg.dot_domain.clone(),
+        )));
+    }
+
+    if !cfg.doq_listen.is_empty() {
+        let Some(tls) = tls.clone() else {
+            return Err("doq_listen braucht TLS (tls_cert/tls_key oder acme_domain)".into());
+        };
+        if cfg.dot_domain.is_empty() {
+            return Err("doq_listen braucht dot_domain".into());
+        }
+        let endpoint = ostrich::doq::bind(&cfg.doq_listen, &tls)?;
+        eprintln!(
+            "DoQ lauscht auf UDP {} (Geräte: <name>.{})",
+            cfg.doq_listen, cfg.dot_domain
+        );
+        tasks.push(tokio::spawn(ostrich::doq::serve(
+            endpoint,
             tls,
             resolver.clone(),
             cfg.dot_domain.clone(),

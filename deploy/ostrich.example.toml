@@ -15,6 +15,8 @@ tls_key  = "/data/privkey.pem"
 # DoT (Android "Privater DNS"): Hostname <gerät>--<schlüssel>.<dot_domain>, Wildcard-Zertifikat nötig
 # dot_listen = "0.0.0.0:853"
 # dot_domain = "dns.example.com"
+# DoQ (RFC 9250, UDP 853, nur mit passenden Apps wie AdGuard/dnsproxy; Firewall: UDP 853 öffnen), nutzt dot_domain
+# doq_listen = "0.0.0.0:853"
 # Reverse-Proxys, deren X-Forwarded-For für die Client-Adresse gilt (Standard: Loopback und private Netze)
 # trusted_proxies = ["172.16.0.0/12"]
 upstream = "https://dns.quad9.net/dns-query"

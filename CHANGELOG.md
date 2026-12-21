@@ -5,6 +5,36 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.12.0] - 2026-12-21
+
+### Hinzugefügt
+- DoQ (DNS über QUIC, RFC 9250) auf UDP 853, optional mit `doq_listen` (Beispiel `0.0.0.0:853`), braucht TLS und `dot_domain`. Gerät und Schlüssel stehen wie bei DoT im Servernamen (`<gerät>--<schlüssel>.<dot_domain>`), dasselbe Zertifikat, dieselbe Filterkette, Anfragegrenze und Log; Protokoll „DoQ“ im Log und in der Gerätetabelle. Ein entzogener Schlüssel wirkt auch auf offene Verbindungen. Gegen gefälschte Absender prüft Ostrich die Adresse per QUIC Retry. Ohne `doq_listen` bleibt alles wie bisher.
+- Geräteseite: zeigt die DoQ-Adresse (`quic://…`) und sagt ehrlich, dass iOS, Android, Windows und systemd-resolved kein DoQ können (AdGuard-Apps, `dnsproxy`, `kdig +quic`).
+- Tests: `doq_mit_echtem_quic_client` (quinn-Client) und `tests/doq.sh` mit `aioquic` als unabhängigem Client, neuer CI-Job „DoQ mit unabhängigem Client“.
+
+### Geändert
+- Filter: Die Unterseiten (Regeln, Listen, Sicherheit, Profile) sind jetzt eine abgesetzte Leiste mit Fläche und Rahmen, die aktive Seite ist gefüllt. Bisher sahen sie wie Nebentext aus und gingen unter.
+- Meldungen: Die Glocke ist auf der Seite unterstrichen. Die Seite zeigt immer einen Systemstatus (Upstream, Blocklisten, Zertifikat bis wann, Version), den Verlauf der letzten Zustellungen und einen Link zur Einrichtung der Benachrichtigungen.
+- Konto löschen: Die Seite prüft selbst, welche Geräte noch fragen (still = seit 5 Minuten keine Anfrage), zeigt sie mit Status und klappt nur die Anleitungen auf, die zur Verbindungsart der noch aktiven Geräte passen (nummerierte Schritte, Rest eingeklappt). „Neu prüfen“ lädt den Stand neu. Fragt noch ein Gerät, steht der Löschknopf hinter „Trotzdem löschen“. Mehrzahl sauber („1 Profil“, „3 Geräte“), auch auf Englisch.
+
+### Behoben
+- Das Log nannte bei Listen aus der Config als Quelle „raw.githubusercontent.com 1“ (Host der Adresse plus Nummer). Jetzt steht ein Name aus der Adresse da, bei GitHub „Eigentümer: Datei“ (z. B. „StevenBlack: hosts“). Bestehende Listen mit dem alten erzeugten Namen werden beim Start umbenannt, selbst vergebene Namen bleiben.
+
+### Wichtig beim Update
+- Keine Schema-Änderung. Wer DoQ will: `doq_listen` in `ostrich.toml` setzen und **UDP 853 in der Firewall öffnen** (TCP 853 für DoT reicht nicht). Mit `network_mode: host` ist an der Compose-Datei nichts zu ändern.
+
+## [0.11.0] - 2026-12-21
+
+### Hinzugefügt
+- Benachrichtigungen (Einstellungen → Überwachung): ntfy (ntfy.sh oder eigener Server, optional Token) und allgemeiner Webhook (JSON, mit `text`/`content` für Slack, Mattermost, Discord). Gemeldet werden Wechsel: Upstream fällt aus oder kommt zurück (Ostrich prüft ihn selbst im Minutentakt), neue Version, Zertifikat läuft in 14/3 Tagen ab, Blockliste nicht geladen, Anfragegrenze greift auffällig (über 1000 verworfen in 5 Minuten). Jede Art einzeln abschaltbar, Testknopf, Verlauf der Zustellungen, Sprache der Meldungen Deutsch/Englisch. Topic, Token und Webhook-Adresse bleiben geheim (nicht in der Sicherung, nie wieder angezeigt). Kein Pushover, nichts kostet Geld.
+- Ende-zu-Ende-Check für Uptime Kuma: `GET /dns-query/_check` löst `example.com` über die Upstream-Kette auf (am Cache vorbei, ohne Log und Statistik) und antwortet `200 dns ok <ms> ms` oder `503 dns fail: <Grund>`; Ergebnis 10 Sekunden gemerkt. Die Seite Überwachung zeigt fertige Monitor-Angaben (URL, Schlüsselwort, Intervall, bei DoT der TCP-Port) passend zur Domain. `/healthz` bleibt.
+
+### Behoben
+- Workflow „Doku-Bilder“ checkt `main` aus (nicht mehr das nicht mehr vorhandene `staging`) und öffnet den PR nach `main`.
+
+### Wichtig beim Update
+- Keine Schema-Änderung, nichts zu tun. Die Einstellungen der Benachrichtigungen stehen als neuer Eintrag in `settings`. Ein Rückweg auf 0.10.x ignoriert sie.
+
 ## [0.10.0] - 2026-12-21
 
 ### Wichtig beim Update

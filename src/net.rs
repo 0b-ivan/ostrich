@@ -12,7 +12,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-const MAX_QUERY: usize = 4096;
+pub(crate) const MAX_QUERY: usize = 4096;
 
 pub fn decode_doh_query(query: &str) -> Option<Vec<u8>> {
     let dns = query
@@ -58,6 +58,28 @@ pub async fn handle_from(
                 "text/plain",
                 "upstream down\n",
             )
+        });
+    }
+    if path == "/dns-query/_check" {
+        // Für die Überwachung (Uptime Kuma o. Ä.): echte Anfrage durch die Upstream-Kette, kein Schlüssel nötig.
+        // Liegt unter /dns-query, damit ein Reverse-Proxy, der nur diesen Pfad weitergibt, ihn mitnimmt.
+        if req.method() != Method::GET {
+            return Ok(reply(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "text/plain",
+                "method\n",
+            ));
+        }
+        return Ok(match res.check().await {
+            Ok(ms) => reply(StatusCode::OK, "text/plain", format!("dns ok {ms} ms\n")),
+            Err(e) => {
+                let e: String = e.chars().filter(|c| !c.is_control()).take(120).collect();
+                reply(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "text/plain",
+                    format!("dns fail: {e}\n"),
+                )
+            }
         });
     }
     let peer = real_client(
@@ -197,7 +219,7 @@ pub async fn serve(listener: TcpListener, tls: Option<Arc<TlsSet>>, res: Arc<Res
 }
 
 /// Gleichzeitige DoT-Verbindungen je Adresse. Ein einzelner Client belegt so nicht alle Plätze.
-const DOT_MAX_PER_IP: u32 = 16;
+pub(crate) const DOT_MAX_PER_IP: u32 = 16;
 
 /// Zählt offene Verbindungen je Adresse. `enter` gibt eine Marke zurück, die beim Verlassen zählt und freigibt.
 #[derive(Default)]

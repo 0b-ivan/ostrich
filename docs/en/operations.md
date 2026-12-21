@@ -8,6 +8,7 @@ German original: [docs/betrieb.md](../betrieb.md). Both files are kept in step; 
 |---|---|---|
 | 443 (or `listen`) | DoH | public, TLS |
 | 853/tcp | DoT | public, needs a wildcard certificate |
+| 853/udp | DoQ | optional (`doq_listen`), public, same certificate as DoT. The firewall must open UDP 853 separately |
 | 53 | plain DNS | **do not** open to the internet (amplification attacks), LAN or loopback only; Ostrich only allows `dns_allow` anyway |
 | 8080 (`admin_listen`) | admin and API | local only or behind a proxy with TLS |
 
@@ -47,7 +48,7 @@ trusted_proxies = ["172.17.0.0/16"]   # so that X-Forwarded-For counts for the c
 admin_listen = "127.0.0.1:8080"
 ```
 
-With ACME configured Ostrich terminates TLS itself. With `tls_cert` and `tls_key` you replace that with your own files; with neither, DoH runs as plain HTTP (then `tls_insecure_skip_verify` and `https://` are not needed). DoT (port 853) listens directly, it cannot go through an HTTP proxy.
+With ACME configured Ostrich terminates TLS itself. With `tls_cert` and `tls_key` you replace that with your own files; with neither, DoH runs as plain HTTP (then `tls_insecure_skip_verify` and `https://` are not needed). DoT (port 853) and DoQ (UDP 853) listen directly, they cannot go through an HTTP proxy.
 
 Important:
 - If the proxy puts the admin interface on the internet, the login lock is the only protection. Use a long password (at least 10 characters are required). Or use SSO (Authentik, Keycloak) with password login switched off.
@@ -65,7 +66,7 @@ Important:
 ## Resilience
 
 - Set `upstream_fallback` (or a fallback in the interface). Without a fallback DNS fails as soon as the upstream hiccups. Serve-stale only bridges names that are already known.
-- iOS and Android do not fall back to a second DNS server while the DoH profile is active. If Ostrich goes down, the device has no internet. Monitor `https://dns.example.com/healthz` externally (503 when the upstream is down) and plan a second node if that is not enough ([second node](configuration.md#second-node)). A second node on the same server does not protect against the server failing.
+- iOS and Android do not fall back to a second DNS server while the DoH profile is active. If Ostrich goes down, the device has no internet. Monitor `https://dns.example.com/dns-query/_check` externally (a real DNS query, 503 on failure, see [Monitoring](#monitoring)) and plan a second node if that is not enough ([second node](configuration.md#second-node)). A second node on the same server does not protect against the server failing.
 - Ostrich is nearly stateless: a restart takes seconds, the cache comes from disk, preheating refills it.
 
 ## Updates and backup
@@ -110,11 +111,21 @@ With separate ports, give the admin origin with scheme and port as the second ar
 |---|---|
 | `/healthz` 503 | both upstreams failed last, check the network |
 | Wildcard certificate fails | Cloudflare token without DNS:Edit, or wrong zone; try `acme_directory = "staging"` first |
+| DoQ does not connect | UDP 853 not open in the firewall (TCP 853 is not enough), `doq_listen` missing, or the client cannot do DoQ (not built into iOS, Android, Windows) |
 | DoT does not connect | wildcard certificate missing or `dot_domain` does not match the hostname |
 | `/api/v1/…` returns 404 | `api_token` missing, shorter than 32 characters or wrong |
 | Client address in the log is the proxy's | `trusted_proxies` does not contain the proxy |
 | Statistics show no response times for old days | response times have only been collected since the update |
 | The interface is in the wrong language | use the DE/EN switch; it is saved per user. Without a saved choice the browser's `Accept-Language` decides |
+
+## DoQ (DNS over QUIC)
+
+With `doq_listen = "0.0.0.0:853"` and `dot_domain` Ostrich listens on UDP 853 (RFC 9250). Host names, certificate, device keys, filter chain, request limit and log are the same as for DoT; the log and the device table show “DoQ”. Revoking a key also takes effect on open connections. Against spoofed sources Ostrich demands an address check (QUIC Retry) before it answers, so the first connection takes one extra round trip.
+
+- **Firewall:** UDP 853 must be opened separately, TCP 853 (DoT) is not enough. With Compose and `network_mode: host` nothing else needs to change.
+- **Clients:** iOS, Android, Windows and systemd-resolved **cannot** do DoQ. You need the AdGuard apps (“Custom DNS server” with `quic://<device>--<key>.<dot_domain>`), `dnsproxy` or, for testing, `kdig @<host> +quic example.com`. For a phone without an extra app, DoH and DoT remain. The device page shows the DoQ address and says so too.
+- **Turning it off:** empty `doq_listen` and restart. There is deliberately no switch in the UI, same as for DoT.
+- **Monitoring:** Uptime Kuma has no UDP monitor; the DoH check (`/dns-query/_check`) covers Ostrich, not the firewall rule for UDP 853.
 
 ## Own resolver (Unbound)
 
@@ -134,6 +145,28 @@ The status (reachable, preheated, samples, medians) is shown on the notices page
 - Memory: roughly 60 to 100 MB more (an estimate from the cache sizes in the configuration, not measured).
 - Not wanted: delete the `unbound` block from `docker-compose.yml` and set `shadow_upstream = ""`. Without a running Unbound Ostrich only checks every 10 minutes and is otherwise silent.
 - Second node (`sync_from`): the upstream choice is sent along. If Unbound does not run there, the node falls back to the fallback.
+
+## Monitoring
+
+Settings → **Monitoring** (admin only) has two parts.
+
+**Notifications.** Ostrich sends messages through [ntfy](https://ntfy.sh) (free, no account, can also be self-hosted) and/or a webhook. Everything is set up in the interface, there are no config keys. A run every 30 seconds reports **changes** only, never the same state twice:
+
+| Kind | When |
+|---|---|
+| Upstream | the main upstream, or all upstreams, fail two checks one minute apart (Ostrich queries them itself, independent of traffic); then the all-clear |
+| New version | once per version, only while the version check is on |
+| Certificate | 14 and 3 days before expiry (renewal starts at 30 days, so the message means it is not working) |
+| List update | a blocklist could not be loaded (the error text stays German) |
+| Rate limit | more than 1000 dropped queries in 5 minutes, then one hour of quiet |
+
+Each kind can be switched off on its own; “Send test message” always goes to all channels, and the page shows the latest deliveries with their errors. A failed delivery is retried once after 5 seconds. The language of the messages (German/English) is a separate setting. Messages never name domains from the log.
+
+- **ntfy**: server (empty = `https://ntfy.sh`), topic, optional access token. Ostrich sends JSON to the server (priority 3 normal, 4 warning, 5 outage). On ntfy.sh the topic is the only password: use a long random one (the page suggests one).
+- **Webhook**: JSON via POST with `source`, `version`, `event` (`upstream_down`, `upstream_partial`, `upstream_ok`, `update_available`, `cert_expiring`, `list_failed`, `rate_limit`, `test`), `kind`, `level` (`ok`, `info`, `warning`, `critical`), `title`, `message`, `time` (Unix seconds). Also `text` and `content` with “title: text”, so Slack, Mattermost and Discord show the message directly.
+- Topic, token and webhook address live in the database, are not in the backup file and are never shown again in the interface (leave empty = keep).
+
+**Uptime Kuma.** `GET /dns-query/_check` resolves `example.com` through the upstream chain of the default profile, bypassing the cache, without log or statistics, and checks the answer like any other. Response `200 dns ok 23 ms` or `503 dns fail: <reason>`. It needs no key (it reveals nothing but ok/failure); the result is kept for 10 seconds, so frequent polling does not load the upstream. The path sits under `/dns-query` so that a reverse proxy that only forwards this path to Ostrich takes it along. It covers reverse proxy, certificate, Ostrich and upstream. The page shows the values for the configured domain, ready to copy: monitor type “HTTP(s) - Keyword”, URL, keyword `dns ok`, interval 60 s. For DoT add a “TCP Port” monitor on port 853. If Kuma runs on the same server as Ostrich it does not notice a server outage: monitor from outside as well. `/healthz` stays (process is alive; on the DoH port 503 when no upstream is reachable).
 
 ## Notices
 

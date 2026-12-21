@@ -6,6 +6,7 @@ Ostrich is a single process (Rust, tokio). It contains resolver, filter, cache, 
 
 ```
 Device ── DoH (HTTPS) ──┐
+Device ── DoQ (853/udp)
 Device ── DoT (853) ────┼─► identify device/key ─► Resolver ─► Filter ─► Cache ─► Upstream (DoH)
 LAN ───── DNS (53) ─────┘                              │           │        │
                                                        ▼           ▼        ▼
@@ -16,7 +17,7 @@ LAN ───── DNS (53) ─────┘                              │
 
 The resolver (`src/resolver.rs`) knows no HTTP. It gets bytes and returns bytes.
 
-1. **Identify the device** (`src/ident.rs`, `src/net.rs`). With DoH the key sits at `/dns-query/<key>`, with DoT in the server name `<key>.<dot_domain>`. For the shared access there is additionally `/<device>` at the end of the path or `<device>--` before the key in the server name. A wrong or missing key gives 404 on DoH. Port 53 knows no devices and only admits allowed networks (`dns_allow`).
+1. **Identify the device** (`src/ident.rs`, `src/net.rs`). With DoH the key sits at `/dns-query/<key>`, with DoT and DoQ (`src/doq.rs`) in the server name `<key>.<dot_domain>`. For the shared access there is additionally `/<device>` at the end of the path or `<device>--` before the key in the server name. A wrong or missing key gives 404 on DoH. Port 53 knows no devices and only admits allowed networks (`dns_allow`).
 2. **Profile** (`src/profiles.rs`). Every device belongs to exactly one profile. The profile supplies the filter, safe search and the answer-check settings. An unknown device or the legacy access gets “Default” (for the legacy access the name from the address is only a label marked with `~`). Profiles are recompiled on every change and swapped atomically.
 3. **Filter** (`src/filter.rs`) checks the name and all parent names in the order: allow and category exceptions, deny, blocklists, active time windows. A block yields NXDOMAIN, a null address or REFUSED, depending on the setting. The query never reaches the cache. Every block set carries a display name (`Timed.label`) that appears in the log as the block source.
 4. **Safe search** (`src/safesearch.rs`). For selected search engines Ostrich answers A and AAAA with a CNAME plus answers for the target. HTTPS queries get an empty answer. This branch uses cache and upstream separately and skips the regular answer check.

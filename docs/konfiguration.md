@@ -10,6 +10,7 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `tls_cert`, `tls_key` | – | eigenes Zertifikat (PEM) |
 | `acme_domain`, `acme_email`, `acme_directory` | – | Let's Encrypt per DNS-01 (Wildcard), `staging` zum Testen; Token in `CLOUDFLARE_API_TOKEN` |
 | `dot_listen`, `dot_domain` | aus | DoT (Port 853), Hostname `<gerät>--<schlüssel>.<dot_domain>`, braucht Wildcard-Zertifikat |
+| `doq_listen` | aus | DoQ (RFC 9250, UDP, üblich `0.0.0.0:853`), gleiche Hostnamen wie DoT (`dot_domain`, Wildcard-Zertifikat), braucht TLS. Ohne Eintrag ist DoQ aus |
 | `dns_listen`, `dns_allow` | aus | klassisches DNS, nur für die erlaubten Netze (Standard Loopback und private Netze) |
 | `trusted_proxies` | Loopback, private Netze | Reverse-Proxys, deren `X-Forwarded-For` für die Client-Adresse gilt |
 | `upstream` | Quad9 (DoH) | erster Upstream: `https://…` (DoH) oder `dns://host:port` (Klartext-DNS an einen lokalen Resolver wie Unbound) |

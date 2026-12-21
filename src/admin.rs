@@ -247,6 +247,7 @@ fn nav_groups() -> Vec<Group> {
                     ("users", tx("Nutzer")),
                     ("sso", "SSO"),
                     ("backup", tx("Sicherung")),
+                    ("monitor", tx("Überwachung")),
                 ],
             )
         },
@@ -1390,6 +1391,15 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             redirect("/notices", None)
         }
         (Method::GET, "/settings") => crate::views::settings_page(&app, &query),
+        (Method::GET, "/monitor") => crate::monitorui::page_html(&app, &query),
+        (Method::POST, "/monitor/save") => redirect(
+            &format!("/monitor?m={}", crate::monitorui::save(&app, &form)),
+            None,
+        ),
+        (Method::POST, "/monitor/test") => redirect(
+            &format!("/monitor?m={}", crate::monitorui::test(&app).await),
+            None,
+        ),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query),
         (Method::GET, "/map/events") if app.geo.enabled() => crate::views::map_events(&app, &query),
         (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query),
@@ -2080,7 +2090,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             Some(u) => {
                 let st = app.store.snapshot();
                 let sso = st.users.iter().any(|x| x.id == u && !x.oidc.is_empty());
-                crate::accountdel::page_for(&st, u, sso, query.get("m").map(String::as_str))
+                crate::accountdel::page_for(&app, &st, u, sso, query.get("m").map(String::as_str))
             }
             None => redirect("/settings", None),
         },

@@ -5,6 +5,7 @@ acme_email = "DEINE@MAIL"
 acme_directory = "staging"          # erst testen; zum Scharfschalten Zeile löschen
 dot_listen = "0.0.0.0:853"          # DoT für Android "Privater DNS"
 dot_domain = "dns.DOMAIN"
+# doq_listen = "0.0.0.0:853"       # DoQ (UDP). Nur nach Öffnen von UDP 853 in der Firewall
 public_host = "dns.DOMAIN"
 upstream = "https://dns.quad9.net/dns-query"
 data_dir = "/data"

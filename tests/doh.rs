@@ -1,4 +1,4 @@
-//! DoH und DoT mit einem lokalen HTTP-Upstream.
+//! DoH, DoT und DoQ mit einem lokalen HTTP-Upstream.
 use arc_swap::ArcSwap;
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::serialize::binary::BinDecodable;
@@ -63,6 +63,10 @@ async fn spawn_fake_upstream() -> String {
 
 async fn resolver(filter: Filter) -> Arc<Resolver> {
     let up = spawn_fake_upstream().await;
+    resolver_with(filter, up).await
+}
+
+async fn resolver_with(filter: Filter, up: String) -> Arc<Resolver> {
     let client = upstream::https_client();
     let log = Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into()));
     Arc::new(Resolver {
@@ -70,6 +74,7 @@ async fn resolver(filter: Filter) -> Arc<Resolver> {
         cache: Arc::new(ostrich::cache::Cache::new(100)),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
         rate: Default::default(),
+        check_memo: Default::default(),
         trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: ostrich::live::Live::new(
             ostrich::live::BlockResponse::NxDomain,
@@ -187,6 +192,17 @@ async fn blocks_and_passes() {
 }
 
 fn tls() -> (Arc<ostrich::tls::TlsSet>, tokio_rustls::TlsConnector) {
+    let (server, roots) = tls_parts();
+    let client =
+        rustls::ClientConfig::builder_with_provider(server.doh.load().crypto_provider().clone())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    (server, tokio_rustls::TlsConnector::from(Arc::new(client)))
+}
+
+fn tls_parts() -> (Arc<ostrich::tls::TlsSet>, rustls::RootCertStore) {
     use std::os::unix::fs::DirBuilderExt;
 
     let pair = rcgen::KeyPair::generate().unwrap();
@@ -205,14 +221,7 @@ fn tls() -> (Arc<ostrich::tls::TlsSet>, tokio_rustls::TlsConnector) {
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert.der().clone()).unwrap();
-    let server = Arc::new(server.unwrap());
-    let client =
-        rustls::ClientConfig::builder_with_provider(server.doh.load().crypto_provider().clone())
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-    (server, tokio_rustls::TlsConnector::from(Arc::new(client)))
+    (Arc::new(server.unwrap()), roots)
 }
 
 #[tokio::test]
@@ -391,4 +400,188 @@ async fn doh_prueft_parameter_und_groesse() {
     assert_eq!(c.get(&format!("{url}?dns={encoded}")).await.0, 400);
     assert_eq!(c.post(&url, large).await.0, 413);
     assert_eq!(log.recent(10).len(), 1);
+}
+
+/// Upstream, der auf jede Frage mit einer A-Antwort (93.184.216.34) antwortet, oder mit 503 (`ok` = false).
+async fn spawn_answering_upstream(ok: bool) -> String {
+    let l = listener().await;
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (s, _) = l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let svc = hyper::service::service_fn(move |r: Request<Incoming>| async move {
+                    let body = r.into_body().collect().await.unwrap().to_bytes();
+                    if !ok {
+                        return Ok::<_, std::convert::Infallible>(
+                            Response::builder()
+                                .status(503)
+                                .body(Full::new(Bytes::new()))
+                                .unwrap(),
+                        );
+                    }
+                    let mut out = body.to_vec();
+                    out[2] |= 0x80; // Antwort
+                    out[7] = 1; // ANCOUNT = 1
+                    out.extend([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 93, 184, 216, 34]);
+                    Ok(Response::new(Full::new(Bytes::from(out))))
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(s), svc)
+                    .await;
+            });
+        }
+    });
+    format!("http://{addr}/dns-query")
+}
+
+async fn serve_check(ok: bool) -> (String, reqwest_free::Client, Arc<QueryLog>) {
+    let up = spawn_answering_upstream(ok).await;
+    let res = resolver_with(Filter::default(), up).await;
+    let log = res.log.clone();
+    let l = listener().await;
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(net::serve(l, None, res));
+    (
+        format!("http://{addr}"),
+        reqwest_free::Client(upstream::https_client()),
+        log,
+    )
+}
+
+#[tokio::test]
+async fn ueberwachung_ende_zu_ende() {
+    let (base, c, log) = serve_check(true).await;
+    let (s, b) = c.get(&format!("{base}/dns-query/_check")).await;
+    assert_eq!(s, 200);
+    let t = String::from_utf8(b).unwrap();
+    assert!(
+        t.starts_with("dns ok ") && t.trim_end().ends_with(" ms"),
+        "{t}"
+    );
+    // Die Prüfung steht weder im Log noch in der Statistik.
+    assert!(log.recent(10).is_empty());
+}
+
+#[tokio::test]
+async fn ueberwachung_meldet_ausfall_mit_503() {
+    let (base, c, _) = serve_check(false).await;
+    let (s, b) = c.get(&format!("{base}/dns-query/_check")).await;
+    assert_eq!(s, 503);
+    let t = String::from_utf8(b).unwrap();
+    assert!(t.starts_with("dns fail: "), "{t}");
+    assert!(!t.contains("dns ok"));
+}
+
+#[tokio::test]
+async fn ueberwachung_antwort_ohne_adresse_ist_ein_fehler() {
+    // Der einfache Test-Upstream spiegelt nur die Frage, ohne Antwortteil.
+    let res = resolver(Filter::default()).await;
+    assert!(res.check().await.unwrap_err().contains("ohne Adresse"));
+}
+
+/// Ein echter QUIC-Client (quinn) gegen den DoQ-Server: Gerät per SNI, Länge davor, Entzug, Fehlerfälle.
+#[tokio::test]
+async fn doq_mit_echtem_quic_client() {
+    use ostrich::live::{hash_key, new_device_key};
+
+    let mut f = Filter::default();
+    f.deny.insert("block.test");
+    let res = resolver(f).await;
+    let key = new_device_key();
+    res.live.set_legacy(false);
+    res.live.set_keys(vec![(hash_key(&key), "radio".into())]);
+    let (server, roots) = tls_parts();
+    let endpoint = ostrich::doq::bind("127.0.0.1:0", &server).unwrap();
+    let addr = endpoint.local_addr().unwrap();
+    tokio::spawn(ostrich::doq::serve(
+        endpoint,
+        server.clone(),
+        res.clone(),
+        "dns.test".into(),
+    ));
+
+    let mut tls_cfg =
+        rustls::ClientConfig::builder_with_provider(server.doh.load().crypto_provider().clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    tls_cfg.alpn_protocols = vec![b"doq".to_vec()];
+    let quic = quinn::crypto::rustls::QuicClientConfig::try_from(tls_cfg).unwrap();
+    let mut client = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+    client.set_default_client_config(quinn::ClientConfig::new(Arc::new(quic)));
+
+    // Gültiger Schlüssel: geblockt und durchgelassen, mehrere Streams auf einer Verbindung.
+    let conn = client
+        .connect(addr, &format!("radio--{key}.dns.test"))
+        .unwrap()
+        .await
+        .unwrap();
+    for name in ["block.test", "example.org", "block.test"] {
+        let wire = query(name);
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        send.write_all(&(wire.len() as u16).to_be_bytes())
+            .await
+            .unwrap();
+        send.write_all(&wire).await.unwrap();
+        send.finish().unwrap();
+        let reply = tokio::time::timeout(std::time::Duration::from_secs(5), recv.read_to_end(4096))
+            .await
+            .expect("DoQ-Antwort fehlt")
+            .unwrap();
+        assert_eq!(
+            usize::from(u16::from_be_bytes([reply[0], reply[1]])),
+            reply.len() - 2
+        );
+        let msg = Message::from_bytes(&reply[2..]).unwrap();
+        let rcode = if name == "block.test" {
+            ResponseCode::NXDomain
+        } else {
+            ResponseCode::NoError
+        };
+        assert_eq!(msg.metadata.response_code, rcode, "{name}");
+    }
+    let log = res.log.recent(10);
+    assert_eq!(log.len(), 3);
+    assert!(log.iter().all(|e| e.device.as_deref() == Some("radio")));
+    assert_eq!(log[0].detail.proto, "DoQ");
+
+    // Falsche Länge ist ein Protokollverstoß: Verbindung wird geschlossen.
+    let (mut send, _recv) = conn.open_bi().await.unwrap();
+    send.write_all(&[0, 99, 1, 2, 3]).await.unwrap();
+    send.finish().unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), conn.closed())
+        .await
+        .expect("Verbindung bleibt offen");
+
+    // Falscher Schlüssel: Verbindung kommt zustande, wird aber sofort geschlossen, keine Antwort.
+    let bad = client
+        .connect(addr, "radio--falsch.dns.test")
+        .unwrap()
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), bad.closed())
+        .await
+        .expect("falscher Schlüssel bleibt verbunden");
+
+    // Entzug: eine offene Verbindung bekommt keine Antworten mehr.
+    let conn = client
+        .connect(addr, &format!("radio--{key}.dns.test"))
+        .unwrap()
+        .await
+        .unwrap();
+    res.live.set_keys(vec![]);
+    let wire = query("block.test");
+    let (mut send, mut recv) = conn.open_bi().await.unwrap();
+    send.write_all(&(wire.len() as u16).to_be_bytes())
+        .await
+        .unwrap();
+    send.write_all(&wire).await.unwrap();
+    send.finish().unwrap();
+    assert!(
+        recv.read_to_end(4096).await.is_err(),
+        "entzogener Schlüssel bekommt noch Antworten"
+    );
+    assert_eq!(res.log.recent(10).len(), 3);
 }

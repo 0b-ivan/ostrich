@@ -554,7 +554,6 @@ sichtbar	visible
 . Client-Secret:	. Client secret:
 . Die Seite lädt sich neu. Ostrich ist beim Neustart kurz nicht erreichbar, DNS-Anfragen kommen für ein paar Sekunden nicht durch.	. The page reloads itself. Ostrich is briefly unreachable during the restart, and DNS queries do not get through for a few seconds.
 . Diese Seite enthält den Schlüssel des Geräts. Gib den Link nicht weiter.	. This page contains the device's key. Do not share the link.
-. Mach das auf jedem Gerät, bevor du löschst:	. Do this on every device before you delete:
 . Werte aus:	. Values from:
 .env	.env
 : Steht in den Release-Notizen eine Änderung dort, vorher auf dem Server	: If the release notes mention a change there, first run this on the server:
@@ -605,13 +604,11 @@ Bereiche in Ostrich: <code>openid profile email groups</code>. Das Gruppen-Feld 
 Bereiche: openid, profile, email. Die Gruppen kommen als Feld <code>groups</code> im Bereich profile mit.	Scopes: openid, profile, email. The groups arrive as the field <code>groups</code> in the profile scope.
 Bestätigen	Confirm
 Betrüger registrieren Namen mit fremden Buchstaben, die wie lateinische aussehen (ein kyrillisches „а“ in apple.com). Ostrich blockt Namen, die Schriften mischen, nur aus Verwechslungs-Zeichen bestehen oder unsichtbare Zeichen enthalten. Normale Umlaut-Namen (bücher.de) und Namen rein in einer Schrift (пример.рф) bleiben frei. Im Log steht „idn-homograph“.	Fraudsters register names with foreign letters that look like Latin ones (a Cyrillic “а” in apple.com). Ostrich blocks names that mix scripts, consist only of look-alike characters or contain invisible characters. Normal names with umlauts (bücher.de) and names purely in one script (пример.рф) stay allowed. The log says “idn-homograph”.
-Browser, Linux und Router	Browser, Linux and router
 Client-ID	Client ID
 Client-ID und Secret kopieren.	Copy the client ID and secret.
 Client-Secret	Client secret
 Client-Typ: Vertraulich. Umleitungs-URI (Strict): <code>{R}</code>	Client type: Confidential. Redirect URI (Strict): <code>{R}</code>
 Clients → Create client → OpenID Connect. Client authentication: On, Standard flow: On.	Clients → Create client → OpenID Connect. Client authentication: On, Standard flow: On.
-Danach öffnest du eine beliebige Seite. Lädt sie, ist das Gerät abgemeldet.	Then open any web page. If it loads, the device is signed out.
 Das Gerät sendet keine Anfragen mehr. Prüfe, ob die Einrichtung noch aktiv ist.	The device no longer sends queries. Check whether the setup is still active.
 Das Secret ist zu lang (höchstens 500 Zeichen).	The secret is too long (at most 500 characters).
 Das hat nicht geklappt.	That did not work.
@@ -634,7 +631,6 @@ Der Update-Knopf ist aus: Der Updater-Container läuft nicht. Von Hand: im Verze
 Der Updater meldet seit über 15 Minuten keinen Fortschritt. Auf dem Server nachsehen:	The updater has reported no progress for over 15 minutes. Check on the server:
 Der eingetippte Name stimmt nicht. Nichts wurde gelöscht.	The name you typed does not match. Nothing was deleted.
 Der lokale Resolver kennt genug von deinem eigenen Verkehr und antwortet fast so schnell wie dein bisheriger Upstream. Mit Unbound sieht kein Anbieter mehr deine Domains. Fällt Unbound aus, antwortet der Upstream des Servers.	The local resolver knows enough of your own traffic and answers almost as fast as your current upstream. With Unbound, no provider sees your domains any more. If Unbound fails, the server's upstream answers.
-Die Ostrich-Einstellung ist ein Profil. iPhone/iPad: Einstellungen → Allgemein → VPN &amp; Geräteverwaltung → „Ostrich DNS“ → Profil entfernen. Mac: Systemeinstellungen → Datenschutz &amp; Sicherheit → Profile → „Ostrich DNS“ → Minus.	The Ostrich setting is a profile. iPhone/iPad: Settings → General → VPN &amp; Device Management → “Ostrich DNS” → Remove Profile. Mac: System Settings → Privacy &amp; Security → Profiles → “Ostrich DNS” → minus.
 Direkt-Weiterleitung abschalten	Switch off direct redirect
 Direkt-Weiterleitung einschalten	Switch on direct redirect
 Du bist per Passwort angemeldet. Melde dich einmal per SSO an (abmelden, „Mit SSO anmelden“), dann ist das Abschalten möglich. So ist sicher, dass SSO bei dir klappt.	You are signed in with a password. Sign in via SSO once (sign out, “Sign in with SSO”), then switching it off is possible. That way you know SSO works for you.
@@ -647,8 +643,6 @@ Ein Upstream antwortet nicht, Ostrich nutzt den Ausweichserver.	An upstream is n
 Einrichtung	Setup
 Einrichtung fehlt	Setup missing
 Einrichtungslink	Setup link
-Einstellungen → Netzwerk &amp; Internet → Privates DNS → „Aus“ oder „Automatisch“. Je nach Hersteller liegt es unter Verbindungen → Weitere Verbindungseinstellungen.	Settings → Network &amp; internet → Private DNS → “Off” or “Automatic”. Depending on the manufacturer it is under Connections → More connection settings.
-Einstellungen → Netzwerk &amp; Internet → WLAN oder Ethernet → Eigenschaften → DNS-Serverzuweisung → Bearbeiten → „Automatisch (DHCP)“. Hast du DNS über HTTPS von Hand eingetragen, entfernst du den Eintrag dort.	Settings → Network &amp; internet → Wi-Fi or Ethernet → Properties → DNS server assignment → Edit → “Automatic (DHCP)”. If you entered DNS over HTTPS by hand, remove the entry there.
 Entra meldet <code>amr</code> (pwd, mfa), die 2FA-Pflicht für Admin funktioniert. Back-Channel-Logout bietet Entra nicht an.	Entra reports <code>amr</code> (pwd, mfa), so required 2FA for admins works. Entra does not offer back-channel logout.
 Ersetzen	Replace
 Erst möglich, wenn SSO eingerichtet ist.	Only possible once SSO is set up.
@@ -661,8 +655,6 @@ Filter	Filter
 Frühere Geräte	Former devices
 Gefälschte Domains (IDN)	Fake domains (IDN)
 Gelöschte Profile	Deleted profiles
-Gerät(en) samt Schlüsseln und Einrichtungslinks, dein Log, deine Statistik, dein Foto und alle Sitzungen. Das lässt sich nicht rückgängig machen.	device(s) with their keys and setup links, your log, your statistics, your photo and all sessions. This cannot be undone.
-Geräte zuerst abmelden	Sign out devices first
 Gesetzt ✓	Set ✓
 Gespart (geschätzt)	Saved (estimated)
 Gezählt werden nur deine Geräte. Einzelne Domains findest du im Log.	Only your devices are counted. You find individual domains in the log.
@@ -700,7 +692,6 @@ Löscht dein Konto mit allen Profilen, Geräten, dem Log und der Statistik. Vorh
 Manche Tracker verstecken sich hinter einem harmlos aussehenden Namen der Webseite selbst (zum Beispiel stats.shop.de zeigt heimlich auf einen Werbedienst). Ostrich folgt der Namenskette und blockt, wenn am Ende ein Eintrag aus deinen Listen steht. Im Log steht dann „cname-tarnung“.	Some trackers hide behind a harmless-looking name on the website itself (for example stats.shop.de secretly points to an ad service). Ostrich follows the chain of names and blocks if an entry from your lists is at the end. The log then says “cname-tarnung”.
 Meine Geräte	My devices
 Meine Geräte nach Anfragen	My devices by queries
-Mit dem Konto verschwinden die Geräteschlüssel. Ein Gerät, das noch Ostrich als DNS hat, bekommt danach keine Antwort mehr und hat	The device keys disappear with the account. A device that still uses Ostrich as DNS then gets no answer any more and has
 Mitglieder werden Admin	Members become admin
 Mitglieder werden normale Nutzer mit eigenem Profil. Wer in keiner Gruppe steht, kommt nicht herein.	Members become normal users with their own profile. Anyone in no group does not get in.
 Name eines deiner Profile als Vorlage für das erste Profil des Nutzers (z. B. „Kind“). Persönliche Regeln und Zeitpläne gehen nie mit.	Name of one of your profiles as the template for the user's first profile (e.g. “Child”). Personal rules and schedules never come along.
@@ -737,7 +728,6 @@ Ostrich zeigt die Anmeldeseite gar nicht, sondern schickt gleich zum Anmeldeserv
 Ostrich –	Ostrich –
 Passwort-Login	Password login
 PowerShell als Administrator (setzt auch den DNS-Server der aktiven Adapter)	PowerShell as administrator (also sets the DNS server of the active adapters)
-Profil(en) samt Listen und Regeln,	profile(s) with their lists and rules,
 Profile und Geräte gehen an dich (Admin) über und filtern weiter.	Profiles and devices pass to you (admin) and keep filtering.
 Profile, Geräte samt Schlüsseln, Log, Statistik und Foto verschwinden. Die Geräte des Nutzers haben danach kein Internet mehr, bis er sie umstellt.	Profiles, devices with their keys, log, statistics and photo disappear. The user's devices then have no internet until they are switched over.
 Projekt anlegen, darin Rollen (z. B. ostrich-admin, ostrich-user) und eine Anwendung vom Typ Web. Authentifizierungsmethode: Post (Client-Secret im Body).	Create a project with roles in it (e.g. ostrich-admin, ostrich-user) and an application of type Web. Authentication method: Post (client secret in the body).
@@ -760,7 +750,6 @@ Speichern	Save
 Stand	As of
 Standard	Default
 Standort unbekannt.	Location unknown.
-Steht die Ostrich-Adresse in Chrome, Edge oder Firefox unter „Sicheres DNS“ („DNS über HTTPS“), auf „Aus“ oder auf den Standard stellen. Unter Linux den Eintrag in	If the Ostrich address is set in Chrome, Edge or Firefox under “Secure DNS” (“DNS over HTTPS”), set it to “Off” or to the default. On Linux remove the entry in
 Tarnnamen entlarven	Unmask disguised names
 Technik	Technical
 Tippe	Type
@@ -840,7 +829,6 @@ dieser Seite	this page
 docker compose logs updater	docker compose logs updater
 docker compose pull && docker compose up -d	docker compose pull && docker compose up -d
 email	email
-entfernen. Im Router die Ostrich-Adresse als DNS streichen.	. In the router, remove the Ostrich address as DNS.
 gesichert und das neue Image gestartet (etwa eine Minute). Wird die neue Version nicht gesund, geht der Updater von selbst auf	backed up and the new image started (about a minute). If the new version does not become healthy, the updater goes back by itself to
 git pull	git pull
 http://127.0.0.1:8090	http://127.0.0.1:8090
@@ -848,7 +836,6 @@ https://… so, wie sie der Anmeldeserver als OpenID-Konfiguration nennt	https:/
 iPhone, iPad und Mac	iPhone, iPad and Mac
 in	in
 kein Foto	no photo
-kein Internet	no internet
 leer = groups	empty = groups
 leer = oben angezeigte Adresse	empty = address shown above
 leer = openid profile email	empty = openid profile email
@@ -856,7 +843,6 @@ liegt in	is in
 locale	locale
 läuft:	is running:
 melden)	claim)
-mit	with
 mit Geräteschlüsseln (als Hash). Vertraulich	with device keys (as hashes). Confidential
 mit Passwort-Hashes. Vertraulich	with password hashes. Confidential
 mit Regeln, Listen, Kategorien, Diensten, Sicherer Suche, Zeitplänen	with rules, lists, categories, services, safe search, schedules
@@ -914,3 +900,124 @@ Werbung, Tracker und Schadsoftware. Mit Schutz vor DNS-Rebinding.	Ads, trackers 
 {0} in 7 Tagen	{0} in 7 days
  auf {0}	 to {0}
 Statistik ({0} Anfragen), Verlauf der Karte, Query-Log ({1} Einträge, {2} auf der Platte) und die Cache-Sicherung	Statistics ({0} queries), map history, query log ({1} entries, {2} on disk) and the cache backup
+14 und 3 Tage vorher. Die Erneuerung läuft von selbst ab 30 Tagen vor Ablauf; wer die Meldung bekommt, hat ein Problem mit ihr.	14 and 3 days ahead. Renewal runs by itself from 30 days before expiry; if you get this message, renewal has a problem.
+Anfragegrenze greift auffällig	Rate limit is kicking in a lot
+Antwort „200 dns ok 23 ms“ heißt: alles in Ordnung. Bei einem Fehler kommt 503 mit dem Grund. Ein Ergebnis gilt 10 Sekunden, häufigeres Abfragen belastet den Upstream nicht. Kuma prüft dabei auch, wann das Zertifikat abläuft („Zertifikatsablauf-Benachrichtigung“ im Monitor).	The answer “200 dns ok 23 ms” means all is well. On a failure you get 503 with the reason. A result is kept for 10 seconds, so querying more often does not load the upstream. Kuma can also watch when the certificate expires (“Certificate Expiry Notification” in the monitor).
+Auf ntfy.sh ist das Topic das einzige Passwort: Wer es kennt, liest und schreibt mit. Nimm ein langes, zufälliges. In der ntfy-App dasselbe Topic abonnieren.	On ntfy.sh the topic is the only password: anyone who knows it can read and write. Use a long, random one. Subscribe to the same topic in the ntfy app.
+Benachrichtigungen	Notifications
+Blockliste „{0}“ nicht geladen	Blocklist “{0}” not loaded
+Der Upstream oder das Ausweichziel antwortet auf zwei Prüfungen im Abstand von einer Minute nicht, und die Entwarnung, wenn er wieder da ist.	The upstream or the fallback does not answer two checks one minute apart, and the all-clear when it is back.
+Die Meldungen nennen nie Domains aus deinem Log, nur Upstream-Hosts, Listennamen und Versionen. Topic, Token und Webhook-Adresse stehen nicht in der Sicherungsdatei und werden hier nie wieder angezeigt.	Messages never name domains from your log, only upstream hosts, list names and versions. Topic, token and webhook address are not in the backup file and are never shown again here.
+Die automatische Erneuerung hat nicht geklappt. Sieh im Log des Containers nach Zeilen mit „acme:“ und prüfe das Cloudflare-Token.	Automatic renewal did not work. Look for lines with “acme:” in the container log and check the Cloudflare token.
+Eine Blockliste ließ sich nicht herunterladen oder lesen.	A blocklist could not be downloaded or read.
+Einmal je Version, solange die Prüfung auf neue Versionen an ist.	Once per version, as long as the check for new versions is on.
+Für DoT zusätzlich ein Monitor vom Typ „TCP-Port“:	For DoT, add a monitor of type “TCP Port”:
+Hostname	Hostname
+Intervall	Interval
+Lege in Uptime Kuma einen Monitor vom Typ „HTTP(s) - Keyword“ an. Der Aufruf schickt eine echte DNS-Anfrage (example.com) durch die Upstream-Kette, am Cache vorbei, ohne Log und Statistik. So fällt auch ein Fehler im Reverse-Proxy, im Zertifikat oder beim Upstream auf, nicht nur ein toter Prozess.	Create a monitor of type “HTTP(s) - Keyword” in Uptime Kuma. The call sends a real DNS query (example.com) through the upstream chain, bypassing the cache, without log or statistics. That way a fault in the reverse proxy, the certificate or the upstream shows up, not just a dead process.
+Listen-Update fehlgeschlagen	List update failed
+Läuft Uptime Kuma auf demselben Server wie Ostrich, merkt es einen Serverausfall nicht, denn dann fällt es mit aus. Betreibe den Monitor dann zusätzlich von einem anderen Ort aus. Uptime Kuma kann seine Meldungen selbst an ntfy schicken, das Topic dafür richtest du in Kuma unter „Benachrichtigungen“ ein.	If Uptime Kuma runs on the same server as Ostrich, it does not notice a server outage because it goes down with it. Then also run a monitor from somewhere else. Uptime Kuma can send its own alerts to ntfy; you set up the topic for that in Kuma under “Notifications”.
+Mehr als 1000 verworfene Anfragen in 5 Minuten.	More than 1000 dropped queries in 5 minutes.
+Neue Version	New version
+Nichts eingerichtet: Trage ein Topic oder eine Webhook-Adresse ein.	Nothing set up: enter a topic or a webhook address.
+Nichts gespeichert: Das Token darf nur sichtbare Zeichen ohne Leerzeichen enthalten.	Nothing saved: the token may only contain visible characters without spaces.
+Nichts gespeichert: Das Topic darf nur Buchstaben, Ziffern, „-“ und „_“ enthalten (höchstens 64 Zeichen).	Nothing saved: the topic may only contain letters, digits, “-” and “_” (64 characters at most).
+Nichts gespeichert: Der ntfy-Server braucht eine Adresse mit http:// oder https://, ohne Benutzername.	Nothing saved: the ntfy server needs an address with http:// or https://, without a user name.
+Nichts gespeichert: Die Webhook-Adresse braucht http:// oder https://, ohne Benutzername.	Nothing saved: the webhook address needs http:// or https://, without a user name.
+Ostrich beantwortet Anfragen wieder über den eingestellten Upstream.	Ostrich answers queries through the configured upstream again.
+Ostrich meldet sich auf dem Handy, wenn etwas schiefgeht: Upstream fällt aus, Zertifikat läuft ab, Blockliste lässt sich nicht laden. Per ntfy (kostenlos, ohne Konto, auch selbst zu hosten) und per Webhook für alles andere.	Ostrich tells you on your phone when something goes wrong: upstream goes down, certificate is about to expire, a blocklist cannot be loaded. Through ntfy (free, no account, can also be self-hosted) and through a webhook for everything else.
+Schlüsselwort	Keyword
+Sprache der Meldungen	Language of the messages
+Testmeldung ist raus. Das Ergebnis steht unter „Zuletzt zugestellt“.	Test message sent. The result is under “Recently delivered”.
+Testmeldung von Ostrich	Test message from Ostrich
+Token entfernen	Remove token
+Upstream fällt aus oder kommt zurück	Upstream goes down or comes back
+Upstream wieder erreichbar	Upstream reachable again
+Vorschlag	Suggestion
+Was gemeldet wird	What is reported
+Webhook entfernen	Remove webhook
+Webhook-Adresse (optional)	Webhook address (optional)
+Wenn du das liest, funktioniert die Benachrichtigung.	If you are reading this, notifications work.
+Wichtig:	Important:
+Zertifikat ist abgelaufen	Certificate has expired
+Zertifikat läuft bald ab	Certificate expires soon
+Zertifikat läuft in {0} Tagen ab	Certificate expires in {0} days
+Zuletzt zugestellt	Recently delivered
+[ Testmeldung senden ]	[ Send test message ]
+angekommen	delivered
+gesetzt ({0}), leer lassen = behalten	set ({0}), leave empty to keep
+gesetzt, leer lassen = behalten	set, leave empty to keep
+https://… (JSON per POST)	https://… (JSON via POST)
+leer = ntfy aus	empty = ntfy off
+ntfy-Server (leer = ntfy.sh)	ntfy server (empty = ntfy.sh)
+ntfy-Topic	ntfy topic
+ntfy-Zugriffstoken (optional)	ntfy access token (optional)
+nur für geschützte Server	only for protected servers
+{0} Anfragen in {1} Minuten verworfen. Ein Client oder Gerät schickt zu viel. Im Log steht der Grund „rate-limit“.	{0} queries dropped in {1} minutes. A client or device sends too much. The log shows the reason “rate-limit”.
+Überwachung	Monitoring
+Überwachung mit Uptime Kuma	Monitoring with Uptime Kuma
+. Für das Handy ohne Zusatz-App bleiben DoH (iOS) und DoT (Android). Fällt UDP 853 in einem Netz weg, geht DoQ dort nicht.	. For a phone without an extra app, DoH (iOS) and DoT (Android) remain. If UDP 853 is blocked in a network, DoQ does not work there.
+: weder iOS, Android noch Windows oder systemd-resolved. Es braucht einen Client, der DoQ kann, zum Beispiel die AdGuard-Apps (als „Eigener DNS-Server“),	: neither iOS, Android, Windows nor systemd-resolved. It needs a client that speaks DoQ, for example the AdGuard apps (as “Custom DNS server”),
+DoQ (DNS über QUIC)	DoQ (DNS over QUIC)
+DoQ läuft auf UDP-Port 853 und ist schneller beim Verbindungsaufbau, aber	DoQ runs on UDP port 853 and connects faster, but
+DoQ-Adresse	DoQ address
+dnsproxy	dnsproxy
+kdig +quic	kdig +quic
+kein Betriebssystem unterstützt es von Haus aus	no operating system supports it out of the box
+oder zum Testen	or for testing
+Upstream	Upstream
+Zertifikat	Certificate
+Version	Version
+Systemstatus	System status
+Noch nichts zugestellt.	Nothing delivered yet.
+Alles in Ordnung, nichts zu tun.	All good, nothing to do.
+keiner erreichbar	none reachable
+Ausweichserver {0} aktiv, der erste antwortet nicht	Fallback server {0} active, the first does not answer
+{0} geladen, {1} Einträge	{0} loaded, {1} entries
+nicht geladen: {0}	not loaded: {0}
+abgelaufen am {0}	expired on {0}
+gültig bis {0} (noch {1} Tage)	valid until {0} ({1} days left)
+{0}, eine neuere ist verfügbar	{0}, a newer one is available
+{0}, aktuell	{0}, up to date
+Benachrichtigungen sind eingerichtet.	Notifications are set up.
+Benachrichtigungen sind aus. Ostrich kann dir Ausfälle per ntfy oder Webhook aufs Handy schicken.	Notifications are off. Ostrich can send outages to your phone via ntfy or a webhook.
+[ Benachrichtigungen einrichten ]	[ Set up notifications ]
+1 Gerät	1 device
+1 Profil	1 profile
+{0} Geräte	{0} devices
+{0} Profile	{0} profiles
+Alle Geräte sind still. Du kannst gefahrlos löschen.	All devices are silent. You can delete safely.
+Auf „Aus“ oder den Standard stellen, wenn dort die Ostrich-Adresse steht.	Set it to “Off” or the default if the Ostrich address is entered there.
+Bei „DNS-Serverzuweisung“ auf Bearbeiten gehen und „Automatisch (DHCP)“ wählen.	Under “DNS server assignment” choose Edit and select “Automatic (DHCP)”.
+Danach holen sich die Geräte im Netz wieder den Standard.	After that the devices on the network get the default again.
+Deine Geräte	Your devices
+Den Ostrich-Eintrag in	Remove the Ostrich entry in
+oder im	or in
+entfernen.	.
+Dienst neu starten oder die Verbindung neu aufbauen.	Restart the service or reconnect.
+Du hast keine Geräte.	You have no devices.
+Einstellungen → Allgemein → VPN &amp; Geräteverwaltung öffnen.	Open Settings → General → VPN &amp; Device Management.
+Einstellungen → Netzwerk &amp; Internet → Privates DNS öffnen (je nach Hersteller unter Verbindungen → Weitere Verbindungseinstellungen).	Open Settings → Network &amp; internet → Private DNS (depending on the manufacturer under Connections → More connection settings).
+Einstellungen → Netzwerk &amp; Internet → WLAN oder Ethernet → Eigenschaften öffnen.	Open Settings → Network &amp; internet → Wi-Fi or Ethernet → Properties.
+Hast du DNS über HTTPS von Hand eingetragen, den Eintrag dort entfernen.	If you entered DNS over HTTPS by hand, remove that entry there.
+Im Router die Ostrich-Adresse als DNS-Server streichen.	Remove the Ostrich address as DNS server in the router.
+In Chrome, Edge oder Firefox die Einstellung „Sicheres DNS“ („DNS über HTTPS“) öffnen.	In Chrome, Edge or Firefox open the “Secure DNS” (“DNS over HTTPS”) setting.
+Linux	Linux
+Router und Netzwerk	Router and network
+Systemeinstellungen → Datenschutz &amp; Sicherheit → Profile öffnen.	Open System Settings → Privacy &amp; Security → Profiles.
+Trotzdem löschen	Delete anyway
+Weitere Anleitungen	More guides
+[ Neu prüfen ]	[ Check again ]
+dein Log, deine Statistik, dein Foto und alle Sitzungen. Das lässt sich nicht rückgängig machen.	your log, your statistics, your photo and all sessions. This cannot be undone.
+fragt noch Ostrich ({0})	still asking Ostrich ({0})
+hat noch nie gefragt	has never asked
+samt Listen und Regeln	with lists and rules
+samt Schlüsseln und Einrichtungslinks	with keys and setup links
+still seit {0}	silent for {0}
+„Aus“ oder „Automatisch“ wählen.	Choose “Off” or “Automatic”.
+„Ostrich DNS“ antippen, dann „Profil entfernen“.	Tap “Ostrich DNS”, then “Remove Profile”.
+„Ostrich DNS“ wählen und auf das Minus klicken.	Select “Ostrich DNS” and click the minus.
+{0} Geräte fragen noch Ostrich. Mit dem Konto verschwinden die Schlüssel, danach haben sie <b>kein Internet</b>. Melde sie zuerst ab, dann zeigt dir „Neu prüfen“ sie als still.	{0} devices still ask Ostrich. With the account the keys disappear, after that they have <b>no internet</b>. Remove them first, then “Check again” shows them as silent.
+. Melde es zuerst ab, dann zeigt dir „Neu prüfen“ es als still.	. Remove it first, then “Check again” shows it as silent.
+1 Gerät fragt noch Ostrich. Mit dem Konto verschwinden die Schlüssel, danach hat es	1 device still asks Ostrich. With the account the keys disappear, after that it has
+kein Internet	no internet

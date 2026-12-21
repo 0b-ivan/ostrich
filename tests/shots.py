@@ -205,7 +205,7 @@ def seed_and_shoot(admin, doh, password, ads_file):
         time.sleep(1)
         pages = [("start", "/start"), ("log", "/log"), ("karte", "/map"), ("statistik", "/stats?tage=7"), ("geraete", "/setup"),
                  ("profile", "/profiles"), ("listen", "/lists"), ("sicherung", "/backup"), ("regeln", "/rules?p=kinder"), ("nutzer", "/users"),
-                 ("einstellungen", "/settings")]
+                 ("einstellungen", "/settings"), ("ueberwachung", "/monitor")]
         for name, path in pages:
             page.goto(admin + path)
             page.wait_for_timeout(1500)

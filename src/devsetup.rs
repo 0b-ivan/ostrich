@@ -3,7 +3,7 @@
 use crate::admin::esc;
 use crate::app::App;
 use crate::i18n::{tx, txf, txh};
-use crate::views::{doh_address, dot_hostname};
+use crate::views::{doh_address, doq_address, dot_hostname};
 use std::net::IpAddr;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -126,6 +126,9 @@ fn table(app: &App) -> String {
                 }
                 if a.dot > 0 {
                     p.push("DoT");
+                }
+                if a.doq > 0 {
+                    p.push("DoQ");
                 }
                 if a.dns > 0 {
                     p.push("DNS");
@@ -431,6 +434,13 @@ pub fn guide(
                 "<p class=\"mute\">Gilt nur für diesen Browser, nicht für andere Programme.</p>",
             ));
         }
+    }
+    if os != Os::Browser
+        && let Some(q) = doq_address(app, slug, name)
+    {
+        o.push_str(&txh("<h2>DoQ (DNS über QUIC)</h2>"));
+        o.push_str(&val(tx("DoQ-Adresse"), &q));
+        o.push_str(&txh("<p class=\"mute\">DoQ läuft auf UDP-Port 853 und ist schneller beim Verbindungsaufbau, aber <b>kein Betriebssystem unterstützt es von Haus aus</b>: weder iOS, Android noch Windows oder systemd-resolved. Es braucht einen Client, der DoQ kann, zum Beispiel die AdGuard-Apps (als „Eigener DNS-Server“), <code>dnsproxy</code> oder zum Testen <code>kdig +quic</code>. Für das Handy ohne Zusatz-App bleiben DoH (iOS) und DoT (Android). Fällt UDP 853 in einem Netz weg, geht DoQ dort nicht.</p>"));
     }
     o.push_str("<script src=\"/static/copy.js\" defer></script>");
     o
