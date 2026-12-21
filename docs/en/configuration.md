@@ -30,7 +30,7 @@ All options are commented in `deploy/ostrich.example.toml`. Values you change in
 | `rate_limit_ip`, `rate_limit_device` | 100, 100 | queries per second per client address or per device (briefly up to double); above that Ostrich answers REFUSED. 0 = off |
 | `admin_listen`, `admin_user` | `127.0.0.1:8080`, `admin` | admin interface with password login (several addresses possible) |
 | `api_token` | empty = off | bearer token of the REST API, at least 32 characters |
-| `metrics_token` | empty = off | bearer token for `/metrics` |
+| `metrics_token` | empty = off | bearer token for `/metrics` and `/live.json` |
 | `timezone` | `TZ` or UTC | time zone for log and statistics, e.g. `Europe/Berlin` |
 | `log_mode`, `log_retention_days`, `log_ring` | `alles` (all), 7, 2000 | scope (`aus` off / `geblockt` blocked / `alles` all), retention, RAM buffer |
 | `public_host`, `public_port` | – / automatic | host name and port of the displayed DoH address. Automatic: the port of `listen` only for `0.0.0.0`/`::`, otherwise 443 (behind a reverse proxy). Set it with `public_port`. |

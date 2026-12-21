@@ -46,7 +46,6 @@ Anfragen	Requests
 Anfragen heute	Requests today
 Anfragen im Log	Requests in the log
 Anfragen und Geblocktes im Zeitverlauf	Requests and blocked requests over time
-Anfragen ·	requests ·
 Angefragt von	Requested by
 Anleitung mit deiner DoH-Adresse für iPhone, Android, Windows, Linux und Browser.	Instructions with your DoH address for iPhone, Android, Windows, Linux and browsers.
 Anmelden	Sign in
@@ -406,7 +405,6 @@ dot_domain	dot_domain
 dot_listen	dot_listen
 eintragen. Bei „DNS-Verschlüsselung“ sollte jetzt „Nur verschlüsselt (DNS über HTTPS)“ stehen.	as the preferred DNS server. “DNS encryption” should now read “Encrypted only (DNS over HTTPS)”.
 geblockt (	blocked (
-geblockt heute	blocked today
 gerade eben	just now
 gesperrt außer	blocked except
 gesperrt nur	blocked only
@@ -1024,3 +1022,32 @@ kein Internet	no internet
 Was neu ist	What is new
 auf GitHub	on GitHub
 Keine Beschreibung.	No description.
+/ Min	/ min
+Aktive Geräte	Active devices
+Aktive Nutzer	Active users
+Alle Nutzer	All users
+Anfragen mit Standort ·	Requests with a location ·
+Anfragen pro Minute	Requests per minute
+Anfragen pro Minute (Mittel der letzten 5 Minuten)	Requests per minute (average of the last 5 minutes)
+Anfragen und Geblocktes der letzten 24 Stunden	Requests and blocked in the last 24 hours
+Antwortzeit (p95)	Response time (p95)
+Aus: Setze metrics_token in der Konfiguration (mindestens 32 zufällige Zeichen), dann steht der Endpunkt bereit. Es ist dasselbe Token wie für /metrics.	Off: set metrics_token in the configuration (at least 32 random characters) and the endpoint is ready. It is the same token as for /metrics.
+Blocklisten-Einträge	Blocklist entries
+Blockquote	Block rate
+Deine Geräte heute	Your devices today
+Ein zweiter Monitor vom Typ „HTTP(s) - Json Query“ liefert Alarme aus den Live-Zahlen: Anfragen pro Minute, aktive Geräte und Nutzer, Blockquote. Kuma zeigt dazu nur grün oder rot, den Verlauf siehst du in der Statistik von Ostrich.	A second monitor of type “HTTP(s) - Json Query” raises alerts from the live numbers: requests per minute, active devices and users, block rate. Kuma only shows green or red for it; the history is in Ostrich’s statistics.
+Erwarteter Wert	Expected value
+Für &lt;metrics_token&gt; setzt du das Token aus deiner Konfiguration ein. Es steht aus Sicherheitsgründen nicht auf dieser Seite. Weitere Abfragen: block_rate_pct &lt; 60 (Blockquote der letzten 24 Stunden) oder queries_per_min &gt; 0. Die Antwort enthält nur Zahlen (queries_per_min, active_devices, devices_total, active_users, users_total, queries_24h, blocked_24h, block_rate_pct), keine Domains und keine Namen.	Replace &lt;metrics_token&gt; with the token from your configuration. For security it is not shown on this page. Other queries: block_rate_pct &lt; 60 (block rate of the last 24 hours) or queries_per_min &gt; 0. The response contains numbers only (queries_per_min, active_devices, devices_total, active_users, users_total, queries_24h, blocked_24h, block_rate_pct), no domains and no names.
+Geräte insgesamt	Devices in total
+Geräte mit Anfrage in den letzten 5 Minuten	Devices with a request in the last 5 minutes
+Jetzt	Now
+Letzte 24 Stunden	Last 24 hours
+Live-Zahlen für Uptime Kuma	Live numbers for Uptime Kuma
+Mittel der letzten 5 Minuten	Average of the last 5 minutes
+Nur meine Geräte	My devices only
+Nutzer mit Anfrage in den letzten 5 Minuten	Users with a request in the last 5 minutes
+Protokolle	Protocols
+geblockt heute (ohne Standort)	blocked today (no location)
+von {0}	of {0}
+{0} Anfragen in 24 Stunden	{0} requests in 24 hours
+· letzte 5 Minuten	· last 5 minutes

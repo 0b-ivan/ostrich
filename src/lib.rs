@@ -33,6 +33,7 @@ pub mod inspect;
 pub mod jwt;
 pub mod lists;
 pub mod live;
+pub mod livestats;
 pub mod logdb;
 pub mod mapdata;
 pub mod mapdata_fine;

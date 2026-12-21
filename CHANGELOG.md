@@ -5,6 +5,16 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Statistik: Oben steht jetzt „Jetzt“ mit Live-Kacheln (Anfragen pro Minute, aktive Geräte, Blockquote der letzten 24 Stunden; beim Admin auch aktive Nutzer), die sich alle 10 Sekunden von selbst auffrischen. Nutzer sehen nur ihre eigenen Geräte samt 24-Stunden-Verlauf, der Admin alle Nutzer und zusätzlich eine Reihe nur für seine Geräte. Die Auswahl ist serverseitig (ein Test prüft, dass ein Nutzer nie fremde Zahlen sieht). Der Verlauf je Nutzer kommt aus neuen Stundenzählern je Gerät, für Zeit vor dem Update ist er leer.
+- `GET /live.json`: globale Live-Zahlen für den Uptime-Kuma-Monitor „HTTP(s) - Json Query“ (gleiches `metrics_token`, nur Zahlen). Die Seite „Überwachung“ zeigt die fertigen Angaben zum Kopieren. `/metrics` hat neu `ostrich_queries_per_minute`, `ostrich_active_devices`, `ostrich_devices`, `ostrich_active_users`.
+- Karte: Das Server-Feld zeigt Nutzern allgemeine Kenndaten (Upstream erreichbar, Laufzeit, Version, Protokolle, Blocklisten-Einträge) und ihre eigenen Zahlen heute (Anfragen, Geblocktes, Antwortzeit Median und p95), nichts von anderen Nutzern.
+
+### Behoben
+- Karte: „1.252 Anfragen · 1.261 geblockt heute“ las sich, als wären mehr Anfragen geblockt als gestellt. Die erste Zahl zählt nur Anfragen mit Standort, geblockte haben keinen. Beschriftet jetzt als „Anfragen mit Standort“ und „geblockt heute (ohne Standort)“.
+- Karte, Server-Feld für Nutzer: kein Leerraum und keine Trennlinie mehr über der Überschrift.
+- Karte: Die Legende und „Mehr“ standen ohne Abstand in einer Zeile, jetzt untereinander.
+
 ## [0.12.1] - 2026-12-21
 
 ### Hinzugefügt

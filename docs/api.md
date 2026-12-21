@@ -111,7 +111,8 @@ Im Container: `docker compose exec -e OSTRICH_TOKEN=... ostrich ostrich ctl rule
 ## Monitoring
 
 - `GET /healthz` auf dem DoH-Port: 200 `ok`, oder 503 `upstream down`, solange alle Upstreams nach Fehlern zurückgestellt sind. Die Abfrage selbst testet keinen Upstream. Auf dem Admin-Port meldet `/healthz` nur, ob der Prozess antwortet. Für die externe Überwachung zusätzlich eine DNS-Anfrage mit erwarteter Antwort prüfen.
-- `GET /metrics` auf dem Admin-Port im Prometheus-Format, nur mit `metrics_token` als Bearer (sonst 404). Enthält Tageszähler (Anfragen, Blocks, Cache-Treffer, Upstream-Fehler, veraltet gelieferte, vorab erneuerte, Fehler im Hintergrund) und die Einträge je Liste.
+- `GET /metrics` auf dem Admin-Port im Prometheus-Format, nur mit `metrics_token` als Bearer (sonst 404). Enthält Tageszähler (Anfragen, Blocks, Cache-Treffer, Upstream-Fehler, veraltet gelieferte, vorab erneuerte, Fehler im Hintergrund) und die Einträge je Liste, dazu Live-Werte: `ostrich_queries_per_minute`, `ostrich_active_devices`, `ostrich_devices`, `ostrich_active_users` (aktiv = Anfrage in den letzten 5 Minuten).
+- `GET /live.json` auf dem Admin-Port: globale Live-Zahlen als JSON für den Uptime-Kuma-Monitor „HTTP(s) - Json Query“, gleiches `metrics_token` als Bearer (sonst 404). Nur Zahlen: `queries_per_min`, `active_devices`, `devices_total`, `active_users`, `users_total`, `queries_24h`, `blocked_24h`, `block_rate_pct`. Kuma-Abfrage zum Beispiel `active_devices > 0` mit erwartetem Wert `true`. Fertige Angaben stehen auf der Seite „Überwachung“.
 - `ostrich_response_duration_seconds` zeigt die heutigen Antwortzeiten getrennt nach `source="cache"` und `source="upstream"`. Die Eimer sind kumulativ, der letzte (`+Inf`) entspricht `_count`. Die Statistik speichert keine exakte Summe, deshalb fehlt `_sum`. Tageswechsel gemäß `timezone`.
 - Die Statistik-Seite zeigt Upstream-Zustand und Antwortzeiten.
 

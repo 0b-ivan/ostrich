@@ -165,6 +165,27 @@ pub fn page_html(app: &App, q: &HashMap<String, String>) -> Resp {
     b.push_str(&val(tx("Schlüsselwort"), "dns ok"));
     b.push_str(&val(tx("Intervall"), "60"));
     b.push_str(&txh("<p class=\"mute\">Antwort „200 dns ok 23 ms“ heißt: alles in Ordnung. Bei einem Fehler kommt 503 mit dem Grund. Ein Ergebnis gilt 10 Sekunden, häufigeres Abfragen belastet den Upstream nicht. Kuma prüft dabei auch, wann das Zertifikat abläuft („Zertifikatsablauf-Benachrichtigung“ im Monitor).</p>"));
+    // Live-Zahlen als zweiter Monitor: Alarm bei „keine aktiven Geräte“ oder zu hoher Blockquote.
+    b.push_str(&txh("<h2>Live-Zahlen für Uptime Kuma</h2><p class=\"mute\">Ein zweiter Monitor vom Typ „HTTP(s) - Json Query“ liefert Alarme aus den Live-Zahlen: Anfragen pro Minute, aktive Geräte und Nutzer, Blockquote. Kuma zeigt dazu nur grün oder rot, den Verlauf siehst du in der Statistik von Ostrich.</p>"));
+    if app.cfg.metrics_token.is_empty() {
+        b.push_str(&format!(
+            "<p class=\"notice\">{}</p>",
+            tx("Aus: Setze metrics_token in der Konfiguration (mindestens 32 zufällige Zeichen), dann steht der Endpunkt bereit. Es ist dasselbe Token wie für /metrics.")
+        ));
+    } else {
+        b.push_str(&val(tx("Typ"), "HTTP(s) - Json Query"));
+        b.push_str(&val("URL", &format!("{base}/live.json")));
+        b.push_str(&val(
+            "Header",
+            r#"{"Authorization": "Bearer <metrics_token>"}"#,
+        ));
+        b.push_str(&val("Json Query", "active_devices > 0"));
+        b.push_str(&val(tx("Erwarteter Wert"), "true"));
+        b.push_str(&format!(
+            "<p class=\"mute\">{}</p>",
+            tx("Für &lt;metrics_token&gt; setzt du das Token aus deiner Konfiguration ein. Es steht aus Sicherheitsgründen nicht auf dieser Seite. Weitere Abfragen: block_rate_pct &lt; 60 (Blockquote der letzten 24 Stunden) oder queries_per_min &gt; 0. Die Antwort enthält nur Zahlen (queries_per_min, active_devices, devices_total, active_users, users_total, queries_24h, blocked_24h, block_rate_pct), keine Domains und keine Namen.")
+        ));
+    }
     let c = &app.cfg;
     if !c.dot_listen.is_empty() && !c.dot_domain.is_empty() {
         let port = c.dot_listen.rsplit_once(':').map_or("853", |(_, p)| p);

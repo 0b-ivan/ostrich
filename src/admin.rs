@@ -23,6 +23,7 @@ const LOGJS: &[u8] = include_bytes!("../assets/log.js");
 const COPYJS: &[u8] = include_bytes!("../assets/copy.js");
 const AUTOJS: &[u8] = include_bytes!("../assets/auto.js");
 const FOLDJS: &[u8] = include_bytes!("../assets/fold.js");
+const LIVEJS: &[u8] = include_bytes!("../assets/live.js");
 const BACKUPJS: &[u8] = include_bytes!("../assets/backup.js");
 const WORDMARK: &[u8] = include_bytes!("../assets/wordmark.svg");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.svg");
@@ -593,10 +594,8 @@ mod metrics_tests {
     }
 }
 
-/// Prometheus-Text. Nur mit gesetztem `metrics_token` und passendem `Authorization: Bearer`,
-/// weil der Admin-Port hinter einem öffentlichen Proxy hängen kann. Die Tageszähler fallen um
-/// Mitternacht (Zeitzone der Statistik) auf 0.
-fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
+/// Prüft `Authorization: Bearer <metrics_token>` in konstanter Zeit. Ohne gesetztes Token immer falsch.
+fn metrics_authorized(app: &App, req: &Request<Incoming>) -> bool {
     let want = app.cfg.metrics_token.as_bytes();
     let got = req
         .headers()
@@ -604,14 +603,46 @@ fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    if want.is_empty()
-        || !(want.len() == got.len()
-            && want
-                .iter()
-                .zip(got.bytes())
-                .fold(0u8, |a, (x, y)| a | (x ^ y))
-                == 0)
-    {
+    !want.is_empty()
+        && want.len() == got.len()
+        && want
+            .iter()
+            .zip(got.bytes())
+            .fold(0u8, |a, (x, y)| a | (x ^ y))
+            == 0
+}
+
+/// Globale Live-Zahlen als JSON für den Uptime-Kuma-Monitor „HTTP(s) - Json Query“. Gleiches Token wie `/metrics`,
+/// keine Domains, keine Namen von Nutzern oder Geräten, nur Zahlen.
+fn live_json(app: &App, req: &Request<Incoming>) -> Resp {
+    if !metrics_authorized(app, req) {
+        return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n");
+    }
+    let n = crate::livestats::numbers(
+        &app.store.snapshot(),
+        &app.stats,
+        now_secs(),
+        &crate::livestats::Scope::All,
+    );
+    let body = format!(
+        "{{\"queries_per_min\":{:.1},\"active_devices\":{},\"devices_total\":{},\"active_users\":{},\"users_total\":{},\"queries_24h\":{},\"blocked_24h\":{},\"block_rate_pct\":{:.1}}}\n",
+        n.per_min,
+        n.active_devices,
+        n.devices_total,
+        n.active_users,
+        n.users_total,
+        n.queries_24h,
+        n.blocked_24h,
+        n.block_pct()
+    );
+    resp(StatusCode::OK, "application/json", body.into_bytes())
+}
+
+/// Prometheus-Text. Nur mit gesetztem `metrics_token` und passendem `Authorization: Bearer`,
+/// weil der Admin-Port hinter einem öffentlichen Proxy hängen kann. Die Tageszähler fallen um
+/// Mitternacht (Zeitzone der Statistik) auf 0.
+fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
+    if !metrics_authorized(app, req) {
         return resp(StatusCode::NOT_FOUND, "text/plain", "not found\n");
     }
     let now = now_secs();
@@ -648,6 +679,38 @@ fn metrics(app: &App, req: &Request<Incoming>) -> Resp {
     }
     let (cache, upstream) = app.stats.latency_hists(now, 1);
     latency_metrics(&mut o, &cache, &upstream);
+    let n = crate::livestats::numbers(
+        &app.store.snapshot(),
+        &app.stats,
+        now,
+        &crate::livestats::Scope::All,
+    );
+    for (name, help, v) in [
+        (
+            "queries_per_minute",
+            tx("Anfragen pro Minute (Mittel der letzten 5 Minuten)"),
+            format!("{:.1}", n.per_min),
+        ),
+        (
+            "active_devices",
+            tx("Geräte mit Anfrage in den letzten 5 Minuten"),
+            n.active_devices.to_string(),
+        ),
+        (
+            "devices",
+            tx("Geräte insgesamt"),
+            n.devices_total.to_string(),
+        ),
+        (
+            "active_users",
+            tx("Nutzer mit Anfrage in den letzten 5 Minuten"),
+            n.active_users.to_string(),
+        ),
+    ] {
+        o.push_str(&format!(
+            "# HELP ostrich_{name} {help}\n# TYPE ostrich_{name} gauge\nostrich_{name} {v}\n"
+        ));
+    }
     o.push_str("# HELP ostrich_list_entries Einträge je Blockliste (0 = Fehler)\n# TYPE ostrich_list_entries gauge\n");
     for l in app.list_status.lock().unwrap().iter() {
         let n = if l.error.is_some() { 0 } else { l.entries };
@@ -736,6 +799,9 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
     if path == "/metrics" {
         return metrics(&app, &req);
     }
+    if path == "/live.json" {
+        return live_json(&app, &req);
+    }
     if let Some(f) = path.strip_prefix("/static/") {
         let (ct, b): (&str, &[u8]) = match f {
             "ostrich.css" => ("text/css", CSS),
@@ -746,6 +812,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             "copy.js" => ("application/javascript", COPYJS),
             "auto.js" => ("application/javascript", AUTOJS),
             "fold.js" => ("application/javascript", FOLDJS),
+            "live.js" => ("application/javascript", LIVEJS),
             "backup.js" => ("application/javascript", BACKUPJS),
             "wordmark.svg" => ("image/svg+xml", WORDMARK),
             "favicon.svg" => ("image/svg+xml", FAVICON),
@@ -1401,6 +1468,11 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             None,
         ),
         (Method::GET, "/stats") => crate::views::stats_page(&app, &query),
+        (Method::GET, "/stats/live") => resp(
+            StatusCode::OK,
+            "text/html; charset=utf-8",
+            crate::views::live_fragment(&app, now_secs()).into_bytes(),
+        ),
         (Method::GET, "/map/events") if app.geo.enabled() => crate::views::map_events(&app, &query),
         (Method::GET, "/map") if app.geo.enabled() => crate::views::map_page(&app, &query),
         (Method::POST, "/settings/save") => {

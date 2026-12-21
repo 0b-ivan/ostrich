@@ -87,6 +87,95 @@ fn dual(f: impl Fn(f64) -> String) -> String {
     )
 }
 
+/// Eine Reihe Live-Kacheln für einen Ausschnitt. `users`: auch aktive Nutzer zeigen (nur beim Admin über alle).
+fn live_kpis(n: &crate::livestats::Numbers, users: bool) -> String {
+    let mut o = String::from("<div class=\"kpis\">");
+    o.push_str(&kpi(
+        &crate::i18n::dec(format!("{:.1}", n.per_min)),
+        tx("/ Min"),
+        tx("Anfragen pro Minute"),
+        tx("Mittel der letzten 5 Minuten"),
+    ));
+    o.push_str(&kpi(
+        &num(n.active_devices as u64),
+        "",
+        tx("Aktive Geräte"),
+        &txf("von {0}", &[&num(n.devices_total as u64)]),
+    ));
+    if users {
+        o.push_str(&kpi(
+            &num(n.active_users as u64),
+            "",
+            tx("Aktive Nutzer"),
+            &txf("von {0}", &[&num(n.users_total as u64)]),
+        ));
+    }
+    let rate = pct(n.blocked_24h, n.queries_24h);
+    o.push_str(&kpi(
+        rate.trim_end_matches(" %"),
+        "%",
+        tx("Blockquote"),
+        &txf("{0} Anfragen in 24 Stunden", &[&num(n.queries_24h)]),
+    ));
+    o.push_str("</div>");
+    o
+}
+
+/// Live-Kacheln als Fragment (`/stats/live`, das Skript ersetzt es alle 10 Sekunden). Ein Nutzer sieht nur seine
+/// eigenen Geräte. Der Admin sieht alle und, sobald es Nutzer gibt, zusätzlich eine Reihe nur für seine Geräte.
+pub(crate) fn live_fragment(app: &App, now: u64) -> String {
+    use crate::livestats::{Scope, numbers};
+    let st = app.store.snapshot();
+    let who = crate::admin::who();
+    let own = numbers(&st, &app.stats, now, &Scope::of(who.as_deref()));
+    if who.is_some() {
+        return live_kpis(&own, false);
+    }
+    let all = numbers(&st, &app.stats, now, &Scope::All);
+    if st.users.is_empty() {
+        return live_kpis(&all, false);
+    }
+    format!(
+        "<h3>{t1}</h3>{}<h3>{t2}</h3>{}",
+        live_kpis(&all, true),
+        live_kpis(&own, false),
+        t1 = tx("Alle Nutzer"),
+        t2 = tx("Nur meine Geräte")
+    )
+}
+
+/// Abschnitt „Jetzt“: Live-Kacheln und, wenn gewünscht, der 24-Stunden-Verlauf des eigenen Ausschnitts.
+fn live_section(app: &App, now: u64, with_chart: bool) -> String {
+    use crate::livestats::{Scope, series};
+    let mut b = txh("<h2>Jetzt <span class=\"mute\">· letzte 5 Minuten</span></h2>");
+    b.push_str(&format!(
+        "<div id=\"live\" data-url=\"/stats/live\">{}</div>",
+        live_fragment(app, now)
+    ));
+    if with_chart {
+        let who = crate::admin::who();
+        let scope = match who.as_deref() {
+            Some(u) => Scope::of(Some(u)),
+            None => Scope::All,
+        };
+        let pts = series(&app.store.snapshot(), &app.stats, now, &scope);
+        b.push_str(&format!(
+            "<h2>{t1} <span class=\"mute\">{t2}</span></h2>",
+            t1 = tx("Letzte 24 Stunden"),
+            t2 = tx("· grau alle, weiß geblockt")
+        ));
+        b.push_str(&dual(|w| {
+            crate::charts::requests(
+                &pts,
+                tx("Anfragen und Geblocktes der letzten 24 Stunden"),
+                w,
+            )
+        }));
+    }
+    b.push_str("<script src=\"/static/live.js\" defer></script>");
+    b
+}
+
 pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let days: u64 = match q.get("tage").map(String::as_str) {
         Some("7") => 7,
@@ -118,6 +207,15 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
         t3 = tx("7 Tage"),
         t4 = tx("30 Tage")
     );
+    body.push_str(&live_section(app, now, false));
+    body.push_str(&format!(
+        "<h2>{}</h2>",
+        match days {
+            1 => tx("Heute"),
+            7 => tx("7 Tage"),
+            _ => tx("30 Tage"),
+        }
+    ));
     // Vier große Kennzahlen. Cache-Quote: Anteil der Anfragen ohne Block, die aus dem Cache kamen (nie über 100 %).
     let answered = d.total.saturating_sub(d.blocked);
     let mut both = hc.clone();
@@ -267,6 +365,15 @@ fn stats_member(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Resp {
         t3 = tx("7 Tage"),
         t4 = tx("30 Tage")
     );
+    body.push_str(&live_section(app, now, true));
+    body.push_str(&format!(
+        "<h2>{}</h2>",
+        match days {
+            1 => tx("Heute"),
+            7 => tx("7 Tage"),
+            _ => tx("30 Tage"),
+        }
+    ));
     let mut rows: Vec<(String, crate::stats::DevAgg)> = st
         .devices
         .iter()
@@ -447,6 +554,83 @@ fn duration_text(secs: u64) -> String {
             &[&(secs / 86400), &(secs % 86400 / 3600)],
         ),
     }
+}
+
+/// Infofeld zum Server-Punkt für Nutzer: allgemeine Kenndaten des Servers und Zahlen der eigenen Geräte. Nichts
+/// von anderen Nutzern (kein Cache-Zähler, keine Ressourcen, keine Listen im Einzelnen).
+fn server_panel_member(
+    app: &App,
+    now: u64,
+    close: &str,
+    place: &str,
+    mine: &std::collections::HashSet<String>,
+) -> String {
+    let c = &app.cfg;
+    let mut o = format!(
+        "<div class=\"panel\"><div class=\"row\"><h2>{t1}</h2><a class=\"btn sm\" href=\"{close}\">{t2}</a></div><p>{place}</p>",
+        t1 = tx("Ostrich-Server"),
+        t2 = tx("[ Schließen ]")
+    );
+    let mut protos = vec!["DoH"];
+    if !c.dot_listen.is_empty() {
+        protos.push("DoT");
+    }
+    if !c.doq_listen.is_empty() {
+        protos.push("DoQ");
+    }
+    let up = app.upstream.status_full();
+    let state = match up.iter().find(|t| t.active) {
+        Some(t) => match t.ms {
+            Some(m) => format!("{} · {m} ms", tx("erreichbar")),
+            None => tx("erreichbar").to_string(),
+        },
+        None => tx("ausgefallen").to_string(),
+    };
+    let total: usize = app
+        .list_status
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.error.is_none())
+        .map(|l| l.entries)
+        .sum();
+    o.push_str("<h3>Server</h3>");
+    o.push_str(&kv(&[
+        (state, tx("Upstream")),
+        (
+            duration_text(crate::sysinfo::uptime().as_secs()),
+            tx("Laufzeit"),
+        ),
+        (crate::VERSION.to_string(), tx("Version")),
+        (protos.join(" · "), tx("Protokolle")),
+        (num(total as u64), tx("Blocklisten-Einträge")),
+    ]));
+    // Eigene Zahlen heute: nur Geräte dieses Nutzers.
+    let devs = app.stats.devices(now, 1);
+    let (mut q, mut b, mut hist) = (0u64, 0u64, vec![]);
+    for a in devs
+        .iter()
+        .filter(|(n, _)| mine.contains(n.as_str()))
+        .map(|(_, a)| a)
+    {
+        q += a.q;
+        b += a.blocked;
+        if hist.len() < a.hist.len() {
+            hist.resize(a.hist.len(), 0);
+        }
+        for (x, y) in hist.iter_mut().zip(&a.hist) {
+            *x += y;
+        }
+    }
+    o.push_str(&format!("<h3>{}</h3>", tx("Deine Geräte heute")));
+    o.push_str(&kv(&[
+        (num(q), tx("Anfragen")),
+        (format!("{} ({})", num(b), pct(b, q)), tx("Geblockt")),
+        (ms_text(quantile_us(&hist, 0.5)), tx("Antwortzeit (Median)")),
+        (ms_text(quantile_us(&hist, 0.95)), tx("Antwortzeit (p95)")),
+    ]));
+    o.push_str("</div>");
+    o
 }
 
 /// Infofeld zum Server-Punkt auf der Karte: Cache, Ressourcen des Prozesses, Upstream, Listen.
@@ -986,15 +1170,12 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
             t1 = tx("[ Im Log zeigen ]")
         ));
     } else if sel_server {
-        if mine.is_some() {
-            body.push_str(&format!(
-                "<div class=\"panel\"><div class=\"row\"><h2>{t1}</h2><a class=\"btn sm\" href=\"{}\">{t2}</a></div><p>{}</p></div>",
-                mk(view, false),
-                server.as_ref().map_or_else(
-                    || tx("Standort unbekannt.").to_string(),
-                    |s| txf("Standort: {0}.", &[&esc(&s.name)])
-                ), t1 = tx("Ostrich-Server"), t2 = tx("[ Schließen ]")
-            ));
+        if let Some(m) = &mine {
+            let place = server.as_ref().map_or_else(
+                || tx("Standort unbekannt.").to_string(),
+                |s| txf("Standort: {0}.", &[&esc(&s.name)]),
+            );
+            body.push_str(&server_panel_member(app, now, &mk(view, false), &place, m));
         } else {
             body.push_str(&server_panel(app, now, &mk(view, false)));
         }
@@ -1058,8 +1239,8 @@ pub fn map_content(app: &App, q: &HashMap<String, String>, path: &str, embedded:
         "<p class=\"mute\">{} {t1} {} {t2}</p><h2>{t3}</h2>",
         num(located),
         num(blocked_today),
-        t1 = tx("Anfragen ·"),
-        t2 = tx("geblockt heute"),
+        t1 = tx("Anfragen mit Standort ·"),
+        t2 = tx("geblockt heute (ohne Standort)"),
         t3 = tx("Länder")
     ));
     let by_cc = top_by(ev.iter().map(|e| e.target.cc_str().to_string()), 15);
