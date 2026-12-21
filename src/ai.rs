@@ -1076,6 +1076,12 @@ async fn step(app: &std::sync::Arc<App>) -> u64 {
             if let Err(e) = a {
                 eprintln!("ki: {e}");
             }
+            eprintln!(
+                "ki: {} Domains eingeordnet ({} gesendet), {tokens} Token, {}",
+                entries.iter().filter(|(_, e)| e.known).count(),
+                batch.len(),
+                dollars(micro)
+            );
             if total > batch.len() { 30 } else { IDLE }
         }
         Err(e) => {
@@ -1089,7 +1095,11 @@ async fn step(app: &std::sync::Arc<App>) -> u64 {
                 rt.pause_until = now + wait;
                 wait
             };
-            eprintln!("ki: {e}");
+            eprintln!(
+                "WARNUNG ki: Anfrage an {} ({}) fehlgeschlagen: {e}. Nächster Versuch in {wait} s.",
+                url_host(&eff.url),
+                eff.model
+            );
             let _ = ai.save(&[]);
             wait
         }
