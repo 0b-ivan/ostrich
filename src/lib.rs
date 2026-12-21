@@ -17,6 +17,7 @@ pub mod auth;
 pub mod avatar;
 pub mod backup;
 pub mod backupui;
+pub mod blockrec;
 pub mod cache;
 pub mod catalog;
 pub mod charts;

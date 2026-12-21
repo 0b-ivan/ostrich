@@ -1145,3 +1145,7 @@ nicht in der Liste	not in the list
 oder Modell-ID von Hand	or model ID by hand
 {0} Modelle, Preise in $ je 1 Mio. Token (Eingabe / Ausgabe), geladen {1}.	{0} models, prices in $ per 1M tokens (input / output), loaded {1}.
 – Modell wählen –	– Choose a model –
+Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. „Blocken“ trägt sie als Sperre in dieses Profil ein, „Behalten“ erlaubt sie weiter und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.	According to the services database these domains belong to advertising, web analytics or telemetry, and your devices were allowed to reach them. “Block” adds them as a block rule to this profile; “Keep” leaves them allowed and will not suggest them again. You can change either later under Rules.
+[ Behalten ]	[ Keep ]
+[ Blocken ]	[ Block ]
+Block-Empfehlungen für „{1}“ ({0})	Block suggestions for “{1}” ({0})

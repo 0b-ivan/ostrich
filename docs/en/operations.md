@@ -127,6 +127,17 @@ With `doq_listen = "0.0.0.0:853"` and `dot_domain` Ostrich listens on UDP 853 (R
 - **Turning it off:** empty `doq_listen` and restart. There is deliberately no switch in the UI, same as for DoT.
 - **Monitoring:** Uptime Kuma has no UDP monitor; the DoH check (`/dns-query/_check`) covers Ostrich, not the firewall rule for UDP 853.
 
+## Block suggestions
+
+Ostrich suggests to every user which allowed domains they should block. A suggestion appears when a device has requested a domain at least 3 times in the log, it was not blocked, and the services database (AdGuard companiesdb, see [Configuration](configuration.md)) lists it as advertising, web analytics, telemetry or app analytics. The suggestions are shown per profile under “Notices” (bell) with company, purpose, number of requests and device.
+
+- “Block” adds the domain (with its subdomains) as a block rule to exactly this profile. “Keep” remembers the rejection, the domain will not come back for this profile. Ostrich never changes anything by itself.
+- Everyone only sees suggestions for their own profiles, built from the requests of their own devices. The admin sees those for their own profiles, never those of users. Only the admin changes child profiles, so Ostrich suggests nothing there.
+- Domains with a rule in the profile (allow or block, also as parent or subdomain) do not appear. Without a log (mode “off” or “blocked only”) there are no suggestions, and none without a loaded services database (`services_db = false`).
+- The selection only follows the database, not the AI classification. False hits are possible (some services need their telemetry domain), which is why the user decides.
+
+![Block suggestions on the desktop](../img/en/block-empfehlungen.png)
+
 ## Own resolver (Unbound)
 
 By default Ostrich asks a DoH provider (Quad9) that sees every domain. The Compose file therefore also starts Unbound, a local recursive resolver with DNSSEC. It only listens on `127.0.0.1:5335`, its configuration is in `deploy/unbound/unbound.conf`.

@@ -997,7 +997,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
         {
             return resp(StatusCode::FORBIDDEN, "text/plain", format!("{m}\n"));
         }
-        let scoped_page = ["/rules", "/lists", "/security"]
+        let scoped_page = ["/rules", "/lists", "/security", "/recs"]
             .iter()
             .any(|b| path == *b || path.starts_with(&format!("{b}/")));
         if pid.is_empty() && scoped_page {
@@ -1393,9 +1393,14 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             let _ = app.store.update(|s| {
                 if !s.dismissed.contains(&id) {
                     s.dismissed.push(id.clone());
-                    let n = s.dismissed.len();
-                    if n > 50 {
-                        s.dismissed.drain(..n - 50);
+                    // Abgelehnte Block-Empfehlungen (`blk:`) haben ihre eigene Grenze und zählen hier nicht mit.
+                    let own: Vec<usize> = (0..s.dismissed.len())
+                        .filter(|i| !s.dismissed[*i].starts_with("blk:"))
+                        .collect();
+                    if own.len() > 50 {
+                        for i in own[..own.len() - 50].iter().rev() {
+                            s.dismissed.remove(*i);
+                        }
                     }
                 }
             });
@@ -1752,6 +1757,30 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             });
             app.apply_rules();
             go(back)
+        }
+        (Method::POST, "/recs/block") | (Method::POST, "/recs/keep") => {
+            // Block-Empfehlung annehmen („Blocken“: Sperre im Profil) oder ablehnen („Behalten“).
+            let Some(domain) = normalize_pattern(f("domain")) else {
+                return redirect("/notices", None);
+            };
+            if path == "/recs/block" {
+                let _ = app.store.update(|s| {
+                    let rules = &mut s.profile_mut(&pid).rules;
+                    if !rules.iter().any(|r| r.pattern == domain) {
+                        rules.push(Rule {
+                            kind: RuleKind::Deny,
+                            pattern: domain.clone(),
+                        });
+                    }
+                });
+                app.apply_rules();
+            } else {
+                let id = crate::blockrec::kept_id(&pid, &domain);
+                let _ = app
+                    .store
+                    .update(|s| crate::blockrec::remember_kept(&mut s.dismissed, id.clone()));
+            }
+            redirect("/notices", None)
         }
         (Method::POST, "/rules/del") => {
             let p = f("pattern").to_string();

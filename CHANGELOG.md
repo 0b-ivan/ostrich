@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Block-Empfehlungen für alle Nutzer: Unter „Meldungen“ (Glocke) schlägt Ostrich je Profil Domains vor, die ein Gerät mindestens 3-mal aufgerufen hat, die durchgelassen wurden und laut Dienste-Datenbank (companiesdb) zu Werbung, Webanalyse, Telemetrie oder App-Analyse gehören, mit Firma, Zweck, Aufrufen und Gerät. „Blocken“ trägt eine Sperre in genau dieses Profil ein, „Behalten“ merkt sich die Ablehnung (eigene Grenze von 500 gemerkten Ablehnungen, die ältesten fallen heraus). Jeder sieht nur Vorschläge für die eigenen Profile aus den eigenen Geräten, Kinderprofile bekommen keine. Neue Adressen: `POST /recs/block`, `POST /recs/keep`. Ohne Log oder ohne Dienste-Datenbank gibt es keine Vorschläge. Die Unbound-Empfehlung je Profil gab es für Nutzer schon, sie bleibt unverändert.
+
 ### Behoben
 - Profil-Auswahl in der Geräte-Tabelle: kein grauer Tipp-Kasten mehr auf Touch-Geräten, Auswahlliste im Panel-Stil, Fokusrahmen liegt innen statt als Kasten um die Zeile.
 
