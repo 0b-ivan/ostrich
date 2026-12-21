@@ -894,9 +894,7 @@ mod tests {
         // alg „none“ und andere Verfahren werden abgelehnt
         let h = URL_SAFE_NO_PAD.encode(br#"{"alg":"none"}"#);
         let p = URL_SAFE_NO_PAD.encode(claims().to_string());
-        assert!(
-            check_id_token(&format!("{h}.{p}."), "", &geheim, iss, "cid", "n1", 1000).is_err()
-        );
+        assert!(check_id_token(&format!("{h}.{p}."), "", &geheim, iss, "cid", "n1", 1000).is_err());
     }
 
     #[test]
