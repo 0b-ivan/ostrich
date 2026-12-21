@@ -238,3 +238,12 @@ details.notes h4{margin:12px 0 4px;font-size:.75rem;text-transform:uppercase;let
 
 table.plist td{vertical-align:top}table.plist td a{text-decoration:none}table.plist td a:hover{text-decoration:underline}table.plist .w{text-align:right}.show-s{display:none;font-size:.8rem}@media(max-width:640px){.show-s{display:block}}
 .fields.ren select{max-width:100%}@media(max-width:640px){.fields.ren label{width:100%}.fields.ren select{width:100%}}
+section.ai h2{margin-top:32px}section.ai .state{margin:8px 0}
+.fields.stack{max-width:640px}.fields.stack>label>input{width:100%}
+.fields.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;max-width:640px;align-items:end}.fields.grid input{width:100%}.fields.grid .actions{grid-column:1/-1}
+form.inline{display:inline}section.ai table.plist td input{width:8em;min-height:36px;text-align:right}
+section.ai .actions{margin:12px 0}
+@media(max-width:640px){.fields.grid{grid-template-columns:minmax(0,1fr)}section.ai table.plist td input{width:6em}}
+section.ai table.plist td:first-child{white-space:nowrap}@media(max-width:640px){section.ai table.status td:first-child{width:auto;white-space:normal}section.ai table.status td{padding-right:8px}}
+main p:has(>a.btn:only-child)+p.mute{margin-top:12px}main h2+p.mute+.actions{margin-top:12px}
+@media(max-width:640px){section.ai table.status,section.ai table.status tbody{display:block}section.ai table.status tr{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}section.ai table.status td{display:block;padding:0;border:0;overflow-wrap:normal;word-break:normal}section.ai table.status td:last-child{text-align:right}}

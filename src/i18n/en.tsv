@@ -1060,7 +1060,6 @@ Cookie-Einwilligung	Cookie consent
 Das Log nennt zu vielen Domains Dienst, Firma und Zweck. Quellen: {0} eigene Beschriftungen und die Firmendaten der {1} (CC BY-SA 4.0) mit {2} Domains. Die Anzeige ändert keinen Filter.	The log names the service, company and purpose for many domains. Sources: {0} own labels and the company data of {1} (CC BY-SA 4.0) with {2} domains. The display does not change any filter.
 Das Log nennt zu {0} Domains Dienst, Firma und Zweck aus eigenen Beschriftungen. Die Firmendaten sind aus (`services_db = false`).	The log names the service, company and purpose for {0} domains from own labels. The company data is off (`services_db = false`).
 Dienst	Service
-Dienste im Log	Services in the log
 Domains in der Warteschlange	Domains in the queue
 E-Mail	Email
 Einordnung durch	Classified by
@@ -1068,7 +1067,6 @@ Erweiterungen	Extensions
 Fehler heute	Errors today
 Firma	Company
 Gespeicherte Einordnungen	Stored classifications
-Gestoppt (Not-Aus)	Stopped (kill switch)
 Hosting	Hosting
 KI-Einordnung	AI classification
 KI-Vermutung, nicht geprüft	AI guess, not verified
@@ -1086,40 +1084,64 @@ Token im Monat	Tokens this month
 Webanalyse	Web analytics
 Werbung	Advertising
 Zweck	Purpose
-[ KI stoppen ]	[ Stop AI ]
-[ KI wieder starten ]	[ Start AI again ]
 [ KI-Einordnungen löschen ]	[ Delete AI classifications ]
 eigene Beschriftung	own label
 {0} von {1}	{0} of {1}
 Besitzer	Owner
 ← Alle Profile	← All profiles
 Anfragen pro Tag	Requests per day
-Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt, nur die letzten vier Zeichen. Der Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang.	The key is stored in a file with permissions 0600 in the data directory (not encrypted, like the SSO secret) and is never shown again, only its last four characters. The key from .env (OSTRICH_AI_KEY) takes precedence.
-Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen, im Log mit „(KI)“ markiert. Sie ändern keinen Filter. Kosten meldet OpenRouter in US-Dollar. Sie werden dem Nutzer zugeschrieben, dessen Anfragen die Einordnung ausgelöst haben. Ist sein Monatsbudget aufgebraucht, werden seine neuen Domains nicht mehr eingeordnet, vorhandene Einordnungen sieht er weiter. Das Tageslimit gilt pro Tag (UTC), das Monatsbudget pro Kalendermonat (UTC).	The AI only receives registrable domains (e.g. signal.org), never device, time or user, and only from devices whose log you may see. Its answers are guesses, marked “(AI)” in the log. They never change a filter. OpenRouter reports costs in US dollars. They are charged to the user whose requests triggered the classification. Once their monthly budget is used up, their new domains are no longer classified; existing classifications stay visible to them. The daily limit applies per day (UTC), the monthly budget per calendar month (UTC).
 Dieser Monat	This month
 Eigenes Budget in $	Own budget in $
-Endpunkt (OpenAI-kompatibel)	Endpoint (OpenAI-compatible)
-KI einrichten	Set up AI
-KI-Einordnung einschalten	Enable AI classification
-KI-Einordnung: aus. Sie ordnet Domains ein, die keine Quelle kennt. Gesendet werden nur Domainnamen, die KI sperrt nie.	AI classification: off. It classifies domains that no source knows. Only domain names are sent, and the AI never blocks anything.
 KI-Verbrauch	AI usage
 Kosten	Cost
 Kosten heute	Cost today
 Kosten im Monat	Cost this month
 Kosten laut OpenRouter in US-Dollar (kostenlose Modelle: $0). Budgets und Schalter stehen in den Einstellungen.	Costs as reported by OpenRouter in US dollars (free models: $0). Budgets and the switch are in the settings.
-Monatsbudget erreicht	Monthly budget reached
-Monatsbudget gesamt in $ (leer = ohne Grenze)	Total monthly budget in $ (empty = no limit)
-Monatsbudget je Nutzer in $ (Vorgabe, leer = ohne Grenze)	Monthly budget per user in $ (default, empty = no limit)
-Neuer Schlüssel	New key
-OpenRouter-Schlüssel	OpenRouter key
 Token	Tokens
 Token pro Tag	Tokens per day
 Verbrauch der KI-Einordnung, die durch deine Geräte ausgelöst wurde. Ist dein Budget aufgebraucht, werden neue unbekannte Domains nicht mehr eingeordnet.	Usage of the AI classification triggered by your devices. Once your budget is used up, new unknown domains are no longer classified.
-[ KI-Einstellungen speichern ]	[ Save AI settings ]
 [ Schlüssel löschen ]	[ Delete key ]
-[ Schlüssel speichern ]	[ Save key ]
 aus der Umgebung (.env), hat Vorrang	from the environment (.env), takes precedence
 aus ostrich.toml	from ostrich.toml
 gesetzt	set
 nicht gesetzt	not set
 {0} von ${1}	{0} of ${1}
+An, aber Modell fehlt	On, but no model set
+Das Tageslimit gilt pro Tag, das Monatsbudget pro Kalendermonat (jeweils UTC). Beträge in US-Dollar, leer = ohne Grenze.	The daily limit applies per day, the monthly budget per calendar month (both UTC). Amounts in US dollars, empty = no limit.
+Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen und im Log mit „(KI)“ markiert.	The AI only receives registrable domains (e.g. signal.org), never device, time or user, and only from devices whose log you may see. Its answers are guesses and marked “(AI)” in the log.
+Die Kosten gehen an den Nutzer, dessen Geräte die Anfragen zur Domain stellen. Ist sein Monatsbudget aufgebraucht, werden seine neuen Domains nicht mehr eingeordnet, vorhandene Einordnungen sieht er weiter. Leeres Feld = Vorgabe von oben.	Costs are charged to the user whose devices request the domain. Once their monthly budget is used up, their new domains are no longer classified; existing classifications stay visible to them. Empty field = default from above.
+Endpunkt	Endpoint
+Gestoppt: Monatsbudget erreicht	Stopped: monthly budget reached
+KI	AI
+KI und Dienste	AI and services
+Limits und Budgets	Limits and budgets
+Monatsbudget gesamt ($)	Total monthly budget ($)
+Monatsbudget je Nutzer ($, Vorgabe)	Monthly budget per user ($, default)
+Neuen Schlüssel einfügen (leer = behalten)	Paste a new key (empty = keep)
+Ordnet Domains ein, die keine Quelle kennt. Gesendet werden nur Domainnamen, die KI sperrt nie.	Classifies domains that no source knows. Only domain names are sent, and the AI never blocks anything.
+Pausiert (Not-Aus)	Paused (kill switch)
+Quellen	Sources
+Schlüssel	Key
+Verbrauch	Usage
+Verbrauch und Budget je Nutzer	Usage and budget per user
+[ Ausschalten ]	[ Turn off ]
+[ Einschalten ]	[ Turn on ]
+[ Fortsetzen ]	[ Resume ]
+[ Pausieren (Not-Aus) ]	[ Pause (kill switch) ]
+z. B. meta-llama/llama-3.3-70b-instruct:free	e.g. meta-llama/llama-3.3-70b-instruct:free
+Alle, nach Preis	All, by price
+Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt. Ein Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang. Die Empfehlung ist eine Faustregel nach Preis und Modellfamilie, keine Qualitätsmessung.	The key is stored in a file with permissions 0600 in the data directory (not encrypted, like the SSO secret) and is never shown again. A key from .env (OSTRICH_AI_KEY) takes precedence. The recommendation is a rule of thumb by price and model family, not a quality measurement.
+Eigener Endpunkt	Custom endpoint
+Empfohlen: günstig, reicht für Domains	Recommended: cheap, enough for domains
+Kostenlos (mit strengem Tageslimit)	Free (with a strict daily limit)
+Mit einem OpenRouter-Schlüssel (sk-or-…) ist der Endpunkt automatisch OpenRouter. Ein eigenes Ollama trägst du unter „Eigener Endpunkt“ ein, es braucht keinen Schlüssel.	With an OpenRouter key (sk-or-…) the endpoint is OpenRouter automatically. Enter your own Ollama under “Custom endpoint”; it needs no key.
+Modellliste geladen.	Model list loaded.
+Modellliste konnte nicht geladen werden:	The model list could not be loaded:
+Noch keine Modellliste geladen.	No model list loaded yet.
+OpenRouter (automatisch)	OpenRouter (automatic)
+[ Modelle neu laden ]	[ Reload models ]
+kostenlos	free
+nicht in der Liste	not in the list
+oder Modell-ID von Hand	or model ID by hand
+{0} Modelle, Preise in $ je 1 Mio. Token (Eingabe / Ausgabe), geladen {1}.	{0} models, prices in $ per 1M tokens (input / output), loaded {1}.
+– Modell wählen –	– Choose a model –

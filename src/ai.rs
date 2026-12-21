@@ -21,6 +21,7 @@ use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Einträge ohne Ergebnis werden nach so vielen Tagen erneut gefragt.
+pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
 const SETTINGS_FILE: &str = "ai-settings.json";
 
 const RETRY_UNKNOWN_DAYS: u64 = 30;
@@ -103,6 +104,110 @@ pub struct Use {
     pub domains: u32,
 }
 
+/// Ein Modell aus der Liste des Anbieters (`GET …/models`). Preise in US-Dollar je 1 Mio. Token, `None` = unbekannt.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub prompt: Option<f64>,
+    pub completion: Option<f64>,
+    pub context: u64,
+}
+
+impl Model {
+    pub fn free(&self) -> bool {
+        self.prompt == Some(0.0) && self.completion == Some(0.0)
+    }
+}
+
+/// Modellliste lesen (OpenRouter-Format, Ollama liefert nur `id`). Nur Modelle, die Text ausgeben.
+pub fn parse_models(body: &str) -> Result<Vec<Model>, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("keine JSON-Antwort: {e}"))?;
+    let data = v
+        .get("data")
+        .and_then(|d| d.as_array())
+        .ok_or("Antwort ohne Modellliste")?;
+    let price = |m: &serde_json::Value, k: &str| {
+        m.pointer(&format!("/pricing/{k}"))
+            .and_then(|p| {
+                p.as_str()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .or_else(|| p.as_f64())
+            })
+            .filter(|p| p.is_finite() && *p >= 0.0)
+            .map(|p| p * 1e6)
+    };
+    let mut out: Vec<Model> = data
+        .iter()
+        .filter_map(|m| {
+            let id = m.get("id")?.as_str()?.trim();
+            if id.is_empty() || id.len() > 200 || id.contains("embed") {
+                return None;
+            }
+            if let Some(mo) = m.pointer("/architecture/modality").and_then(|x| x.as_str())
+                && !mo.ends_with("->text")
+            {
+                return None;
+            }
+            Some(Model {
+                id: id.to_string(),
+                name: clean(m.get("name").and_then(|n| n.as_str()).unwrap_or(id)),
+                prompt: price(m, "prompt"),
+                completion: price(m, "completion"),
+                context: m
+                    .get("context_length")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out.dedup_by(|a, b| a.id == b.id);
+    Ok(out)
+}
+
+/// Empfehlung für die Domain-Einordnung: günstig, ausreichend Kontext, bekannte Modellfamilie, keine Vorschau-
+/// oder Denkmodelle. Das ist eine Faustregel, keine Messung der Qualität.
+pub fn recommended(models: &[Model]) -> Vec<&Model> {
+    const FAMILIES: &[&str] = &[
+        "gemini-2",
+        "gemini-flash",
+        "gpt-4o-mini",
+        "gpt-4.1-mini",
+        "gpt-4.1-nano",
+        "gpt-5-mini",
+        "gpt-5-nano",
+        "llama-3",
+        "llama-4",
+        "mistral-small",
+        "mistral-nemo",
+        "qwen",
+        "haiku",
+        "deepseek-chat",
+    ];
+    const NOT: &[&str] = &[
+        "preview", "exp", "thinking", "reason", "r1", "vision", "-vl", "audio", "free", "image",
+        "guard",
+    ];
+    let mut v: Vec<&Model> = models
+        .iter()
+        .filter(|m| {
+            let id = m.id.to_lowercase();
+            matches!((m.prompt, m.completion), (Some(p), Some(c)) if p > 0.0 && p <= 0.3 && c <= 1.5)
+                && m.context >= 16_000
+                && FAMILIES.iter().any(|f| id.contains(f))
+                && !NOT.iter().any(|n| id.contains(n))
+        })
+        .collect();
+    v.sort_by(|a, b| {
+        let k = |m: &Model| m.prompt.unwrap_or(0.0) + m.completion.unwrap_or(0.0);
+        k(a).total_cmp(&k(b)).then_with(|| a.id.cmp(&b.id))
+    });
+    v.truncate(6);
+    v
+}
+
 pub fn dollars(micro: i64) -> String {
     format!("${:.4}", micro as f64 / 1e6)
 }
@@ -153,6 +258,7 @@ pub struct Ai {
     rt: Mutex<Runtime>,
     set: RwLock<Settings>,
     loaded: AtomicBool,
+    models: Mutex<(u64, Vec<Model>)>,
 }
 
 fn open_db(dir: &Path) -> Result<rusqlite::Connection, String> {
@@ -181,6 +287,7 @@ impl Ai {
             rt: Mutex::default(),
             set: RwLock::default(),
             loaded: AtomicBool::new(false),
+            models: Mutex::default(),
         };
         if let Ok(t) = std::fs::read_to_string(ai.dir.join(SETTINGS_FILE)) {
             match serde_json::from_str::<Settings>(&t) {
@@ -297,13 +404,51 @@ impl Ai {
         };
         Eff {
             enabled: s.enabled.unwrap_or(cfg.ai_enabled),
-            url: pick(&s.url, &cfg.ai_url),
+            url: if !s.url.trim().is_empty() {
+                s.url.trim().to_string()
+            } else if key.starts_with("sk-or-") {
+                // Ein OpenRouter-Schlüssel braucht keinen Endpunkt von Hand.
+                OPENROUTER_URL.to_string()
+            } else {
+                cfg.ai_url.trim().to_string()
+            },
             model: pick(&s.model, &cfg.ai_model),
             key,
             key_src,
             daily_tokens: s.daily_tokens.unwrap_or(cfg.ai_daily_tokens),
             daily_requests: s.daily_requests.unwrap_or(cfg.ai_daily_requests),
         }
+    }
+
+    /// Zuletzt geladene Modellliste und wann (Unix-Sekunden).
+    pub fn models(&self) -> (u64, Vec<Model>) {
+        self.models.lock().unwrap().clone()
+    }
+
+    /// Modellliste des Anbieters laden (`…/models`). Mit Schlüssel, falls einer gesetzt ist.
+    pub async fn refresh_models(
+        &self,
+        client: &crate::upstream::HttpsClient,
+        cfg: &crate::config::Config,
+    ) -> Result<usize, String> {
+        let eff = self.eff(cfg);
+        if eff.url.is_empty() {
+            return Err("Kein Endpunkt".into());
+        }
+        let url = format!("{}/models", eff.url.trim_end_matches('/'));
+        let auth = format!("Bearer {}", eff.key);
+        let mut headers: Vec<(&str, &str)> = vec![("accept", "application/json")];
+        if !eff.key.is_empty() {
+            headers.push(("authorization", &auth));
+        }
+        let (status, text) = crate::upstream::request(client, "GET", &url, &headers, None).await?;
+        if status != 200 {
+            return Err(format!("HTTP {status}: {}", clean(&text)));
+        }
+        let list = parse_models(&text)?;
+        let n = list.len();
+        *self.models.lock().unwrap() = (now_secs(), list);
+        Ok(n)
     }
 
     /// Datenbank anlegen und Zähler laden, sobald die KI zum ersten Mal läuft.
@@ -927,6 +1072,61 @@ mod tests {
                 ["usage"]
                 .is_null()
         );
+    }
+
+    #[test]
+    fn modellliste_und_empfehlung() {
+        let body = r#"{"data":[
+          {"id":"openai/gpt-4o-mini","name":"OpenAI: GPT-4o-mini","context_length":128000,"pricing":{"prompt":"0.00000015","completion":"0.0000006"},"architecture":{"modality":"text+image->text"}},
+          {"id":"meta-llama/llama-3.3-70b-instruct:free","name":"Llama 3.3 70B (free)","context_length":65536,"pricing":{"prompt":"0","completion":"0"}},
+          {"id":"google/gemini-2.5-pro-preview","name":"Gemini Pro Preview","context_length":1000000,"pricing":{"prompt":"0.00000125","completion":"0.00001"}},
+          {"id":"openai/text-embedding-3-small","name":"Embedding","context_length":8000,"pricing":{"prompt":"0.00000002","completion":"0"}},
+          {"id":"black-forest/flux","name":"Bild","context_length":0,"pricing":{"prompt":"0","completion":"0"},"architecture":{"modality":"text->image"}},
+          {"id":"mistralai/mistral-small-3.1","name":"Mistral Small","context_length":32000,"pricing":{"prompt":"0.0000001","completion":"0.0000003"}}
+        ]}"#;
+        let m = parse_models(body).unwrap();
+        let ids: Vec<&str> = m.iter().map(|x| x.id.as_str()).collect();
+        assert!(
+            !ids.contains(&"openai/text-embedding-3-small"),
+            "Embeddings fallen raus"
+        );
+        assert!(!ids.contains(&"black-forest/flux"), "nur Textausgabe");
+        let gpt = m.iter().find(|x| x.id == "openai/gpt-4o-mini").unwrap();
+        assert!(
+            (gpt.prompt.unwrap() - 0.15).abs() < 1e-9
+                && (gpt.completion.unwrap() - 0.6).abs() < 1e-9
+        );
+        assert!(m.iter().find(|x| x.id.ends_with(":free")).unwrap().free());
+        let rec: Vec<&str> = recommended(&m).iter().map(|x| x.id.as_str()).collect();
+        assert_eq!(
+            rec,
+            vec!["mistralai/mistral-small-3.1", "openai/gpt-4o-mini"],
+            "günstigste zuerst, keine Vorschau, nichts Kostenloses"
+        );
+        assert!(parse_models("{}").is_err());
+    }
+
+    #[test]
+    fn openrouter_schluessel_setzt_endpunkt_selbst() {
+        let dir = std::env::temp_dir().join(format!("ostrich-ai4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ai = Ai::open(&dir);
+        let cfg = crate::config::Config {
+            ai_url: "http://127.0.0.1:11434/v1".into(),
+            ..Default::default()
+        };
+        assert_eq!(ai.eff(&cfg).url, "http://127.0.0.1:11434/v1");
+        ai.update_settings(|s| s.key = "sk-or-v1-abcdefgh".into())
+            .unwrap();
+        assert_eq!(ai.eff(&cfg).url, OPENROUTER_URL);
+        ai.update_settings(|s| s.url = "http://eigener.example/v1".into())
+            .unwrap();
+        assert_eq!(
+            ai.eff(&cfg).url,
+            "http://eigener.example/v1",
+            "ein eingetragener Endpunkt gewinnt"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

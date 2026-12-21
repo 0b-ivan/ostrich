@@ -474,7 +474,7 @@ def karte_nutzer(page, admin):
     expect(m.locator("body")).not_to_contain_text("Upstream")
     expect(m.locator("body")).not_to_contain_text("Cache-Quote")
     expect(m.locator("body")).to_contain_text("Noch kein Gerät")
-    for p in ("/settings", "/users", "/backup", "/sso", "/monitor"):
+    for p in ("/settings", "/ai", "/users", "/backup", "/sso", "/monitor"):
         r = m.request.get(admin + p, max_redirects=0)
         assert r.status in (303, 403, 404), (p, r.status)
     m.goto(admin + "/start")
@@ -575,6 +575,30 @@ def plain_get(url, headers):
         return e.code, e.read().decode()
 
 
+def ai_seite(page, admin):
+    """KI-Seite: einschalten, Verbindung und Schlüssel speichern (nie wieder sichtbar), Budgets setzen."""
+    page.goto(admin + "/ai")
+    expect(page.locator("h1")).to_have_text("KI und Dienste")
+    page.get_by_role("button", name="Einschalten").click()
+    expect(page.locator(".notice")).to_contain_text("Gespeichert")
+    conn = page.locator('form[action="/ai/conn"]')
+    # Eigener Endpunkt, der sofort ablehnt: Der Test soll keine echte Verbindung aufbauen.
+    conn.locator("summary").click()
+    conn.locator('[name="url"]').fill("http://127.0.0.1:1/v1")
+    conn.locator('[name="model_custom"]').fill("test/modell")
+    conn.locator('[name="key"]').fill("test-key-geheimgeheim6a63")
+    conn.get_by_role("button", name="[ Speichern ]").click()
+    expect(page.locator("main")).to_contain_text("••••6a63")
+    expect(page.locator("main")).not_to_contain_text("geheimgeheim")
+    assert "geheimgeheim" not in page.locator('form[action="/ai/conn"]').inner_html()
+    page.locator('form[action="/ai/limits"] [name="budget_global"]').fill("2,5")
+    page.locator('form[action="/ai/limits"]').get_by_role("button", name="[ Speichern ]").click()
+    expect(page.locator('form[action="/ai/limits"] [name="budget_global"]')).to_have_value("2.5")
+    page.get_by_role("button", name="Schlüssel löschen").click()
+    expect(page.locator("main")).to_contain_text("nicht gesetzt")
+    screenshot(page, "ki")
+
+
 def backup(page, folder, admin):
     """Profilvorlage anlegen, exportieren, geänderte Datei importieren (Vorschau, Übernehmen, Sicherung)."""
     import json
@@ -630,7 +654,7 @@ def english_pages(page, admin, doh):
     post("/users/new", id="tom", password="abcdefghijkl1")
     post("/safesearch", id="google", p="standard")
     location = post("/setup/new", name="handy").headers["location"]
-    pages = ["/start", "/log", "/rules", "/lists", "/security", "/profiles", "/stats", "/stats?tage=7", "/settings",
+    pages = ["/start", "/log", "/rules", "/lists", "/security", "/profiles", "/stats", "/stats?tage=7", "/settings", "/ai",
              "/settings?rotate=1", "/monitor", "/notices", "/users", "/users/confirm?id=tom", "/sso", "/backup", "/account",
              "/account/delete", "/map", "/map?server=1", "/setup", "/profiles/confirm?id=standard", "/profiles/edit?id=standard",
              "/setup/confirm?action=delete&name=handy", "/setup/confirm?action=rotate&name=handy",
@@ -729,6 +753,7 @@ def check(page, folder, admin, doh, password):
     notices(page, admin)
     sso(page, admin)
     backup(page, folder, admin)
+    ai_seite(page, admin)
     log(page, doh, path)
 
     page.get_by_role("link", name="Statistik", exact=True).click()
