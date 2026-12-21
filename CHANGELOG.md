@@ -15,6 +15,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - KI-Fehler nennen die übliche Ursache: Bei HTTP 401, 402 oder 403 steht dabei „Schlüssel ungültig oder kein Guthaben“ (OpenRouter meldet fehlendes Guthaben teils als 401 „User not found“), bei 429 „zu viele Anfragen oder Tageslimit“.
 - Beim Einfügen des Schlüssels fallen Leerraum, Anführungszeichen, `Bearer ` und `OSTRICH_AI_KEY=` weg.
 
+### Behoben
+- Profil-Auswahl in der Geräte-Tabelle: kein grauer Tipp-Kasten mehr auf Touch-Geräten, Auswahlliste im Panel-Stil, Fokusrahmen liegt innen statt als Kasten um die Zeile.
+
 ## [0.16.0] - 2026-12-21
 
 ### Hinzugefügt
