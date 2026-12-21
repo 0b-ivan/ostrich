@@ -853,7 +853,7 @@ mod tests {
     }
 
     fn claims() -> Value {
-        claims_mit_nonce("n1")
+        claims_mit_nonce(&crate::auth::random_hex(8))
     }
 
     #[test]
