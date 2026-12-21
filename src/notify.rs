@@ -113,6 +113,10 @@ pub struct Msg {
     pub level: Level,
     pub title: String,
     pub body: String,
+    /// Adresse zur Meldung, z. B. die Release-Seite. Leer = keine.
+    pub link: String,
+    /// Längerer Text, z. B. der Changelog einer neuen Version (Markdown). Leer = keiner.
+    pub notes: String,
 }
 
 /// Ergebnis einer Zustellung, für die Anzeige in der Oberfläche.
@@ -187,6 +191,19 @@ pub fn suggest_topic() -> String {
 
 // ---------- Anfragen bauen ----------
 
+/// So viele Zeichen vom Changelog gehen in die ntfy-Meldung (ntfy kürzt bei 4096 Byte).
+const NTFY_NOTES_MAX: usize = 900;
+
+/// Kürzt an einer Zeilengrenze und markiert das Ende mit „…“.
+fn short_notes(notes: &str, max: usize) -> String {
+    if notes.chars().count() <= max {
+        return notes.to_string();
+    }
+    let cut: String = notes.chars().take(max).collect();
+    let cut = cut.rsplit_once('\n').map_or(cut.as_str(), |(a, _)| a);
+    format!("{}\n…", cut.trim_end())
+}
+
 /// Anfrage an ntfy: JSON an den Server (Umlaute gehen so ohne Umweg über Kopfzeilen).
 pub fn ntfy_request(
     cfg: &NotifySettings,
@@ -205,7 +222,15 @@ pub fn ntfy_request(
         "priority": m.level.priority(),
         "tags": [m.level.tag()],
     });
-    if let Some(c) = click {
+    if !m.notes.is_empty() {
+        // Der Changelog kommt gekürzt mit, der Rest steht auf der Release-Seite.
+        j["message"] = format!("{}\n\n{}", m.body, short_notes(&m.notes, NTFY_NOTES_MAX)).into();
+        j["markdown"] = true.into();
+    }
+    if !m.link.is_empty() {
+        j["click"] = m.link.clone().into();
+        j["actions"] = serde_json::json!([{"action": "view", "label": "Release", "url": m.link}]);
+    } else if let Some(c) = click {
         j["click"] = c.into();
     }
     let mut h = vec![("content-type", "application/json".to_string())];
@@ -219,7 +244,7 @@ pub fn ntfy_request(
 /// die Meldung ohne Umbau anzeigen.
 pub fn webhook_body(m: &Msg, now: u64) -> String {
     let line = format!("{}: {}", m.title, m.body);
-    serde_json::json!({
+    let mut j = serde_json::json!({
         "source": "ostrich",
         "version": crate::VERSION,
         "event": m.event,
@@ -230,8 +255,14 @@ pub fn webhook_body(m: &Msg, now: u64) -> String {
         "time": now,
         "text": line,
         "content": line,
-    })
-    .to_string()
+    });
+    if !m.link.is_empty() {
+        j["url"] = m.link.clone().into();
+    }
+    if !m.notes.is_empty() {
+        j["changelog"] = m.notes.clone().into();
+    }
+    j.to_string()
 }
 
 // ---------- Zustellen ----------
@@ -322,6 +353,8 @@ pub async fn send_test(app: &App) -> bool {
             level: Level::Info,
             title: tx("Testmeldung von Ostrich").into(),
             body: tx("Wenn du das liest, funktioniert die Benachrichtigung.").into(),
+            link: String::new(),
+            notes: String::new(),
         };
         deliver(app, &m, true).await.is_some()
     })
@@ -432,10 +465,12 @@ fn upstream_msg(prev: UpState, now: UpState, down_urls: &[String]) -> Option<Msg
         level,
         title,
         body,
+        link: String::new(),
+        notes: String::new(),
     })
 }
 
-fn update_msg(version: &str) -> Msg {
+fn update_msg(version: &str, link: &str, notes: &str) -> Msg {
     Msg {
         kind: "update",
         event: "update_available",
@@ -445,6 +480,8 @@ fn update_msg(version: &str) -> Msg {
             "Du nutzt {0}. Die Änderungen stehen im Änderungsprotokoll.",
             &[&crate::VERSION],
         ),
+        link: link.to_string(),
+        notes: notes.to_string(),
     }
 }
 
@@ -463,6 +500,8 @@ fn cert_msg(days: i64, stage: u32) -> Msg {
         level,
         title,
         body: tx("Die automatische Erneuerung hat nicht geklappt. Sieh im Log des Containers nach Zeilen mit „acme:“ und prüfe das Cloudflare-Token.").to_string(),
+        link: String::new(),
+        notes: String::new(),
     }
 }
 
@@ -473,6 +512,8 @@ fn list_msg(name: &str, error: &str) -> Msg {
         level: Level::Warn,
         title: txf("Blockliste „{0}“ nicht geladen", &[&name]),
         body: txf("Fehler: {0}", &[&error]),
+        link: String::new(),
+        notes: String::new(),
     }
 }
 
@@ -486,6 +527,8 @@ fn rate_msg(n: u64, secs: u64) -> Msg {
             "{0} Anfragen in {1} Minuten verworfen. Ein Client oder Gerät schickt zu viel. Im Log steht der Grund „rate-limit“.",
             &[&n, &(secs / 60)],
         ),
+        link: String::new(),
+        notes: String::new(),
     }
 }
 
@@ -588,7 +631,8 @@ async fn check_update(app: &App) {
     };
     if crate::update::is_newer(&latest, crate::VERSION) {
         let v = latest.trim_start_matches('v').to_string();
-        deliver_once(app, format!("update-{v}"), update_msg(&v)).await;
+        let (link, notes) = app.watch.release();
+        deliver_once(app, format!("update-{v}"), update_msg(&v, &link, &notes)).await;
     }
 }
 
@@ -653,6 +697,8 @@ mod tests {
             level: Level::Crit,
             title: "Kein Upstream erreichbar".into(),
             body: "Größe ≠ Maß".into(),
+            link: String::new(),
+            notes: String::new(),
         }
     }
 
@@ -895,5 +941,41 @@ mod tests {
         for (id, label, hint) in KINDS {
             assert!(!id.is_empty() && !label.is_empty() && !hint.is_empty());
         }
+    }
+
+    #[test]
+    fn update_meldung_liefert_changelog() {
+        let notes = format!(
+            "### Hinzugefügt\n{}",
+            "- Eintrag mit etwas Text\n".repeat(80)
+        );
+        let m = update_msg(
+            "0.12.0",
+            "https://github.com/0b-ivan/ostrich/releases/tag/v0.12.0",
+            &notes,
+        );
+        let cfg = NotifySettings {
+            ntfy_topic: "ostrich-test".into(),
+            ..Default::default()
+        };
+        let (_, _, body) = ntfy_request(&cfg, &m, Some("https://x.test/notices"));
+        let j: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let text = j["message"].as_str().unwrap();
+        assert!(text.contains("### Hinzugefügt") && text.ends_with('…'));
+        assert!(text.chars().count() < 1200, "gekürzt");
+        assert_eq!(j["markdown"], true);
+        assert_eq!(
+            j["click"],
+            "https://github.com/0b-ivan/ostrich/releases/tag/v0.12.0"
+        );
+        let w: serde_json::Value = serde_json::from_str(&webhook_body(&m, 1)).unwrap();
+        assert_eq!(w["changelog"].as_str().unwrap(), notes);
+        assert_eq!(
+            w["url"],
+            "https://github.com/0b-ivan/ostrich/releases/tag/v0.12.0"
+        );
+        // Andere Meldungen haben weder Feld noch Markdown.
+        let w: serde_json::Value = serde_json::from_str(&webhook_body(&msg(), 1)).unwrap();
+        assert!(w.get("changelog").is_none() && w.get("url").is_none());
     }
 }

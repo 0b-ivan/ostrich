@@ -22,16 +22,26 @@ const PROFILE_DOMAINS: usize = 150;
 const PROFILE_MIN_DOMAINS: usize = 30;
 const PROFILE_SAMPLE_MIN: usize = 30;
 const PROFILE_SAMPLE_MAX: usize = 60;
-const RELEASES: &str = "https://api.github.com/repos/0b-ivan/ostrich/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/0b-ivan/ostrich/releases?per_page=20";
 
 #[derive(Default)]
 pub struct Watch {
     inner: Mutex<Inner>,
 }
 
+/// Ein Release: Version, Seite und Changelog.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Release {
+    pub tag: String,
+    pub url: String,
+    pub notes: String,
+}
+
 #[derive(Default)]
 struct Inner {
     latest: Option<String>,
+    /// Die letzten Releases mit Changelog (neueste zuerst), wie GitHub sie liefert.
+    releases: Vec<Release>,
     checked: u64,
     up: Option<bool>,
     started: u64,
@@ -131,6 +141,28 @@ impl Watch {
 
     pub fn latest(&self) -> Option<String> {
         self.inner.lock().unwrap().latest.clone()
+    }
+
+    /// Adresse und Changelog des neuesten Releases (leer, solange keiner geladen ist).
+    pub fn release(&self) -> (String, String) {
+        let g = self.inner.lock().unwrap();
+        g.releases
+            .first()
+            .map(|r| (r.url.clone(), r.notes.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Alle Releases, die neuer sind als die laufende Version, neueste zuerst.
+    pub fn releases_since(&self, current: &str) -> Vec<Release> {
+        let Some(cur) = parse_version(current) else {
+            return vec![];
+        };
+        let g = self.inner.lock().unwrap();
+        g.releases
+            .iter()
+            .filter(|r| parse_version(&r.tag).is_some_and(|v| v > cur))
+            .cloned()
+            .collect()
     }
 
     #[cfg(test)]
@@ -310,6 +342,103 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
     v
 }
 
+/// Markdown des Changelogs als schlichtes HTML: Überschriften, Listen, `code` und **fett**. Alles andere bleibt Text.
+pub fn notes_to_html(notes: &str) -> String {
+    use crate::admin::esc;
+    fn inline(t: &str) -> String {
+        let mut o = String::new();
+        let mut code = false;
+        let mut bold = false;
+        let mut rest = esc(t);
+        while !rest.is_empty() {
+            if let Some(r) = rest.strip_prefix('`') {
+                o.push_str(if code { "</code>" } else { "<code>" });
+                code = !code;
+                rest = r.to_string();
+            } else if !code && let Some(r) = rest.strip_prefix("**") {
+                o.push_str(if bold { "</b>" } else { "<b>" });
+                bold = !bold;
+                rest = r.to_string();
+            } else {
+                let n = rest.chars().next().map_or(0, char::len_utf8);
+                o.push_str(&rest[..n]);
+                rest = rest[n..].to_string();
+            }
+        }
+        if code {
+            o.push_str("</code>");
+        }
+        if bold {
+            o.push_str("</b>");
+        }
+        o
+    }
+    let mut o = String::new();
+    let mut list = false;
+    for line in notes.lines() {
+        let l = line.trim();
+        let item = l.strip_prefix("- ").or_else(|| l.strip_prefix("* "));
+        if let Some(i) = item {
+            if !list {
+                o.push_str("<ul>");
+                list = true;
+            }
+            o.push_str(&format!("<li>{}</li>", inline(i)));
+            continue;
+        }
+        if list {
+            o.push_str("</ul>");
+            list = false;
+        }
+        if l.is_empty() {
+            continue;
+        }
+        if let Some(h) = l
+            .trim_start_matches('#')
+            .strip_prefix(' ')
+            .filter(|_| l.starts_with('#'))
+        {
+            o.push_str(&format!("<h4>{}</h4>", inline(h)));
+        } else {
+            o.push_str(&format!("<p>{}</p>", inline(l)));
+        }
+    }
+    if list {
+        o.push_str("</ul>");
+    }
+    o
+}
+
+/// Changelog aller Versionen seit der laufenden: die neueste offen, die älteren eingeklappt.
+fn notes_html(rels: &[Release]) -> String {
+    if rels.is_empty() {
+        return String::new();
+    }
+    let mut o = format!("<h3>{}</h3>", tx("Was neu ist"));
+    for (i, r) in rels.iter().enumerate() {
+        let link = if r.url.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " <a href=\"{}\" rel=\"noopener\">{}</a>",
+                crate::admin::esc(&r.url),
+                tx("auf GitHub")
+            )
+        };
+        o.push_str(&format!(
+            "<details class=\"guide notes\"{}><summary>{}{link}</summary>{}</details>",
+            if i == 0 { " open" } else { "" },
+            crate::admin::esc(r.tag.trim_start_matches('v')),
+            if r.notes.is_empty() {
+                format!("<p class=\"mute\">{}</p>", tx("Keine Beschreibung."))
+            } else {
+                notes_to_html(&r.notes)
+            }
+        ));
+    }
+    o
+}
+
 fn admin_notices(app: &App) -> Vec<Notice> {
     let st = app.store.snapshot();
     let mut v = vec![];
@@ -328,7 +457,11 @@ fn admin_notices(app: &App) -> Vec<Notice> {
             ),
             action: None,
             dismissable: true,
-            extra: crate::update::panel(&app.cfg.data_dir, Some(&latest), now_secs()),
+            extra: format!(
+                "{}{}",
+                notes_html(&app.watch.releases_since(crate::VERSION)),
+                crate::update::panel(&app.cfg.data_dir, Some(&latest), now_secs())
+            ),
         });
     }
     let shadow = &app.cfg.shadow_upstream;
@@ -466,6 +599,20 @@ pub fn spawn(app: Arc<App>) {
     }
 }
 
+/// Changelog aus dem Release-Text: ohne Steuerzeichen, auf 6000 Zeichen begrenzt, ohne die Image-Zeile am Ende.
+pub fn clean_notes(body: &str) -> String {
+    let text: String = body
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("Image: `"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text: String = text
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect();
+    text.trim().chars().take(6000).collect()
+}
+
 async fn check_update(app: &App) {
     let r = crate::upstream::request(
         &app.client,
@@ -476,14 +623,41 @@ async fn check_update(app: &App) {
     )
     .await;
     let Ok((200, body)) = r else { return };
-    let tag = serde_json::from_str::<serde_json::Value>(&body)
-        .ok()
-        .and_then(|j| j["tag_name"].as_str().map(String::from));
-    if let Some(t) = tag.filter(|t| parse_version(t).is_some()) {
+    let mut found = parse_releases(&body);
+    // Neueste Version zuerst; die Liste von GitHub ist schon so sortiert, aber das hängt nicht davon ab.
+    found.sort_by_key(|r| std::cmp::Reverse(parse_version(&r.tag)));
+    if let Some(top) = found.first() {
         let mut g = app.watch.inner.lock().unwrap();
-        g.latest = Some(t);
+        g.latest = Some(top.tag.clone());
+        g.releases = found;
         g.checked = now_secs();
     }
+}
+
+/// Releases aus der Antwort von GitHub; Entwürfe, Vorabversionen und fremde Adressen fallen heraus.
+pub fn parse_releases(body: &str) -> Vec<Release> {
+    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(body) else {
+        return vec![];
+    };
+    list.iter()
+        .filter(|j| {
+            !j["draft"].as_bool().unwrap_or(false) && !j["prerelease"].as_bool().unwrap_or(false)
+        })
+        .filter_map(|j| {
+            let tag = j["tag_name"]
+                .as_str()
+                .filter(|t| parse_version(t).is_some())?;
+            Some(Release {
+                tag: tag.to_string(),
+                url: j["html_url"]
+                    .as_str()
+                    .filter(|u| u.starts_with("https://github.com/"))
+                    .unwrap_or_default()
+                    .to_string(),
+                notes: j["body"].as_str().map(clean_notes).unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 async fn shadow_loop(app: Arc<App>) {
@@ -936,5 +1110,47 @@ mod tests {
             }
         }
         assert!(!w.profile_warm("anna"));
+    }
+
+    #[test]
+    fn release_text_wird_bereinigt() {
+        let t = clean_notes("## A\r\n- x\u{7}y\nImage: `ghcr.io/a/b:1`\n");
+        assert_eq!(t, "## A\n- xy");
+        assert_eq!(clean_notes(&"a".repeat(7000)).len(), 6000);
+    }
+
+    #[test]
+    fn changelog_wird_lesbar_und_sicher() {
+        let h =
+            notes_to_html("### Neu\n- Das **fette** `code <b>` Ding\n- zwei\n\nAbsatz <script>");
+        assert_eq!(
+            h,
+            "<h4>Neu</h4><ul><li>Das <b>fette</b> <code>code &lt;b&gt;</code> Ding</li><li>zwei</li></ul><p>Absatz &lt;script&gt;</p>"
+        );
+    }
+
+    #[test]
+    fn releases_seit_der_laufenden_version() {
+        let json = r#"[
+            {"tag_name":"v0.12.0","html_url":"https://github.com/0b-ivan/ostrich/releases/tag/v0.12.0","body":"- a","draft":false,"prerelease":false},
+            {"tag_name":"v0.13.0-rc1","html_url":"https://github.com/x","body":"","draft":false,"prerelease":true},
+            {"tag_name":"v0.11.0","html_url":"https://evil.example/x","body":"- b\nImage: `ghcr.io/a/b:0.11.0`","draft":false,"prerelease":false},
+            {"tag_name":"v0.9.0","html_url":"","body":"alt","draft":false,"prerelease":false}
+        ]"#;
+        let w = Watch::default();
+        w.inner.lock().unwrap().releases = parse_releases(json);
+        let r = w.releases_since("0.10.0");
+        assert_eq!(
+            r.iter().map(|x| x.tag.as_str()).collect::<Vec<_>>(),
+            ["v0.12.0", "v0.11.0"]
+        );
+        assert_eq!(r[1].url, "", "fremde Adresse wird verworfen");
+        assert_eq!(r[1].notes, "- b");
+        assert!(w.releases_since("0.12.0").is_empty());
+        let h = notes_html(&r);
+        assert!(
+            h.contains("<details class=\"guide notes\" open><summary>0.12.0")
+                && h.contains("0.11.0")
+        );
     }
 }
