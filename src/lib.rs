@@ -24,6 +24,7 @@ pub mod countries;
 pub mod ctl;
 pub mod devsetup;
 pub mod dns53;
+pub mod doq;
 pub mod filter;
 pub mod geo;
 pub mod i18n;

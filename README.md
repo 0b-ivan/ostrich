@@ -36,7 +36,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 
 | | |
 |---|---|
-| **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
+| **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), DoQ (RFC 9250, optional), klassisches DNS nur für erlaubte Netze |
 | **Profile** | Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne je Profil. Jedes Gerät gehört zu genau einem Profil, der Wechsel gilt sofort |
 | **Vorlagen** | Beim Anlegen eines Profils: „Nur Werbung“, „Standard“, „Streng (Sicherheit)“, „Kind“, „Fokus (Arbeit)“ |
 | **Überwachung** | Meldungen per ntfy (kostenlos, ohne Konto) und Webhook bei Upstream-Ausfall, ablaufendem Zertifikat, neuer Version, fehlgeschlagenem Listen-Update und auffälliger Anfragegrenze; Testknopf. Dazu ein Ende-zu-Ende-Check `/dns-query/_check` für Uptime Kuma mit fertigen Monitor-Angaben |

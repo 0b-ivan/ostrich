@@ -427,6 +427,26 @@ async fn run() -> Result<(), String> {
         )));
     }
 
+    if !cfg.doq_listen.is_empty() {
+        let Some(tls) = tls.clone() else {
+            return Err("doq_listen braucht TLS (tls_cert/tls_key oder acme_domain)".into());
+        };
+        if cfg.dot_domain.is_empty() {
+            return Err("doq_listen braucht dot_domain".into());
+        }
+        let endpoint = ostrich::doq::bind(&cfg.doq_listen, &tls)?;
+        eprintln!(
+            "DoQ lauscht auf UDP {} (Geräte: <name>.{})",
+            cfg.doq_listen, cfg.dot_domain
+        );
+        tasks.push(tokio::spawn(ostrich::doq::serve(
+            endpoint,
+            tls,
+            resolver.clone(),
+            cfg.dot_domain.clone(),
+        )));
+    }
+
     // admin_listen: eine Adresse oder mehrere, durch Komma getrennt (z. B. "127.0.0.1:8090,172.27.0.1:8090").
     for addr in cfg
         .admin_listen

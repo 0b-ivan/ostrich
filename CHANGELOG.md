@@ -5,6 +5,16 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.12.0] - 2026-12-21
+
+### Hinzugefügt
+- DoQ (DNS über QUIC, RFC 9250) auf UDP 853, optional mit `doq_listen` (Beispiel `0.0.0.0:853`), braucht TLS und `dot_domain`. Gerät und Schlüssel stehen wie bei DoT im Servernamen (`<gerät>--<schlüssel>.<dot_domain>`), dasselbe Zertifikat, dieselbe Filterkette, Anfragegrenze und Log; Protokoll „DoQ“ im Log und in der Gerätetabelle. Ein entzogener Schlüssel wirkt auch auf offene Verbindungen. Gegen gefälschte Absender prüft Ostrich die Adresse per QUIC Retry. Ohne `doq_listen` bleibt alles wie bisher.
+- Geräteseite: zeigt die DoQ-Adresse (`quic://…`) und sagt ehrlich, dass iOS, Android, Windows und systemd-resolved kein DoQ können (AdGuard-Apps, `dnsproxy`, `kdig +quic`).
+- Tests: `doq_mit_echtem_quic_client` (quinn-Client) und `tests/doq.sh` mit `aioquic` als unabhängigem Client, neuer CI-Job „DoQ mit unabhängigem Client“.
+
+### Wichtig beim Update
+- Keine Schema-Änderung. Wer DoQ will: `doq_listen` in `ostrich.toml` setzen und **UDP 853 in der Firewall öffnen** (TCP 853 für DoT reicht nicht). Mit `network_mode: host` ist an der Compose-Datei nichts zu ändern.
+
 ## [0.11.0] - 2026-12-21
 
 ### Hinzugefügt

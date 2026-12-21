@@ -970,3 +970,12 @@ nur für geschützte Server	only for protected servers
 {0} Anfragen in {1} Minuten verworfen. Ein Client oder Gerät schickt zu viel. Im Log steht der Grund „rate-limit“.	{0} queries dropped in {1} minutes. A client or device sends too much. The log shows the reason “rate-limit”.
 Überwachung	Monitoring
 Überwachung mit Uptime Kuma	Monitoring with Uptime Kuma
+. Für das Handy ohne Zusatz-App bleiben DoH (iOS) und DoT (Android). Fällt UDP 853 in einem Netz weg, geht DoQ dort nicht.	. For a phone without an extra app, DoH (iOS) and DoT (Android) remain. If UDP 853 is blocked in a network, DoQ does not work there.
+: weder iOS, Android noch Windows oder systemd-resolved. Es braucht einen Client, der DoQ kann, zum Beispiel die AdGuard-Apps (als „Eigener DNS-Server“),	: neither iOS, Android, Windows nor systemd-resolved. It needs a client that speaks DoQ, for example the AdGuard apps (as “Custom DNS server”),
+DoQ (DNS über QUIC)	DoQ (DNS over QUIC)
+DoQ läuft auf UDP-Port 853 und ist schneller beim Verbindungsaufbau, aber	DoQ runs on UDP port 853 and connects faster, but
+DoQ-Adresse	DoQ address
+dnsproxy	dnsproxy
+kdig +quic	kdig +quic
+kein Betriebssystem unterstützt es von Haus aus	no operating system supports it out of the box
+oder zum Testen	or for testing

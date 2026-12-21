@@ -6,6 +6,7 @@
 |---|---|---|
 | 443 (oder `listen`) | DoH | nach außen, TLS |
 | 853/tcp | DoT | nach außen, braucht Wildcard-Zertifikat |
+| 853/udp | DoQ | optional (`doq_listen`), nach außen, gleiches Zertifikat wie DoT. Die Firewall muss UDP 853 eigens freigeben |
 | 53 | klassisches DNS | **nicht** ins Internet öffnen (Verstärkungsangriffe), nur LAN oder Loopback; Ostrich erlaubt ohnehin nur `dns_allow` |
 | 8080 (`admin_listen`) | Admin und API | nur lokal oder hinter einem Proxy mit TLS |
 
@@ -45,7 +46,7 @@ trusted_proxies = ["172.17.0.0/16"]   # damit X-Forwarded-For für die Client-Ad
 admin_listen = "127.0.0.1:8080"
 ```
 
-Ostrich hört bei aktiver ACME-Konfiguration selbst TLS. Mit `tls_cert` und `tls_key` ersetzt du das durch eigene Dateien, ohne beides läuft DoH als Klartext-HTTP (dann entfällt `tls_insecure_skip_verify` und `https://`). DoT (Port 853) hört direkt, es geht nicht über einen HTTP-Proxy.
+Ostrich hört bei aktiver ACME-Konfiguration selbst TLS. Mit `tls_cert` und `tls_key` ersetzt du das durch eigene Dateien, ohne beides läuft DoH als Klartext-HTTP (dann entfällt `tls_insecure_skip_verify` und `https://`). DoT (Port 853) und DoQ (UDP 853) hören direkt, sie gehen nicht über einen HTTP-Proxy.
 
 Wichtig:
 - Setzt der Proxy die Admin-Oberfläche ins Internet, ist die Login-Sperre der einzige Schutz. Nutze ein langes Passwort (mindestens 10 Zeichen sind Pflicht). Alternativ SSO (Authentik, Keycloak) mit abgeschaltetem Passwort-Login.
@@ -108,10 +109,20 @@ Bei getrennten Ports den Admin-Ursprung mit Schema und Port als zweites Argument
 |---|---|
 | `/healthz` 503 | beide Upstreams zuletzt ausgefallen, Netz prüfen |
 | Wildcard-Zertifikat schlägt fehl | Cloudflare-Token ohne DNS:Edit, oder Zone falsch; erst `acme_directory = "staging"` |
+| DoQ verbindet nicht | UDP 853 in der Firewall nicht offen (TCP 853 reicht nicht), `doq_listen` fehlt, oder der Client kann kein DoQ (iOS, Android, Windows nicht von Haus aus) |
 | DoT verbindet nicht | Wildcard-Zertifikat fehlt oder `dot_domain` stimmt nicht mit dem Hostnamen überein |
 | `/api/v1/…` gibt 404 | `api_token` fehlt, kürzer als 32 Zeichen oder falsch |
 | Client-Adresse im Log ist die des Proxys | `trusted_proxies` enthält den Proxy nicht |
 | Statistik zeigt keine Antwortzeiten für alte Tage | Antwortzeiten werden erst seit dem Update gesammelt |
+
+## DoQ (DNS über QUIC)
+
+Mit `doq_listen = "0.0.0.0:853"` und `dot_domain` lauscht Ostrich auf UDP 853 (RFC 9250). Hostnamen, Zertifikat, Geräteschlüssel, Filterkette, Anfragegrenze und Log sind dieselben wie bei DoT; im Log und in der Gerätetabelle steht „DoQ“. Der Entzug eines Schlüssels wirkt auch auf offene Verbindungen. Gegen gefälschte Absender fordert Ostrich vor der Antwort eine Adressprüfung (QUIC Retry), der erste Verbindungsaufbau dauert dadurch eine Runde länger.
+
+- **Firewall:** UDP 853 muss eigens geöffnet werden, TCP 853 (DoT) reicht nicht. Im Compose-Betrieb mit `network_mode: host` ist sonst nichts zu ändern.
+- **Clients:** iOS, Android, Windows und systemd-resolved können **kein** DoQ. Es braucht die AdGuard-Apps („Eigener DNS-Server“ mit `quic://<gerät>--<schlüssel>.<dot_domain>`), `dnsproxy` oder zum Testen `kdig @<host> +quic example.com`. Für das Handy ohne Zusatz-App bleiben DoH und DoT. Die Geräteseite zeigt die DoQ-Adresse und sagt das ebenfalls.
+- **Abschalten:** `doq_listen` leeren und neu starten. Ein Schalter in der Oberfläche fehlt bewusst, wie bei DoT.
+- **Überwachung:** Uptime Kuma kennt keinen UDP-Monitor; die DoH-Prüfung (`/dns-query/_check`) deckt Ostrich ab, nicht die Firewall-Freigabe von UDP 853.
 
 ## Eigener Resolver (Unbound)
 

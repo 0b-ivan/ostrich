@@ -12,7 +12,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-const MAX_QUERY: usize = 4096;
+pub(crate) const MAX_QUERY: usize = 4096;
 
 pub fn decode_doh_query(query: &str) -> Option<Vec<u8>> {
     let dns = query
@@ -219,7 +219,7 @@ pub async fn serve(listener: TcpListener, tls: Option<Arc<TlsSet>>, res: Arc<Res
 }
 
 /// Gleichzeitige DoT-Verbindungen je Adresse. Ein einzelner Client belegt so nicht alle Plätze.
-const DOT_MAX_PER_IP: u32 = 16;
+pub(crate) const DOT_MAX_PER_IP: u32 = 16;
 
 /// Zählt offene Verbindungen je Adresse. `enter` gibt eine Marke zurück, die beim Verlassen zählt und freigibt.
 #[derive(Default)]

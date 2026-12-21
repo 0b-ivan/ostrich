@@ -20,6 +20,8 @@ pub struct Config {
     pub dot_listen: String,
     /// Basisdomain für die Geräteerkennung per SNI: `<gerät>.<dot_domain>` (Wildcard-Zertifikat nötig).
     pub dot_domain: String,
+    /// DoQ-Listener (RFC 9250, UDP, üblich Port 853). Leer = aus. Braucht TLS und `dot_domain`.
+    pub doq_listen: String,
     /// Klassisches DNS (UDP+TCP). Leer = aus, z. B. "127.0.0.1:53" oder "192.168.1.2:53".
     pub dns_listen: String,
     /// Erlaubte Clients für Port 53 (CIDR). Leer = Loopback und private Netze.
@@ -127,6 +129,7 @@ impl Default for Config {
             trusted_proxies: vec![],
             dot_listen: String::new(),
             dot_domain: String::new(),
+            doq_listen: String::new(),
             upstream: "https://dns.quad9.net/dns-query".into(),
             upstream_fallback: vec![],
             data_dir: "/data".into(),

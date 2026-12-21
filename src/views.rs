@@ -1197,6 +1197,18 @@ pub(crate) fn dot_hostname(app: &App, slug: &str, device: &str) -> Option<String
         .then(|| format!("{device}--{slug}.{}", c.dot_domain))
 }
 
+/// DoQ-Adresse `<gerät>--<schlüssel>.<dot_domain>` mit Port, nur wenn DoQ konfiguriert ist (nutzt `dot_domain`).
+pub(crate) fn doq_address(app: &App, slug: &str, device: &str) -> Option<String> {
+    let c = &app.cfg;
+    (!c.doq_listen.is_empty() && !c.dot_domain.is_empty()).then(|| {
+        let host = format!("{device}--{slug}.{}", c.dot_domain);
+        match c.doq_listen.rsplit_once(':') {
+            Some((_, p)) if p != "853" => format!("quic://{host}:{p}"),
+            _ => format!("quic://{host}"),
+        }
+    })
+}
+
 /// iOS-Konfigurationsprofil (verschlüsseltes DNS über HTTPS) für ein Gerät. `None` ohne TLS oder bei
 /// ungültigem Gerätenamen: iOS nimmt nur HTTPS.
 pub fn mobileconfig(app: &App, key: &str, device: &str) -> Option<String> {

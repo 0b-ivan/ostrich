@@ -51,6 +51,20 @@ jobs:
           cache-from: type=gha
       - run: tests/system.sh
 
+  doq:
+    name: DoQ mit unabhängigem Client
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked
+      - run: python3 -m pip install aioquic==1.2.0
+      - run: tests/doq.sh
+
   ui:
     name: Oberfläche in Chromium
     needs: check

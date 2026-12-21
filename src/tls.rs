@@ -30,10 +30,17 @@ pub fn server_config(
     Ok(cfg)
 }
 
-/// Zwei Konfigurationen (DoH: h2/http1.1, DoT: ALPN "dot"), beide austauschbar.
+fn quic_config(cert: &Path, key: &Path) -> Result<quinn::crypto::rustls::QuicServerConfig, String> {
+    let cfg = server_config(cert, key, &["doq"])?;
+    quinn::crypto::rustls::QuicServerConfig::try_from(cfg).map_err(|e| e.to_string())
+}
+
+/// Drei Konfigurationen (DoH: h2/http1.1, DoT: ALPN "dot"), beide austauschbar.
 pub struct TlsSet {
     pub doh: ArcSwap<rustls::ServerConfig>,
     pub dot: ArcSwap<rustls::ServerConfig>,
+    /// DoQ (RFC 9250): ALPN "doq", QUIC verlangt TLS 1.3.
+    pub doq: ArcSwap<quinn::crypto::rustls::QuicServerConfig>,
     cert: PathBuf,
     key: PathBuf,
 }
@@ -43,6 +50,7 @@ impl TlsSet {
         Ok(Self {
             doh: ArcSwap::from_pointee(server_config(cert, key, &["h2", "http/1.1"])?),
             dot: ArcSwap::from_pointee(server_config(cert, key, &["dot"])?),
+            doq: ArcSwap::from_pointee(quic_config(cert, key)?),
             cert: cert.into(),
             key: key.into(),
         })
@@ -57,6 +65,8 @@ impl TlsSet {
         )?));
         self.dot
             .store(Arc::new(server_config(&self.cert, &self.key, &["dot"])?));
+        self.doq
+            .store(Arc::new(quic_config(&self.cert, &self.key)?));
         Ok(())
     }
 }

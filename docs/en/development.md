@@ -38,6 +38,14 @@ docker build -t ostrich:ci .
 tests/system.sh
 ```
 
+**DoQ with an independent client:** `tests/doq.sh` starts the debug binary with a test certificate and queries it with `aioquic` (Python, a different QUIC stack from Ostrich's quinn): answer, wrong key. The test `doq_mit_echtem_quic_client` in `tests/doh.rs` also covers streams, protocol errors and key revocation with a quinn client.
+
+```sh
+cargo build --locked
+python3 -m pip install aioquic==1.2.0
+tests/doq.sh
+```
+
 **Fuzzing** on Linux x86_64. The two targets run without network. Corpus and failure cases stay local under `fuzz/`.
 
 ```sh
@@ -70,6 +78,7 @@ cargo deny --locked check licenses advisories bans sources
 | `Oberfläche in Chromium` | CI |
 | `DNS und DoH` | CI (10 s per target) |
 | `DoH und DoT im Container` | CI |
+| `DoQ mit unabhängigem Client` | CI |
 | `RustSec und Paketquellen` | security check (licences, advisories, bans, sources) |
 | `CodeQL (rust)`, `CodeQL (actions)` | CodeQL |
 | `Fuzzing dns`, `Fuzzing doh` | nightly fuzzing (daily, 10 minutes each, not for PRs) |
