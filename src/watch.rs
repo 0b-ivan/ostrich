@@ -319,6 +319,63 @@ fn profile_notices(app: &App, user: &str) -> Vec<Notice> {
         .collect()
 }
 
+/// Block-Empfehlungen je Profil: durchgelassene Tracker, die ein Gerät oft aufruft (siehe `blockrec`).
+fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
+    use crate::admin::esc;
+    let recs = crate::blockrec::for_requester(app, member);
+    if recs.is_empty() {
+        return vec![];
+    }
+    let st = app.store.snapshot();
+    let mut order: Vec<&str> = vec![];
+    for r in &recs {
+        if !order.contains(&r.profile.as_str()) {
+            order.push(&r.profile);
+        }
+    }
+    order
+        .into_iter()
+        .filter_map(|pid| {
+            let p = st.find_profile(pid)?;
+            let mine: Vec<_> = recs.iter().filter(|r| r.profile == pid).collect();
+            let mut rows = String::new();
+            for r in mine.iter().take(crate::blockrec::MAX_PER_PROFILE) {
+                let what = [r.company.as_str(), r.purpose.as_str()]
+                    .iter()
+                    .filter(|x| !x.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let hidden = format!(
+                    "<input type=\"hidden\" name=\"domain\" value=\"{}\"><input type=\"hidden\" name=\"p\" value=\"{}\">",
+                    esc(&r.domain),
+                    esc(pid)
+                );
+                rows.push_str(&format!(
+                    "<tr><td><b style=\"overflow-wrap:anywhere\">{d}</b><br><small>{what} · {n}× · {dev}</small></td><td><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form> <form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form></td></tr>",
+                    d = esc(&r.domain),
+                    what = esc(&what),
+                    n = r.hits,
+                    dev = esc(&r.devices.join(", ")),
+                    b = tx("[ Blocken ]"),
+                    k = tx("[ Behalten ]"),
+                ));
+            }
+            Some(Notice {
+                id: format!("blk-{pid}"),
+                title: txf(
+                    "Block-Empfehlungen für „{1}“ ({0})",
+                    &[&mine.len(), &p.name],
+                ),
+                text: tx("Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. „Blocken“ trägt sie als Sperre in dieses Profil ein, „Behalten“ erlaubt sie weiter und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.").into(),
+                action: None,
+                dismissable: false,
+                extra: format!("<table>{rows}</table>"),
+            })
+        })
+        .collect()
+}
+
 /// Meldungen für den Admin (alles).
 pub fn notices(app: &App) -> Vec<Notice> {
     notices_for(app, None)
@@ -331,6 +388,7 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
         let mut v = server_notices(app, false);
         v.extend(device_notices(app, u));
         v.extend(profile_notices(app, u));
+        v.extend(block_notices(app, Some(u)));
         return v;
     }
     let mut v = server_notices(app, true);
@@ -339,6 +397,7 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
     if let Some(me) = crate::admin::me() {
         v.extend(profile_notices(app, &me));
     }
+    v.extend(block_notices(app, None));
     v
 }
 

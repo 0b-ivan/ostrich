@@ -43,6 +43,8 @@ const ALLOWED: &[&str] = &[
     "/start",
     "/notices",
     "/notices/unbound-profile",
+    "/recs/block",
+    "/recs/keep",
     "/avatar",
     "/lang",
     "/log",
@@ -87,7 +89,7 @@ const ALLOWED: &[&str] = &[
 
 /// Pfade, die auf das Profil `p` zugreifen und es verändern.
 fn pid_scoped(path: &str) -> bool {
-    ["/rules", "/lists", "/security", "/safesearch"]
+    ["/rules", "/lists", "/security", "/safesearch", "/recs"]
         .iter()
         .any(|b| path == *b || path.starts_with(&format!("{b}/")))
 }
@@ -423,6 +425,10 @@ mod tests {
         // Kinderprofil: lesen ja, schreiben nein
         assert!(check(&s, "anna", false, "/rules", Some("kind"), &no, &no).is_ok());
         assert!(check(&s, "anna", true, "/rules/add", Some("kind"), &no, &no).is_err());
+        // Block-Empfehlungen: eigenes Profil ja, Kinderprofil nein
+        assert!(check(&s, "anna", true, "/recs/block", Some("anna"), &no, &no).is_ok());
+        assert!(check(&s, "anna", true, "/recs/keep", Some("anna"), &no, &no).is_ok());
+        assert!(check(&s, "anna", true, "/recs/block", Some("kind"), &no, &no).is_err());
     }
 
     #[test]

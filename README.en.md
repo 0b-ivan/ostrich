@@ -57,7 +57,7 @@ A network DNS filter is convenient, but it has a catch: the provider sees every 
 | **Map** | Live world map of queries by the location of the destination servers, can be switched off |
 | **Devices** | own key per device, table with activity, profile, delete and re-register, instructions for iOS, Android, Windows, Linux, browser. Apple profiles are signed with the TLS certificate (“Verified” instead of “Not signed”) |
 | **Interface** | Web interface (also on a phone) with a start page and the tabs Log, Statistics, Filter, Devices, a user menu for settings and sign-out, in German and English; REST API, `ostrich ctl`, Prometheus metrics |
-| **Notices** | Bell in the header: new version (with an update button), recommendation for the local resolver (Unbound) |
+| **Notices** | Bell in the header: new version (with an update button), recommendation for the local resolver (Unbound), block suggestions for trackers your devices were allowed to reach (for every user, own profiles only) |
 | **TLS** | own certificate or Let's Encrypt (wildcard via DNS-01 with Cloudflare) |
 
 Not included, on purpose: DHCP, authoritative DNS, running it as a service for strangers.

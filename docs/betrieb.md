@@ -124,6 +124,17 @@ Mit `doq_listen = "0.0.0.0:853"` und `dot_domain` lauscht Ostrich auf UDP 853 (R
 - **Abschalten:** `doq_listen` leeren und neu starten. Ein Schalter in der Oberfläche fehlt bewusst, wie bei DoT.
 - **Überwachung:** Uptime Kuma kennt keinen UDP-Monitor; die DoH-Prüfung (`/dns-query/_check`) deckt Ostrich ab, nicht die Firewall-Freigabe von UDP 853.
 
+## Block-Empfehlungen
+
+Ostrich schlägt jedem Nutzer vor, welche durchgelassenen Domains er blocken sollte. Ein Vorschlag entsteht, wenn ein Gerät eine Domain im Log mindestens 3-mal aufgerufen hat, sie nicht geblockt wurde und die Dienste-Datenbank (AdGuard companiesdb, siehe [Konfiguration](konfiguration.md)) sie als Werbung, Webanalyse, Telemetrie oder App-Analyse führt. Die Vorschläge stehen je Profil unter „Meldungen“ (Glocke) mit Firma, Zweck, Zahl der Aufrufe und Gerät.
+
+- „Blocken“ trägt die Domain (samt Subdomains) als Sperre in genau dieses Profil ein. „Behalten“ merkt sich die Ablehnung, die Domain kommt für dieses Profil nicht wieder. Von selbst ändert Ostrich nie etwas.
+- Jeder sieht nur Vorschläge für seine eigenen Profile, gebildet aus den Anfragen seiner eigenen Geräte. Der Admin sieht die für seine eigenen Profile, nie die von Nutzern. Kinderprofile ändert nur der Admin, deshalb schlägt Ostrich dort nichts vor.
+- Domains mit einer Regel im Profil (Erlauben oder Blocken, auch als Eltern- oder Unterdomain) kommen nicht vor. Ohne Log (Modus „aus“ oder „nur geblockt“) gibt es keine Vorschläge, ohne geladene Dienste-Datenbank (`services_db = false`) ebenfalls nicht.
+- Die Auswahl geht nur nach der Datenbank, nicht nach der KI-Einordnung. Fehltreffer sind möglich (manche Dienste brauchen ihre Telemetrie-Domain), darum entscheidet der Nutzer.
+
+![Block-Empfehlungen am Desktop](img/block-empfehlungen.png)
+
 ## Eigener Resolver (Unbound)
 
 Standardmäßig fragt Ostrich einen DoH-Anbieter (Quad9), der jede Domain sieht. Die Compose-Datei startet deshalb zusätzlich Unbound, einen lokalen rekursiven Resolver mit DNSSEC. Er lauscht nur auf `127.0.0.1:5335`, die Konfiguration liegt in `deploy/unbound/unbound.conf`.

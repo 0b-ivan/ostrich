@@ -305,6 +305,30 @@ impl Services {
         self.ai.get(&reg, lang() == Lang::En)
     }
 
+    /// Wäre das Blocken dieses Namens sinnvoll? Nur Treffer der companiesdb mit Werbung, Webanalyse, Telemetrie
+    /// oder App-Analyse.
+    /// Liefert die gefundene Domain (die gilt als Regel samt Subdomains), die Firma und den Zweck.
+    pub fn block_candidate(&self, host: &str) -> Option<(String, String, String)> {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let suffixes: Vec<&str> = std::iter::successors(Some(host.as_str()), |h| {
+            h.split_once('.')
+                .map(|(_, rest)| rest)
+                .filter(|r| r.contains('.'))
+        })
+        .collect();
+        let cat = self.catalog.load();
+        suffixes.iter().find_map(|s| {
+            let t = cat.domains.get(*s)?;
+            matches!(t.category, 3 | 4 | 6 | 15 | 101).then(|| {
+                (
+                    (*s).to_string(),
+                    cat.companies[t.company as usize].to_string(),
+                    category_purpose(t.category).to_string(),
+                )
+            })
+        })
+    }
+
     /// Hat die Datenbank (ohne KI) etwas zu diesem Namen? Wird für die Auswahl der KI-Kandidaten gebraucht.
     pub fn known(&self, host: &str) -> bool {
         self.lookup(host).is_some()
@@ -392,7 +416,8 @@ impl Services {
     }
 
     #[cfg(test)]
-    fn install_for_test(&self, trackers: &str, companies: &str) {
+    #[cfg(test)]
+    pub(crate) fn install_for_test(&self, trackers: &str, companies: &str) {
         self.catalog
             .store(Arc::new(Catalog::parse(trackers, companies).unwrap()));
     }
