@@ -5,6 +5,16 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- KI: „Schlüssel testen“ auf der Seite KI fragt bei OpenRouter `GET /key` und zeigt Name, Verbrauch und Restguthaben, bei Ablehnung den Grund des Anbieters (zum Beispiel HTTP 401 „User not found“ = Schlüssel ungültig oder ohne Konto). Bei anderen Anbietern wird die Modellliste mit dem Schlüssel abgefragt.
+- Die Schlüsselanzeige nennt bei OpenRouter-Schlüsseln die Vorsilbe (`sk-or-…6a63`) und die Länge, damit ein abgeschnittener oder falscher Schlüssel auffällt.
+
+### Geändert
+- KI: „Jetzt einordnen“ (Seite KI) stößt die Einordnung sofort an und hebt die Wartezeit nach Fehlern auf. Das tut auch das Speichern eines neuen Schlüssels oder Endpunkts. Der Hintergrundjob wird dafür geweckt, er wartet nicht mehr bis zum nächsten Durchlauf.
+- KI schreibt ins Container-Log (Zeilen mit `ki:`, Fehler mit `WARNUNG ki:`): Status und Grund bei fehlgeschlagenen Anfragen samt Wartezeit, eingeordnete Domains mit Token und Kosten, Ergebnis des Schlüsseltests. Nie der Schlüssel. Suche im Log: `docker compose logs ostrich | grep 'ki:'`.
+- KI-Fehler nennen die übliche Ursache: Bei HTTP 401, 402 oder 403 steht dabei „Schlüssel ungültig oder kein Guthaben“ (OpenRouter meldet fehlendes Guthaben teils als 401 „User not found“), bei 429 „zu viele Anfragen oder Tageslimit“.
+- Beim Einfügen des Schlüssels fallen Leerraum, Anführungszeichen, `Bearer ` und `OSTRICH_AI_KEY=` weg.
+
 ### Behoben
 - Profil-Auswahl in der Geräte-Tabelle: kein grauer Tipp-Kasten mehr auf Touch-Geräten, Auswahlliste im Panel-Stil, Fokusrahmen liegt innen statt als Kasten um die Zeile.
 

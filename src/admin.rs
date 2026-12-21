@@ -1577,6 +1577,10 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             let done = match f("action") {
                 "stop" => app.svc.ai.set_running(false),
                 "start" => app.svc.ai.set_running(true),
+                "now" => {
+                    app.svc.ai.run_now();
+                    Ok(())
+                }
                 "clear" => app.svc.ai.clear(),
                 _ => return redirect("/ai?m=eingabe", None),
             };
@@ -1598,7 +1602,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 .chars()
                 .take(200)
                 .collect();
-            let key = f("key").trim().to_string();
+            let key = crate::ai::clean_key(f("key"));
             let delete = f("delkey") == "1";
             if !delete
                 && !key.is_empty()
@@ -1624,11 +1628,35 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                     }
                 })
                 .is_ok();
+            // Ein neuer Schlüssel oder Endpunkt hebt die Wartezeit nach Fehlern auf.
+            if ok && !delete {
+                app.svc.ai.run_now();
+            }
             // Nach einem neuen Schlüssel oder Endpunkt gleich die Modellliste holen (Fehler sind hier nicht schlimm).
             if ok && !delete && app.svc.ai.models().1.is_empty() {
                 let _ = app.svc.ai.refresh_models(&app.client, &app.cfg).await;
             }
             redirect(if ok { "/ai?m=gespeichert" } else { "/ai?m=fehler" }, None)
+        }
+        (Method::POST, "/ai/keytest") => {
+            let r = app.svc.ai.test_key(&app.client, &app.cfg).await;
+            let (m, text) = match &r {
+                Ok(t) => {
+                    eprintln!("ki: Schlüsseltest ok: {t}");
+                    ("keyok", t)
+                }
+                Err(e) => {
+                    eprintln!("WARNUNG ki: Schlüsseltest fehlgeschlagen: {e}");
+                    ("keyfehler", e)
+                }
+            };
+            redirect(
+                &format!(
+                    "/ai?m={m}&e={}",
+                    crate::worldmap::urlenc(&text.chars().take(200).collect::<String>())
+                ),
+                None,
+            )
         }
         (Method::POST, "/ai/models") => match app.svc.ai.refresh_models(&app.client, &app.cfg).await {
             Ok(_) => redirect("/ai?m=modelle", None),
