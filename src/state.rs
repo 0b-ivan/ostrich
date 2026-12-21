@@ -253,6 +253,12 @@ impl State {
         if !self.legacy_timings.is_empty() {
             std.timings.append(&mut self.legacy_timings);
         }
+        // Frühere Versionen nannten Listen aus der Config „<Host> <Nr>“. Das sagt im Log nichts über die Quelle.
+        for l in self.profiles.iter_mut().flat_map(|p| p.lists.iter_mut()) {
+            if is_generated_name(&l.name, &l.url) {
+                l.name = list_name_from_url(&l.url);
+            }
+        }
     }
 
     /// Das Profil mit dieser Kennung, sonst „Standard“.
@@ -459,6 +465,39 @@ pub fn import_toml(data_dir: &Path, file: &Path) -> Result<(), String> {
     crate::sqlite::SqliteBackend::open(&data_dir.join(DB_FILE))?.save(&st)
 }
 
+/// Name für eine Liste, die nur eine Adresse hat: bei GitHub „Eigentümer: Datei“, sonst „Host: Datei“.
+pub fn list_name_from_url(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let mut parts = rest.split('/').filter(|p| !p.is_empty());
+    let host = parts.next().unwrap_or("Liste");
+    let path: Vec<&str> = parts.collect();
+    let file = path
+        .last()
+        .map_or("", |f| f.rsplit_once('.').map_or(*f, |(n, _)| n));
+    let origin = if host == "raw.githubusercontent.com" {
+        path.first().copied().unwrap_or(host)
+    } else {
+        host
+    };
+    let name = if file.is_empty() {
+        origin.to_string()
+    } else {
+        format!("{origin}: {file}")
+    };
+    name.chars().take(60).collect()
+}
+
+/// Ist der Name der alte, erzeugte „<Host> <Nr>“ (Host der Adresse, Leerzeichen, Zahl)?
+fn is_generated_name(name: &str, url: &str) -> bool {
+    let host = url.split('/').nth(2).unwrap_or("");
+    !host.is_empty()
+        && name
+            .strip_prefix(host)
+            .and_then(|r| r.strip_prefix(' '))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,5 +646,24 @@ created = 1
             aus.matches("label").count() == 1,
             "leeres Label wird nicht geschrieben"
         );
+    }
+
+    #[test]
+    fn listennamen_aus_der_adresse() {
+        assert_eq!(
+            list_name_from_url("https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"),
+            "StevenBlack: hosts"
+        );
+        assert_eq!(
+            list_name_from_url("https://example.org/lists/ads.txt?x=1"),
+            "example.org: ads"
+        );
+        assert_eq!(list_name_from_url("https://example.org"), "example.org");
+        assert!(is_generated_name(
+            "raw.githubusercontent.com 1",
+            "https://raw.githubusercontent.com/a/b/c.txt"
+        ));
+        assert!(!is_generated_name("OISD", "https://oisd.nl/list"));
+        assert!(!is_generated_name("oisd.nl Extra", "https://oisd.nl/list"));
     }
 }

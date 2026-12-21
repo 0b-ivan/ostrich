@@ -12,6 +12,14 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Geräteseite: zeigt die DoQ-Adresse (`quic://…`) und sagt ehrlich, dass iOS, Android, Windows und systemd-resolved kein DoQ können (AdGuard-Apps, `dnsproxy`, `kdig +quic`).
 - Tests: `doq_mit_echtem_quic_client` (quinn-Client) und `tests/doq.sh` mit `aioquic` als unabhängigem Client, neuer CI-Job „DoQ mit unabhängigem Client“.
 
+### Geändert
+- Filter: Die Unterseiten (Regeln, Listen, Sicherheit, Profile) sind jetzt eine abgesetzte Leiste mit Fläche und Rahmen, die aktive Seite ist gefüllt. Bisher sahen sie wie Nebentext aus und gingen unter.
+- Meldungen: Die Glocke ist auf der Seite unterstrichen. Die Seite zeigt immer einen Systemstatus (Upstream, Blocklisten, Zertifikat bis wann, Version), den Verlauf der letzten Zustellungen und einen Link zur Einrichtung der Benachrichtigungen.
+- Konto löschen: Die Seite prüft selbst, welche Geräte noch fragen (still = seit 5 Minuten keine Anfrage), zeigt sie mit Status und klappt nur die Anleitungen auf, die zur Verbindungsart der noch aktiven Geräte passen (nummerierte Schritte, Rest eingeklappt). „Neu prüfen“ lädt den Stand neu. Fragt noch ein Gerät, steht der Löschknopf hinter „Trotzdem löschen“. Mehrzahl sauber („1 Profil“, „3 Geräte“), auch auf Englisch.
+
+### Behoben
+- Das Log nannte bei Listen aus der Config als Quelle „raw.githubusercontent.com 1“ (Host der Adresse plus Nummer). Jetzt steht ein Name aus der Adresse da, bei GitHub „Eigentümer: Datei“ (z. B. „StevenBlack: hosts“). Bestehende Listen mit dem alten erzeugten Namen werden beim Start umbenannt, selbst vergebene Namen bleiben.
+
 ### Wichtig beim Update
 - Keine Schema-Änderung. Wer DoQ will: `doq_listen` in `ostrich.toml` setzen und **UDP 853 in der Firewall öffnen** (TCP 853 für DoT reicht nicht). Mit `network_mode: host` ist an der Compose-Datei nichts zu ändern.
 

@@ -2090,7 +2090,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             Some(u) => {
                 let st = app.store.snapshot();
                 let sso = st.users.iter().any(|x| x.id == u && !x.oidc.is_empty());
-                crate::accountdel::page_for(&st, u, sso, query.get("m").map(String::as_str))
+                crate::accountdel::page_for(&app, &st, u, sso, query.get("m").map(String::as_str))
             }
             None => redirect("/settings", None),
         },

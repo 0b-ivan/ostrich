@@ -379,7 +379,7 @@ pub fn cert_stage(not_after: u64, now: u64) -> Option<(i64, u32)> {
     }
 }
 
-fn cert_path(cfg: &Config) -> Option<PathBuf> {
+pub(crate) fn cert_path(cfg: &Config) -> Option<PathBuf> {
     if !cfg.acme_domain.is_empty() {
         Some(crate::acme::paths(cfg).cert)
     } else {

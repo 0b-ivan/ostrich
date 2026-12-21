@@ -359,7 +359,7 @@ pub fn notices_page(app: &App) -> crate::admin::Resp {
     let member = crate::admin::who();
     let mut b = txh("<div class=\"row\"><h1>Meldungen</h1></div>");
     let list = notices_for(app, member.as_deref());
-    if list.is_empty() {
+    if list.is_empty() && member.is_some() {
         b.push_str(&txh("<p class=\"mute\">Keine offenen Meldungen.</p>"));
     }
     for n in &list {
@@ -388,6 +388,7 @@ pub fn notices_page(app: &App) -> crate::admin::Resp {
     if member.is_some() {
         return crate::admin::page("notices", tx("Meldungen"), &b, true);
     }
+    b.push_str(&system_status(app, list.is_empty()));
     // Zustand des lokalen Resolvers, damit nachvollziehbar ist, warum (noch) nichts empfohlen wird.
     let shadow = &app.cfg.shadow_upstream;
     if !shadow.is_empty() {
@@ -677,6 +678,152 @@ async fn warm_names(app: &Arc<App>, shadow: &str, names: &[String]) -> usize {
         }
     }
     ok
+}
+
+/// Kurzer Systemstatus, Verlauf der Benachrichtigungen und Link zur Einrichtung (nur Admins).
+fn system_status(app: &App, quiet: bool) -> String {
+    use crate::admin::esc;
+    let now = now_secs();
+    let row = |label: &str, ok: bool, text: String| {
+        format!(
+            "<tr><td>{}</td><td class=\"{}\">{}</td></tr>",
+            esc(label),
+            if ok { "ok" } else { "down" },
+            text
+        )
+    };
+    let mut t = String::new();
+
+    let ups = app.upstream.status_full();
+    let host = |u: &str| esc(u.split('/').nth(2).unwrap_or(u));
+    t.push_str(&match ups.iter().find(|u| u.active) {
+        Some(u) if u.ok && ups.first().is_some_and(|f| f.url == u.url) => row(
+            tx("Upstream"),
+            true,
+            format!(
+                "{}{}",
+                host(&u.url),
+                u.ms.map_or(String::new(), |m| format!(" · {m} ms"))
+            ),
+        ),
+        Some(u) => row(
+            tx("Upstream"),
+            false,
+            txf(
+                "Ausweichserver {0} aktiv, der erste antwortet nicht",
+                &[&host(&u.url)],
+            ),
+        ),
+        None => row(tx("Upstream"), false, tx("keiner erreichbar").to_string()),
+    });
+
+    let lists = app.list_status.lock().unwrap();
+    let failing: Vec<String> = lists
+        .iter()
+        .filter(|l| l.error.is_some())
+        .map(|l| esc(&l.name))
+        .collect();
+    let entries: usize = lists.iter().map(|l| l.entries).sum();
+    t.push_str(&if failing.is_empty() {
+        row(
+            tx("Blocklisten"),
+            true,
+            txf("{0} geladen, {1} Einträge", &[&lists.len(), &entries]),
+        )
+    } else {
+        row(
+            tx("Blocklisten"),
+            false,
+            txf("nicht geladen: {0}", &[&failing.join(", ")]),
+        )
+    });
+    drop(lists);
+
+    if let Some(path) = crate::notify::cert_path(&app.cfg)
+        && let Ok(not_after) = crate::tls::cert_not_after(&path)
+    {
+        let days = (i128::from(not_after) - i128::from(now)).div_euclid(86_400);
+        let date = crate::querylog::date_string(crate::tz::local(not_after));
+        t.push_str(&if days < 0 {
+            row(tx("Zertifikat"), false, txf("abgelaufen am {0}", &[&date]))
+        } else {
+            row(
+                tx("Zertifikat"),
+                days > 14,
+                txf("gültig bis {0} (noch {1} Tage)", &[&date, &days]),
+            )
+        });
+    }
+
+    let newer = update_enabled(app)
+        && app
+            .watch
+            .latest()
+            .and_then(|l| parse_version(&l))
+            .zip(parse_version(crate::VERSION))
+            .is_some_and(|(l, c)| l > c);
+    t.push_str(&row(
+        tx("Version"),
+        !newer,
+        if newer {
+            txf("{0}, eine neuere ist verfügbar", &[&crate::VERSION])
+        } else {
+            txf("{0}, aktuell", &[&crate::VERSION])
+        },
+    ));
+
+    let mut b = String::new();
+    if quiet {
+        b.push_str(&format!(
+            "<p class=\"notice\">{}</p>",
+            tx("Alles in Ordnung, nichts zu tun.")
+        ));
+    }
+    b.push_str(&format!(
+        "<h2>{}</h2><table class=\"status\">{t}</table>",
+        tx("Systemstatus")
+    ));
+
+    let hist = app.notify.history();
+    b.push_str(&format!("<h2>{}</h2>", tx("Zuletzt zugestellt")));
+    if hist.is_empty() {
+        b.push_str(&format!(
+            "<p class=\"mute\">{}</p>",
+            tx("Noch nichts zugestellt.")
+        ));
+    } else {
+        b.push_str("<table>");
+        for d in hist {
+            b.push_str(&format!(
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td class=\"{}\">{}</td></tr>",
+                esc(&crate::views::ago(now.saturating_sub(d.at))),
+                esc(d.event),
+                d.channel,
+                if d.error.is_some() { "down" } else { "ok" },
+                match &d.error {
+                    None => tx("angekommen").to_string(),
+                    Some(e) => esc(e),
+                }
+            ));
+        }
+        b.push_str("</table>");
+    }
+    let on = app
+        .store
+        .snapshot()
+        .notify
+        .as_ref()
+        .is_some_and(crate::notify::configured);
+    b.push_str(&format!(
+        "<p class=\"mute\">{}</p><p><a class=\"btn\" href=\"/monitor\">{}</a></p>",
+        if on {
+            tx("Benachrichtigungen sind eingerichtet.")
+        } else {
+            tx("Benachrichtigungen sind aus. Ostrich kann dir Ausfälle per ntfy oder Webhook aufs Handy schicken.")
+        },
+        tx("[ Benachrichtigungen einrichten ]")
+    ));
+    b
 }
 
 #[cfg(test)]

@@ -59,15 +59,9 @@ fn seed(cfg: &Config) -> State {
     let mut st = State::default();
     // Neue Installation: Bedrohungsfeeds an (Malware, Phishing, Betrug).
     st.std_mut().categories.push("malware".into());
-    for (i, url) in cfg.lists.iter().enumerate() {
-        let name = url
-            .split('/')
-            .nth(2)
-            .filter(|h| !h.is_empty())
-            .unwrap_or("Liste")
-            .to_string();
+    for url in &cfg.lists {
         st.std_mut().lists.push(ListSrc {
-            name: format!("{name} {}", i + 1),
+            name: ostrich::state::list_name_from_url(url),
             url: url.clone(),
             enabled: true,
         });

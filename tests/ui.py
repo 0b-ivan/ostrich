@@ -117,7 +117,11 @@ def notices(page, admin):
     expect(bell).to_be_visible()
     bell.click()
     expect(page.locator("h1")).to_have_text("Meldungen")
-    expect(page.get_by_text("Keine offenen Meldungen")).to_be_visible()
+    expect(page.get_by_text("Alles in Ordnung")).to_be_visible()
+    expect(page.get_by_role("heading", name="Systemstatus")).to_be_visible()
+    expect(page.locator("table.status")).to_contain_text("Blocklisten")
+    expect(page.get_by_role("link", name="Benachrichtigungen einrichten")).to_be_visible()
+    expect(page.locator("header a.bell[aria-current=page]")).to_be_visible()
     expect(page.get_by_role("heading", name="Lokaler Resolver")).to_be_visible()
     expect(page.get_by_text("Neue Version prüfen")).to_be_visible()
     toggle = page.locator('form[action="/notices/updates"] button')
@@ -396,12 +400,16 @@ def konto_loeschen(page, admin):
     m.goto(admin + "/account")
     m.get_by_role("link", name="Konto löschen").click()
     expect(m.locator("h1")).to_have_text("Konto löschen")
-    # Anleitung steht vor dem Knopf, für alle Plattformen.
+    # Die Seite prüft selbst, welche Geräte noch fragen: Das neue Gerät hat nie gefragt, also still.
     body = m.locator("main")
-    for w in ("iPhone", "Android", "Privates DNS", "Windows", "kein Internet"):
-        expect(body).to_contain_text(w)
+    expect(body).to_contain_text("Deine Geräte")
+    expect(body).to_contain_text("loeschhandy")
+    expect(body).to_contain_text("hat noch nie gefragt")
+    expect(body).to_contain_text("Alle Geräte sind still")
     expect(body).to_contain_text("1 Gerät")
-    m.locator("h2", has_text="Geräte zuerst abmelden").scroll_into_view_if_needed()
+    expect(body).to_contain_text("1 Profil")
+    expect(body).not_to_contain_text("(en)")
+    m.locator("h2", has_text="Deine Geräte").scroll_into_view_if_needed()
     screenshot(m, "konto-loeschen")
     # Falscher Name: nichts passiert.
     m.get_by_label("Tippe").fill("falsch")
