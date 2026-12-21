@@ -230,3 +230,5 @@ footer.ver .langsw button{min-height:32px;font-size:12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .devtab select{background-color:transparent;border-color:transparent transparent var(--line);min-height:36px;padding-left:0;width:auto}
 .devtab select:hover,.devtab select:focus-visible{border-color:transparent transparent var(--ink)}
+
+details.notes h4{margin:12px 0 4px;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);font-weight:400}details.notes ul{margin:0 0 8px;padding-left:20px}details.notes li{margin:4px 0}details.notes p{margin:4px 0 8px}details.notes summary a{font-weight:400;margin-left:12px;font-size:.8rem}
