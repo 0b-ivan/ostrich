@@ -34,6 +34,9 @@ All options are commented in `deploy/ostrich.example.toml`. Values you change in
 | `timezone` | `TZ` or UTC | time zone for log and statistics, e.g. `Europe/Berlin` |
 | `log_mode`, `log_retention_days`, `log_ring` | `alles` (all), 7, 2000 | scope (`aus` off / `geblockt` blocked / `alles` all), retention, RAM buffer |
 | `public_host`, `public_port` | – / automatic | host name and port of the displayed DoH address. Automatic: the port of `listen` only for `0.0.0.0`/`::`, otherwise 443 (behind a reverse proxy). Set it with `public_port`. |
+| `services_db`, `services_url` | on, GitHub | services database in the log (loads company data) and an own source for it, see [Services in the log](#services-in-the-log-and-ai-classification) |
+| `ai_enabled`, `ai_url`, `ai_model`, `ai_key` | off, OpenRouter, –, – | AI classification of unknown domains: endpoint, model, key (otherwise `OSTRICH_AI_KEY`) |
+| `ai_daily_tokens`, `ai_daily_requests`, `ai_batch`, `ai_min_hits` | 20000, 40, 30, 3 | daily budget in tokens and requests, domains per request, how often a domain must appear in the log |
 | `map_enabled`, `map_db_url`, `public_host`, `server_lat`, `server_lon`, `server_name` | off | map |
 
 Environment variables: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (otherwise a password is generated on the first start and written to `data/erststart-passwort.txt` (readable only by the owner), not to the log; the file disappears when the password is changed), `TZ`.
@@ -45,6 +48,36 @@ There is no option for the language of the interface: it is chosen per user with
 - Local: `http://127.0.0.1:8080` with password login, lock per address after 5 failed attempts (15 minutes), secure cookie behind an HTTPS proxy.
 - Tabs with a second bar: Start (state, today's numbers, devices, notices, quick actions; you land here after login), Log (with a detail view and a live switch; identical queries for the same domain and device within 2 minutes appear as one row with a counter), Statistics (the world map is on the start page when it is active), Filter (rules, lists, security, profiles), Devices. Settings (General, Users, SSO, Backup) are in the user menu at the top right (name and photo; the menu holds the account name, role and “Sign out”). The bell in the header shows notices. In the log each row has “Allow” or “Block”, and a block names its source.
 - The DE/EN switch sits in the header next to the user menu, on the sign-in page in the footer.
+
+## Services in the log and AI classification
+
+The log names the **service, company and purpose** of many domains ("Apple · iCloud Private Relay", "Sentry · error reports") instead of only the host name. This display changes no filter. Sources, the first match wins, looked up by suffix (`bag.itunes.apple.com`, then `itunes.apple.com`, then `apple.com`):
+
+1. **Own labels** (about 140, built into the binary, source `src/services/labels.tsv`). They also name the purpose.
+2. **Company data** from [AdGuard companiesdb](https://github.com/AdguardTeam/companiesdb) (CC BY-SA 4.0). Ostrich downloads `trackers.json` and `companies.json` to `data/services/` at run time (at most every 7 days). They are not part of the repository and are not mixed with own data. They provide the company and a rough category (advertising, web analytics, telemetry …). Switch off with `services_db = false`, use an own source with `services_url` (a folder with both files).
+3. **AI classification** (optional, see below), marked "(AI)" in the log.
+
+The settings show how many entries are loaded. The detail page of a request names the source of the classification.
+
+### AI classification
+
+For domains no source knows, Ostrich can ask an AI. It is **off** until `ai_enabled = true` and `ai_model` are set.
+
+```toml
+ai_enabled = true
+ai_url = "https://openrouter.ai/api/v1"   # or a local Ollama: "http://192.168.1.20:11434/v1"
+ai_model = "<model name at the provider>"
+# ai_key = "..."                          # or the environment variable OSTRICH_AI_KEY
+ai_daily_tokens = 20000
+ai_daily_requests = 40
+```
+
+- **Endpoint:** any OpenAI-compatible `…/chat/completions`. OpenRouter and Ollama (`/v1`) work the same, Ollama needs no key. Run Ollama on a machine with enough memory, not on the DNS server.
+- **What is sent:** only registrable domains (`signal.org`), never device, time, user, IP or subdomain. Not sent: local names, your own domain (`public_host`) and domains from devices whose log you may not see. **The provider sees every domain sent.** With a third-party provider that is a piece of browsing history, with your own Ollama everything stays with you.
+- **When:** in the background, never in the DNS path. A domain is asked once it appears at least `ai_min_hits` times in the log and no source knows it. The result is stored (`data/services/ai.db`), "unknown" too (asked again after 30 days).
+- **The AI never blocks.** Its answer is a label marked "(AI)", not a filter. Unsure answers ("I am guessing") are discarded.
+- **Token control:** `ai_batch` domains per request share one short instruction (about 40 to 50 tokens per domain). The daily budget (`ai_daily_tokens`, `ai_daily_requests`, day in UTC) is booked from the `usage` field of the reply. When it is used up, the AI rests until the next day. Errors (for example 429) pause for 1 minute, then 10, then 1 hour. The settings show tokens today and this month, requests, errors, queue and the last error.
+- **Kill switch:** "Stop AI" in the settings stops all calls at once (file `data/services/ai.off`, survives a restart). "Delete AI classifications" empties the stored labels.
 
 ## Second node
 

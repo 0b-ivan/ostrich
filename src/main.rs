@@ -170,6 +170,7 @@ async fn run() -> Result<(), String> {
     let geo = Arc::new(ostrich::geo::GeoHandle::new(
         st.map_enabled.unwrap_or(cfg.map_enabled),
     ));
+    let svc = ostrich::services::Services::new(&cfg.data_dir);
     let stats = Arc::new(ostrich::stats::Stats::open(Some(
         cfg.data_dir.join("stats.json"),
     )));
@@ -247,6 +248,7 @@ async fn run() -> Result<(), String> {
         live: live.clone(),
         stats: stats.clone(),
         geo: geo.clone(),
+        svc: svc.clone(),
         client: client.clone(),
         sessions: Sessions::default(),
         list_status: Mutex::new(vec![]),
@@ -263,6 +265,19 @@ async fn run() -> Result<(), String> {
             client.clone(),
         ));
     }
+
+    if cfg.services_db {
+        let base = if cfg.services_url.is_empty() {
+            ostrich::services::ADGUARD_BASE.to_string()
+        } else {
+            cfg.services_url.clone()
+        };
+        tokio::spawn(
+            svc.clone()
+                .run_catalog(cfg.data_dir.clone(), base, client.clone()),
+        );
+    }
+    tokio::spawn(ostrich::ai::run(app.clone()));
 
     // Listen-Updates: neue Menge bauen, dann atomar tauschen.
     if cfg.list_update_hours > 0 {

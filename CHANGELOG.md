@@ -5,6 +5,13 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Dienste im Log: Unter dem Domainnamen steht jetzt „Dienst · Firma · Zweck“ (zum Beispiel „Sentry · Fehlerberichte“ oder „ChatGPT · OpenAI · Dateien in ChatGPT“), die Detailseite einer Anfrage nennt zusätzlich die Quelle. Die Anzeige ändert keinen Filter. Quellen: rund 140 eigene Beschriftungen (`src/services/labels.tsv`) und die Firmendaten aus AdGuards companiesdb (CC BY-SA 4.0), die Ostrich zur Laufzeit nach `data/services/` lädt, höchstens alle 7 Tage. Abschaltbar mit `services_db = false`, eigene Quelle mit `services_url`. Neue Schlüssel: `services_db`, `services_url`.
+- Optionale KI-Einordnung für Domains, die keine Quelle kennt, über jeden OpenAI-kompatiblen Endpunkt (OpenRouter, ein eigenes Ollama). Aus, bis `ai_enabled` und `ai_model` gesetzt sind. Gesendet werden nur registrierbare Domains (`signal.org`), nie Gerät, Zeit, Nutzer oder IP, und nur von Geräten, deren Log der Admin sehen darf. Die KI sperrt nie, ihre Antworten sind im Log mit „(KI)“ markiert, unsichere Antworten werden verworfen. Mengenbegrenzung: Tagesbudget in Token und Anfragen, 30 Domains je Anfrage, wachsende Pause nach Fehlern, Not-Aus in den Einstellungen (bleibt nach einem Neustart), Zähler für Token heute und im Monat. Neue Schlüssel: `ai_enabled`, `ai_url`, `ai_model`, `ai_key` (oder `OSTRICH_AI_KEY`), `ai_daily_tokens`, `ai_daily_requests`, `ai_batch`, `ai_min_hits`.
+
+### Wichtig beim Update
+- Keine Schema-Änderung. Neue Dateien unter `data/services/` (AdGuard-Daten, bei eingeschalteter KI `ai.db`). Beim ersten Start lädt Ostrich rund 1,5 MB von GitHub. Wer das nicht will, setzt `services_db = false`.
+
 ## [0.13.0] - 2026-12-21
 
 ### Hinzugefügt

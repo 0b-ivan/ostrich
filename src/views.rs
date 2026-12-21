@@ -1548,7 +1548,96 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>) -> Resp {
         "<h2>{t1}</h2><table><tr><td>Cache</td><td>{} {t2}</td></tr><tr><td>{t3}</td><td>{} {t4}</td></tr><tr><td>{t5}</td><td>{t6} {} {t7}</td></tr></table><p class=\"mute\">{t8}</p>",
         c.cache_size, c.serve_stale_hours, c.list_update_hours, t1 = tx("Betrieb"), t2 = tx("Einträge max."), t3 = tx("Veraltet liefern"), t4 = tx("Std."), t5 = tx("Listen-Update"), t6 = tx("alle"), t7 = tx("Std."), t8 = tx("Cache und Listen-Update stehen in der Konfigurationsdatei und gelten nach einem Neustart.")
     ));
+    b.push_str(&services_block(app));
     page("settings", tx("Einstellungen"), &b, true)
+}
+
+/// Einstellungen: Dienste-Datenbank (Quelle, Stand) und KI-Einordnung (Zähler, Not-Aus).
+fn services_block(app: &App) -> String {
+    let c = &app.cfg;
+    let mut b = format!("<h2>{}</h2>", tx("Dienste im Log"));
+    let (own, cat) = (app.svc.label_count(), app.svc.catalog_len());
+    let src = format!(
+        "<a href=\"{}\" rel=\"noopener\">AdGuard companiesdb</a>",
+        crate::services::ADGUARD_HOME
+    );
+    b.push_str(&format!(
+        "<p class=\"mute\">{}</p>",
+        if c.services_db {
+            txf(
+                "Das Log nennt zu vielen Domains Dienst, Firma und Zweck. Quellen: {0} eigene Beschriftungen und die Firmendaten der {1} (CC BY-SA 4.0) mit {2} Domains. Die Anzeige ändert keinen Filter.",
+                &[&num(own as u64), &src, &num(cat as u64)],
+            )
+        } else {
+            txf(
+                "Das Log nennt zu {0} Domains Dienst, Firma und Zweck aus eigenen Beschriftungen. Die Firmendaten sind aus (`services_db = false`).",
+                &[&num(own as u64)],
+            )
+        }
+    ));
+    let s = app.svc.ai.status(c);
+    if !s.configured {
+        b.push_str(&txh("<p class=\"mute\">KI-Einordnung: aus. Sie ordnet Domains ein, die keine Quelle kennt. Einschalten in ostrich.toml mit ai_enabled und ai_model. Gesendet werden dann nur Domainnamen, die KI sperrt nie.</p>"));
+        return b;
+    }
+    let state = if !s.running {
+        tx("Gestoppt (Not-Aus)")
+    } else if s.paused_secs > 0 {
+        tx("Pausiert nach Fehlern")
+    } else {
+        tx("Läuft")
+    };
+    let row = |k: &str, v: String| format!("<tr><td>{k}</td><td>{v}</td></tr>");
+    let mut t = String::new();
+    t.push_str(&row(tx("KI-Einordnung"), esc(state)));
+    t.push_str(&row(
+        tx("Modell"),
+        format!("{} · {}", esc(&s.model), esc(&s.host)),
+    ));
+    t.push_str(&row(
+        tx("Token heute"),
+        txf("{0} von {1}", &[&num(s.tokens_today), &num(s.tokens_limit)]),
+    ));
+    t.push_str(&row(tx("Token im Monat"), num(s.tokens_month)));
+    t.push_str(&row(
+        tx("Anfragen heute"),
+        txf(
+            "{0} von {1}",
+            &[
+                &num(u64::from(s.requests_today)),
+                &num(u64::from(s.requests_limit)),
+            ],
+        ),
+    ));
+    t.push_str(&row(tx("Fehler heute"), num(u64::from(s.errors_today))));
+    t.push_str(&row(
+        tx("Domains in der Warteschlange"),
+        num(s.waiting as u64),
+    ));
+    t.push_str(&row(tx("Gespeicherte Einordnungen"), num(s.labels as u64)));
+    if !s.last_error.is_empty() {
+        t.push_str(&row(tx("Letzter Fehler"), esc(&s.last_error)));
+    }
+    b.push_str(&format!("<table>{t}</table>"));
+    let btn = |action: &str, label: &str| {
+        format!(
+            "<form method=\"post\" action=\"/settings/ai\"><input type=\"hidden\" name=\"action\" value=\"{action}\"><button class=\"btn\">{label}</button></form>"
+        )
+    };
+    b.push_str(&format!(
+        "<div class=\"actions\">{}{}</div>",
+        if s.running {
+            btn("stop", tx("[ KI stoppen ]"))
+        } else {
+            btn("start", tx("[ KI wieder starten ]"))
+        },
+        btn("clear", tx("[ KI-Einordnungen löschen ]")),
+    ));
+    b.push_str(&format!(
+        "<p class=\"mute\">{}</p>",
+        tx("Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen, im Log mit „(KI)“ markiert. Sie ändern keinen Filter. Das Tagesbudget gilt pro Tag (UTC), die Grenzen stehen in ostrich.toml.")
+    ));
+    b
 }
 
 /// Voreinstellungen für den Upstream (DoH).

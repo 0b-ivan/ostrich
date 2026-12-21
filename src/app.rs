@@ -29,6 +29,8 @@ pub struct App {
     pub live: Arc<Live>,
     pub stats: Arc<Stats>,
     pub geo: Arc<GeoHandle>,
+    /// Dienste-Datenbank (Dienst, Firma, Zweck) und KI-Einordnung, nur für die Anzeige.
+    pub svc: Arc<crate::services::Services>,
     pub client: HttpsClient,
     /// Derselbe Upstream wie im Resolver (Klon mit gemeinsamer Liste).
     pub upstream: crate::upstream::Upstream,

@@ -1571,6 +1571,22 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             }
             redirect("/settings?m=gespeichert", None)
         }
+        (Method::POST, "/settings/ai") => {
+            let done = match f("action") {
+                "stop" => app.svc.ai.set_running(false),
+                "start" => app.svc.ai.set_running(true),
+                "clear" => app.svc.ai.clear(),
+                _ => return redirect("/settings?m=eingabe", None),
+            };
+            redirect(
+                if done.is_ok() {
+                    "/settings?m=gespeichert"
+                } else {
+                    "/settings?m=fehler"
+                },
+                None,
+            )
+        }
         (Method::POST, "/settings/rotate") => {
             let now = now_secs();
             let old = app.live.slugs().current.clone();
@@ -2614,6 +2630,24 @@ fn why_text(e: &Event) -> String {
     reason_text(e).to_string()
 }
 
+/// Zeile „Dienst · Firma · Zweck“ unter dem Domainnamen im Log, leer wenn nichts bekannt ist.
+/// Eine KI-Einordnung ist als Vermutung gekennzeichnet.
+fn service_line(app: &App, host: &str) -> String {
+    let Some((text, src)) = app.svc.describe(host) else {
+        return String::new();
+    };
+    let ai = if src == crate::services::Src::Ai {
+        format!(
+            " <span title=\"{}\">{}</span>",
+            tx("KI-Vermutung, nicht geprüft"),
+            tx("(KI)")
+        )
+    } else {
+        String::new()
+    };
+    format!("<small class=\"svc\">{}{ai}</small>", esc(&text))
+}
+
 fn reason_text(e: &Event) -> &'static str {
     match e.reason {
         "liste" => tx("Liste"),
@@ -2719,6 +2753,26 @@ fn entry_page(app: &App, q: &HashMap<String, String>) -> Resp {
     let row = |k: &str, v: String| format!("<tr><td>{k}</td><td>{v}</td></tr>");
     let mut t = String::new();
     t.push_str(&row("Domain", format!("<code>{}</code>", esc(&e.qname))));
+    if let Some(i) = app.svc.lookup(&e.qname) {
+        for (k, v) in [
+            (tx("Dienst"), &i.service),
+            (tx("Firma"), &i.company),
+            (tx("Zweck"), &i.purpose),
+        ] {
+            if !v.is_empty() {
+                t.push_str(&row(k, esc(v)));
+            }
+        }
+        t.push_str(&row(
+            tx("Einordnung durch"),
+            match i.src {
+                crate::services::Src::Own => tx("eigene Beschriftung"),
+                crate::services::Src::AdGuard => tx("AdGuard companiesdb"),
+                crate::services::Src::Ai => tx("KI-Vermutung, nicht geprüft"),
+            }
+            .to_string(),
+        ));
+    }
     t.push_str(&row(tx("Typ"), esc(&e.qtype)));
     t.push_str(&row(
         tx("Gerät"),
@@ -2975,8 +3029,9 @@ fn log_page(app: &App, q: &HashMap<String, String>) -> Resp {
             } else {
                 String::new()
             };
+            let svc = service_line(app, &e.qname);
             inner.push_str(&format!(
-                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}{}</small></span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
+                "<li class=\"lg{}\"><span class=\"t\">{}</span><span class=\"d\"><a href=\"{href}\">{d}</a> <small>{}{}</small>{svc}</span><span class=\"dev\">{}</span><span class=\"st\">{status}</span><form class=\"act\" method=\"post\" action=\"/rules/add\"><input type=\"hidden\" name=\"domain\" value=\"{d}\"><input type=\"hidden\" name=\"p\" value=\"{pf}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"back\" value=\"/log\"><button class=\"mini\">{label}</button></form></li>",
                 if e.blocked { " blocked" } else { "" },
                 time_string(e.ts),
                 esc(&types.join(", ")),
