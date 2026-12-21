@@ -463,7 +463,7 @@ def karte_nutzer(page, admin):
     expect(m.locator("body")).not_to_contain_text("Upstream")
     expect(m.locator("body")).not_to_contain_text("Cache-Quote")
     expect(m.locator("body")).to_contain_text("Noch kein Gerät")
-    for p in ("/settings", "/users", "/backup", "/sso"):
+    for p in ("/settings", "/users", "/backup", "/sso", "/monitor"):
         r = m.request.get(admin + p, max_redirects=0)
         assert r.status in (303, 403, 404), (p, r.status)
     m.goto(admin + "/start")
@@ -554,7 +554,7 @@ def english_pages(page, admin, doh):
     post("/safesearch", id="google", p="standard")
     location = post("/setup/new", name="handy").headers["location"]
     pages = ["/start", "/log", "/rules", "/lists", "/security", "/profiles", "/stats", "/stats?tage=7", "/settings",
-             "/settings?rotate=1", "/notices", "/users", "/users/confirm?id=tom", "/sso", "/backup", "/account",
+             "/settings?rotate=1", "/monitor", "/notices", "/users", "/users/confirm?id=tom", "/sso", "/backup", "/account",
              "/account/delete", "/map", "/map?server=1", "/setup", "/profiles/confirm?id=standard",
              "/setup/confirm?action=delete&name=handy", "/setup/confirm?action=rotate&name=handy",
              "/setup/confirm?action=legacy", "/data/confirm?action=stats", "/data/confirm?action=all",

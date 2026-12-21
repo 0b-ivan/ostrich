@@ -63,6 +63,10 @@ async fn spawn_fake_upstream() -> String {
 
 async fn resolver(filter: Filter) -> Arc<Resolver> {
     let up = spawn_fake_upstream().await;
+    resolver_with(filter, up).await
+}
+
+async fn resolver_with(filter: Filter, up: String) -> Arc<Resolver> {
     let client = upstream::https_client();
     let log = Arc::new(QueryLog::new(LogMode::Alles, 100, "/nonexistent".into()));
     Arc::new(Resolver {
@@ -70,6 +74,7 @@ async fn resolver(filter: Filter) -> Arc<Resolver> {
         cache: Arc::new(ostrich::cache::Cache::new(100)),
         prefetch: Arc::new(tokio::sync::Semaphore::new(0)),
         rate: Default::default(),
+        check_memo: Default::default(),
         trusted_proxies: ostrich::acl::Acl::parse(&ostrich::acl::default_nets()).unwrap(),
         live: ostrich::live::Live::new(
             ostrich::live::BlockResponse::NxDomain,
@@ -391,4 +396,82 @@ async fn doh_prueft_parameter_und_groesse() {
     assert_eq!(c.get(&format!("{url}?dns={encoded}")).await.0, 400);
     assert_eq!(c.post(&url, large).await.0, 413);
     assert_eq!(log.recent(10).len(), 1);
+}
+
+/// Upstream, der auf jede Frage mit einer A-Antwort (93.184.216.34) antwortet, oder mit 503 (`ok` = false).
+async fn spawn_answering_upstream(ok: bool) -> String {
+    let l = listener().await;
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (s, _) = l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let svc = hyper::service::service_fn(move |r: Request<Incoming>| async move {
+                    let body = r.into_body().collect().await.unwrap().to_bytes();
+                    if !ok {
+                        return Ok::<_, std::convert::Infallible>(
+                            Response::builder()
+                                .status(503)
+                                .body(Full::new(Bytes::new()))
+                                .unwrap(),
+                        );
+                    }
+                    let mut out = body.to_vec();
+                    out[2] |= 0x80; // Antwort
+                    out[7] = 1; // ANCOUNT = 1
+                    out.extend([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 93, 184, 216, 34]);
+                    Ok(Response::new(Full::new(Bytes::from(out))))
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(s), svc)
+                    .await;
+            });
+        }
+    });
+    format!("http://{addr}/dns-query")
+}
+
+async fn serve_check(ok: bool) -> (String, reqwest_free::Client, Arc<QueryLog>) {
+    let up = spawn_answering_upstream(ok).await;
+    let res = resolver_with(Filter::default(), up).await;
+    let log = res.log.clone();
+    let l = listener().await;
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(net::serve(l, None, res));
+    (
+        format!("http://{addr}"),
+        reqwest_free::Client(upstream::https_client()),
+        log,
+    )
+}
+
+#[tokio::test]
+async fn ueberwachung_ende_zu_ende() {
+    let (base, c, log) = serve_check(true).await;
+    let (s, b) = c.get(&format!("{base}/dns-query/_check")).await;
+    assert_eq!(s, 200);
+    let t = String::from_utf8(b).unwrap();
+    assert!(
+        t.starts_with("dns ok ") && t.trim_end().ends_with(" ms"),
+        "{t}"
+    );
+    // Die Prüfung steht weder im Log noch in der Statistik.
+    assert!(log.recent(10).is_empty());
+}
+
+#[tokio::test]
+async fn ueberwachung_meldet_ausfall_mit_503() {
+    let (base, c, _) = serve_check(false).await;
+    let (s, b) = c.get(&format!("{base}/dns-query/_check")).await;
+    assert_eq!(s, 503);
+    let t = String::from_utf8(b).unwrap();
+    assert!(t.starts_with("dns fail: "), "{t}");
+    assert!(!t.contains("dns ok"));
+}
+
+#[tokio::test]
+async fn ueberwachung_antwort_ohne_adresse_ist_ein_fehler() {
+    // Der einfache Test-Upstream spiegelt nur die Frage, ohne Antwortteil.
+    let res = resolver(Filter::default()).await;
+    assert!(res.check().await.unwrap_err().contains("ohne Adresse"));
 }

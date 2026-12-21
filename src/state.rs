@@ -140,6 +140,27 @@ pub struct OidcSettings {
     pub require_mfa: bool,
 }
 
+/// Benachrichtigungen per ntfy und Webhook (Seite „Überwachung“). Topic, Token und Webhook-Adresse sind Geheimnisse:
+/// Die Oberfläche gibt sie nie wieder aus, und sie stehen nicht in der Sicherungsdatei.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct NotifySettings {
+    /// ntfy-Server (leer = `https://ntfy.sh`).
+    pub ntfy_server: String,
+    /// ntfy-Topic. Leer = ntfy aus.
+    pub ntfy_topic: String,
+    /// Zugriffstoken des ntfy-Servers (leer = ohne Anmeldung).
+    pub ntfy_token: String,
+    /// Webhook-Adresse (leer = aus).
+    pub webhook_url: String,
+    /// Sprache der Meldungen (`de`, `en`; leer = Deutsch).
+    pub lang: String,
+    /// Abgeschaltete Ereignisarten (Kennungen aus `notify::KINDS`). Neue Arten sind standardmäßig an.
+    pub off: Vec<String>,
+    /// Schon gemeldete einmalige Ereignisse (z. B. „update-0.12.0“), damit ein Neustart nichts doppelt meldet.
+    pub sent: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -165,6 +186,8 @@ pub struct State {
     pub oidc: Option<OidcSettings>,
     /// Auf neue Version prüfen (übersteuert die Config).
     pub update_check: Option<bool>,
+    /// Benachrichtigungen (ntfy, Webhook).
+    pub notify: Option<NotifySettings>,
     /// Sprache der Oberfläche für den Passwort-Admin (`de`, `en`); leer = nach Browser.
     pub lang: Option<String>,
     /// Weggeklickte Meldungen (Kennungen).
@@ -255,6 +278,8 @@ impl State {
             return self.clone();
         };
         let mut s = self.clone();
+        // Zugangsdaten der Benachrichtigungen gehören dem Admin.
+        s.notify = None;
         s.profiles.retain(|p| p.owner.as_deref() == Some(u));
         let ids: Vec<&str> = s.profiles.iter().map(|p| p.id.as_str()).collect();
         let keep: Vec<bool> = s

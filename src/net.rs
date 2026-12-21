@@ -60,6 +60,28 @@ pub async fn handle_from(
             )
         });
     }
+    if path == "/dns-query/_check" {
+        // Für die Überwachung (Uptime Kuma o. Ä.): echte Anfrage durch die Upstream-Kette, kein Schlüssel nötig.
+        // Liegt unter /dns-query, damit ein Reverse-Proxy, der nur diesen Pfad weitergibt, ihn mitnimmt.
+        if req.method() != Method::GET {
+            return Ok(reply(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "text/plain",
+                "method\n",
+            ));
+        }
+        return Ok(match res.check().await {
+            Ok(ms) => reply(StatusCode::OK, "text/plain", format!("dns ok {ms} ms\n")),
+            Err(e) => {
+                let e: String = e.chars().filter(|c| !c.is_control()).take(120).collect();
+                reply(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "text/plain",
+                    format!("dns fail: {e}\n"),
+                )
+            }
+        });
+    }
     let peer = real_client(
         peer,
         req.headers()

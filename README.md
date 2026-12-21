@@ -39,6 +39,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Protokolle** | DoH (RFC 8484), DoT (RFC 7858), klassisches DNS nur für erlaubte Netze |
 | **Profile** | Regeln, Listen, Kategorien, Dienste, Sicherheit, Sichere Suche und Zeitpläne je Profil. Jedes Gerät gehört zu genau einem Profil, der Wechsel gilt sofort |
 | **Vorlagen** | Beim Anlegen eines Profils: „Nur Werbung“, „Standard“, „Streng (Sicherheit)“, „Kind“, „Fokus (Arbeit)“ |
+| **Überwachung** | Meldungen per ntfy (kostenlos, ohne Konto) und Webhook bei Upstream-Ausfall, ablaufendem Zertifikat, neuer Version, fehlgeschlagenem Listen-Update und auffälliger Anfragegrenze; Testknopf. Dazu ein Ende-zu-Ende-Check `/dns-query/_check` für Uptime Kuma mit fertigen Monitor-Angaben |
 | **Sicherung** | Export und Import der Konfiguration (alles oder Teile: Profile, Regeln, Listen, Geräte, Nutzer, Einstellungen) für den Umzug auf einen anderen Server, mit Vorschau und automatischer Sicherung vor dem Import. Auch per API und `ostrich ctl` |
 | **Nutzer** | eigenes Login (Passwort), eigene Profile und Geräte, Log-Freigabe je Nutzer, Kinderprofile nur vom Admin änderbar. zusätzlich Anmeldung per SSO (OIDC, z. B. Authentik) mit Rollen aus Gruppen (Client-Secret in der Oberfläche oder per `.env`), Passwort-Login danach abschaltbar |
 | **Filter** | Blocklisten (Hosts, AdBlock, Domainlisten) mit Auto-Update, Allow- und Denylist, Block-Antwort einstellbar |

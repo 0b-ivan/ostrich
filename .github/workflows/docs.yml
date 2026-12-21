@@ -1,7 +1,7 @@
 name: Doku-Bilder
 
 # Erzeugt die Bilder in docs/img aus einer frischen Instanz mit Testdaten (tests/shots.py) und öffnet einen
-# Pull Request nach staging. Nie ein Commit direkt auf main. Läuft von Hand und nach jedem Release.
+# Pull Request nach main. Nie ein Commit direkt auf main. Läuft von Hand und nach jedem Release.
 # Der PR braucht in den Repository-Einstellungen: Actions > Allgemein > „Allow GitHub Actions to create
 # and approve pull requests“. Ohne das bleiben die Bilder als Artefakt am Lauf.
 on:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: staging
+          ref: main
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked
@@ -32,7 +32,7 @@ jobs:
         with:
           name: doku-bilder
           path: docs/img/**/*.png
-      - name: Pull Request nach staging
+      - name: Pull Request nach main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,6 +45,6 @@ jobs:
           git add docs/img
           git commit -m "Doku: Bilder neu erzeugt (tests/shots.py)"
           git push origin "$branch"
-          gh pr create --base staging --head "$branch" --title "Doku: Bilder neu erzeugt" \
+          gh pr create --base main --head "$branch" --title "Doku: Bilder neu erzeugt" \
             --body "Automatisch erzeugt mit tests/shots.py aus einer Testinstanz. Bitte die Bilder ansehen und mergen." \
             || echo "PR konnte nicht angelegt werden (Einstellung fehlt?). Branch $branch ist gepusht, Bilder liegen als Artefakt am Lauf."

@@ -63,7 +63,7 @@ Wichtig:
 ## Ausfallsicherheit
 
 - Setze `upstream_fallback` (oder in der Oberfläche ein Ausweichziel). Ohne Fallback fällt DNS aus, sobald der Upstream hakt. Serve-Stale überbrückt nur bereits bekannte Namen.
-- iOS und Android haben kein Ausweichen auf einen zweiten DNS-Server, wenn das DoH-Profil aktiv ist. Fällt Ostrich aus, ist das Internet des Geräts weg. Überwache `https://dns.example.com/healthz` extern (503 bei Upstream-Ausfall) und plane einen zweiten Node, wenn das nicht reicht ([Zweiter Node](konfiguration.md#zweiter-node)). Ein zweiter Node auf demselben Server schützt nicht vor einem Ausfall des Servers.
+- iOS und Android haben kein Ausweichen auf einen zweiten DNS-Server, wenn das DoH-Profil aktiv ist. Fällt Ostrich aus, ist das Internet des Geräts weg. Überwache `https://dns.example.com/dns-query/_check` extern (echte DNS-Anfrage, 503 bei Ausfall, siehe [Überwachung](#überwachung)) und plane einen zweiten Node, wenn das nicht reicht ([Zweiter Node](konfiguration.md#zweiter-node)). Ein zweiter Node auf demselben Server schützt nicht vor einem Ausfall des Servers.
 - Ostrich ist zustandsarm: Neustart dauert Sekunden, der Cache kommt von der Platte, Vorwärmen füllt ihn nach.
 
 ## Updates und Sicherung
@@ -131,6 +131,28 @@ Den Stand (erreichbar, vorgewärmt, Proben, Mediane) zeigt die Meldungsseite (Gl
 - Arbeitsspeicher: etwa 60 bis 100 MB mehr (Schätzung aus den Cache-Größen in der Konfiguration, nicht gemessen).
 - Nicht gewollt: den Block `unbound` aus `docker-compose.yml` löschen und `shadow_upstream = ""` setzen. Ohne laufendes Unbound sieht Ostrich nur alle 10 Minuten nach und bleibt sonst still.
 - Zweiter Node (`sync_from`): Die Upstream-Wahl wird mitgeschickt. Läuft dort kein Unbound, fällt der Node auf das Ausweichziel zurück.
+
+## Überwachung
+
+Einstellungen → **Überwachung** (nur Admin) hat zwei Teile.
+
+**Benachrichtigungen.** Ostrich schickt Meldungen per [ntfy](https://ntfy.sh) (kostenlos, ohne Konto, auch selbst zu hosten) und/oder per Webhook. Eingerichtet wird alles in der Oberfläche, es gibt keine Config-Schlüssel. Ein Lauf alle 30 Sekunden meldet nur **Wechsel**, nie denselben Zustand zweimal:
+
+| Art | Wann |
+|---|---|
+| Upstream | Haupt-Upstream oder alle Upstreams antworten auf zwei Prüfungen im Abstand von einer Minute nicht (Ostrich fragt sie selbst an, unabhängig vom Verkehr); danach die Entwarnung |
+| Neue Version | einmal je Version, nur bei eingeschalteter Versionsprüfung |
+| Zertifikat | 14 und 3 Tage vor Ablauf (die Erneuerung beginnt bei 30 Tagen, die Meldung heißt: sie klappt nicht) |
+| Listen-Update | eine Blockliste ließ sich nicht laden (Fehlertext bleibt deutsch) |
+| Anfragegrenze | mehr als 1000 verworfene Anfragen in 5 Minuten, danach eine Stunde Ruhe |
+
+Jede Art ist einzeln abschaltbar; der Knopf „Testmeldung senden“ geht immer an alle Kanäle, die Seite zeigt die letzten Zustellungen samt Fehler. Fehlgeschlagene Zustellungen werden nach 5 Sekunden einmal wiederholt. Die Sprache der Meldungen (Deutsch/Englisch) ist eine eigene Einstellung. Die Meldungen nennen nie Domains aus dem Log.
+
+- **ntfy**: Server (leer = `https://ntfy.sh`), Topic, optional Zugriffstoken. Ostrich schickt JSON an den Server (Priorität 3 normal, 4 Warnung, 5 Ausfall). Auf ntfy.sh ist das Topic das einzige Passwort: ein langes Zufallstopic nehmen (die Seite schlägt eines vor).
+- **Webhook**: JSON per POST mit `source`, `version`, `event` (`upstream_down`, `upstream_partial`, `upstream_ok`, `update_available`, `cert_expiring`, `list_failed`, `rate_limit`, `test`), `kind`, `level` (`ok`, `info`, `warning`, `critical`), `title`, `message`, `time` (Unix-Sekunden). Zusätzlich `text` und `content` mit „Titel: Text“, damit Slack, Mattermost und Discord die Meldung direkt anzeigen.
+- Topic, Token und Webhook-Adresse liegen in der Datenbank, stehen nicht in der Sicherungsdatei und werden in der Oberfläche nie wieder angezeigt (leer lassen = behalten).
+
+**Uptime Kuma.** `GET /dns-query/_check` löst `example.com` über die Upstream-Kette des Standardprofils auf, am Cache vorbei, ohne Log und Statistik, und prüft die Antwort wie jede andere. Antwort `200 dns ok 23 ms` oder `503 dns fail: <Grund>`. Ohne Schlüssel erreichbar (es verrät nichts außer ok/Fehler); das Ergebnis gilt 10 Sekunden, häufiges Abfragen belastet den Upstream nicht. Der Pfad liegt unter `/dns-query`, damit ein Reverse-Proxy, der nur diesen Pfad an Ostrich weitergibt, ihn mitnimmt. Er deckt Reverse-Proxy, Zertifikat, Ostrich und Upstream ab. Die Seite zeigt die Angaben passend zur eingestellten Domain zum Kopieren: Monitor-Typ „HTTP(s) - Keyword“, URL, Schlüsselwort `dns ok`, Intervall 60 s. Für DoT zusätzlich ein „TCP-Port“-Monitor auf Port 853. Läuft Kuma auf demselben Server wie Ostrich, merkt es einen Serverausfall nicht: Dann zusätzlich von außen überwachen. `/healthz` bleibt bestehen (Prozess lebt; auf dem DoH-Port 503, wenn kein Upstream erreichbar ist).
 
 ## Meldungen
 

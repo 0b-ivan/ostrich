@@ -1151,19 +1151,43 @@ pub(crate) fn public_port_part(listen: &str, public_port: u16, tls: bool) -> Str
     }
 }
 
-pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
+/// Öffentlicher Hostname, falls einer eingestellt ist (`public_host`, sonst ACME- oder DoT-Domain).
+fn public_host(app: &App) -> Option<&str> {
     let c = &app.cfg;
-    let host = [&c.public_host, &c.acme_domain, &c.dot_domain]
+    [&c.public_host, &c.acme_domain, &c.dot_domain]
         .into_iter()
         .find(|h| !h.is_empty())
         .map(String::as_str)
-        .unwrap_or(tx("dein.host"));
+}
+
+/// `https://host[:port]` (oder `http://`), wenn ein öffentlicher Host bekannt ist.
+pub(crate) fn known_base(app: &App) -> Option<String> {
+    let c = &app.cfg;
+    let host = public_host(app)?;
     let tls = c.tls_cert.is_some() || !c.acme_domain.is_empty();
     let port = public_port_part(&c.listen, c.public_port, tls);
-    format!(
-        "{}://{host}{port}/dns-query/{slug}/{device}",
+    Some(format!(
+        "{}://{host}{port}",
         if tls { "https" } else { "http" }
-    )
+    ))
+}
+
+/// Wie `known_base`, mit Platzhalter, solange kein Host bekannt ist.
+pub(crate) fn public_base(app: &App) -> String {
+    known_base(app).unwrap_or_else(|| {
+        let c = &app.cfg;
+        let tls = c.tls_cert.is_some() || !c.acme_domain.is_empty();
+        format!(
+            "{}://{}{}",
+            if tls { "https" } else { "http" },
+            tx("dein.host"),
+            public_port_part(&c.listen, c.public_port, tls)
+        )
+    })
+}
+
+pub(crate) fn doh_address(app: &App, slug: &str, device: &str) -> String {
+    format!("{}/dns-query/{slug}/{device}", public_base(app))
 }
 
 /// DoT-Hostname `<gerät>--<schlüssel>.<dot_domain>`, nur wenn DoT konfiguriert ist.

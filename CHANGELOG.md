@@ -5,6 +5,18 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.11.0] - 2026-12-21
+
+### Hinzugefügt
+- Benachrichtigungen (Einstellungen → Überwachung): ntfy (ntfy.sh oder eigener Server, optional Token) und allgemeiner Webhook (JSON, mit `text`/`content` für Slack, Mattermost, Discord). Gemeldet werden Wechsel: Upstream fällt aus oder kommt zurück (Ostrich prüft ihn selbst im Minutentakt), neue Version, Zertifikat läuft in 14/3 Tagen ab, Blockliste nicht geladen, Anfragegrenze greift auffällig (über 1000 verworfen in 5 Minuten). Jede Art einzeln abschaltbar, Testknopf, Verlauf der Zustellungen, Sprache der Meldungen Deutsch/Englisch. Topic, Token und Webhook-Adresse bleiben geheim (nicht in der Sicherung, nie wieder angezeigt). Kein Pushover, nichts kostet Geld.
+- Ende-zu-Ende-Check für Uptime Kuma: `GET /dns-query/_check` löst `example.com` über die Upstream-Kette auf (am Cache vorbei, ohne Log und Statistik) und antwortet `200 dns ok <ms> ms` oder `503 dns fail: <Grund>`; Ergebnis 10 Sekunden gemerkt. Die Seite Überwachung zeigt fertige Monitor-Angaben (URL, Schlüsselwort, Intervall, bei DoT der TCP-Port) passend zur Domain. `/healthz` bleibt.
+
+### Behoben
+- Workflow „Doku-Bilder“ checkt `main` aus (nicht mehr das nicht mehr vorhandene `staging`) und öffnet den PR nach `main`.
+
+### Wichtig beim Update
+- Keine Schema-Änderung, nichts zu tun. Die Einstellungen der Benachrichtigungen stehen als neuer Eintrag in `settings`. Ein Rückweg auf 0.10.x ignoriert sie.
+
 ## [0.10.0] - 2026-12-21
 
 ### Wichtig beim Update

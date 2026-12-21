@@ -65,7 +65,7 @@ Important:
 ## Resilience
 
 - Set `upstream_fallback` (or a fallback in the interface). Without a fallback DNS fails as soon as the upstream hiccups. Serve-stale only bridges names that are already known.
-- iOS and Android do not fall back to a second DNS server while the DoH profile is active. If Ostrich goes down, the device has no internet. Monitor `https://dns.example.com/healthz` externally (503 when the upstream is down) and plan a second node if that is not enough ([second node](configuration.md#second-node)). A second node on the same server does not protect against the server failing.
+- iOS and Android do not fall back to a second DNS server while the DoH profile is active. If Ostrich goes down, the device has no internet. Monitor `https://dns.example.com/dns-query/_check` externally (a real DNS query, 503 on failure, see [Monitoring](#monitoring)) and plan a second node if that is not enough ([second node](configuration.md#second-node)). A second node on the same server does not protect against the server failing.
 - Ostrich is nearly stateless: a restart takes seconds, the cache comes from disk, preheating refills it.
 
 ## Updates and backup
@@ -134,6 +134,28 @@ The status (reachable, preheated, samples, medians) is shown on the notices page
 - Memory: roughly 60 to 100 MB more (an estimate from the cache sizes in the configuration, not measured).
 - Not wanted: delete the `unbound` block from `docker-compose.yml` and set `shadow_upstream = ""`. Without a running Unbound Ostrich only checks every 10 minutes and is otherwise silent.
 - Second node (`sync_from`): the upstream choice is sent along. If Unbound does not run there, the node falls back to the fallback.
+
+## Monitoring
+
+Settings → **Monitoring** (admin only) has two parts.
+
+**Notifications.** Ostrich sends messages through [ntfy](https://ntfy.sh) (free, no account, can also be self-hosted) and/or a webhook. Everything is set up in the interface, there are no config keys. A run every 30 seconds reports **changes** only, never the same state twice:
+
+| Kind | When |
+|---|---|
+| Upstream | the main upstream, or all upstreams, fail two checks one minute apart (Ostrich queries them itself, independent of traffic); then the all-clear |
+| New version | once per version, only while the version check is on |
+| Certificate | 14 and 3 days before expiry (renewal starts at 30 days, so the message means it is not working) |
+| List update | a blocklist could not be loaded (the error text stays German) |
+| Rate limit | more than 1000 dropped queries in 5 minutes, then one hour of quiet |
+
+Each kind can be switched off on its own; “Send test message” always goes to all channels, and the page shows the latest deliveries with their errors. A failed delivery is retried once after 5 seconds. The language of the messages (German/English) is a separate setting. Messages never name domains from the log.
+
+- **ntfy**: server (empty = `https://ntfy.sh`), topic, optional access token. Ostrich sends JSON to the server (priority 3 normal, 4 warning, 5 outage). On ntfy.sh the topic is the only password: use a long random one (the page suggests one).
+- **Webhook**: JSON via POST with `source`, `version`, `event` (`upstream_down`, `upstream_partial`, `upstream_ok`, `update_available`, `cert_expiring`, `list_failed`, `rate_limit`, `test`), `kind`, `level` (`ok`, `info`, `warning`, `critical`), `title`, `message`, `time` (Unix seconds). Also `text` and `content` with “title: text”, so Slack, Mattermost and Discord show the message directly.
+- Topic, token and webhook address live in the database, are not in the backup file and are never shown again in the interface (leave empty = keep).
+
+**Uptime Kuma.** `GET /dns-query/_check` resolves `example.com` through the upstream chain of the default profile, bypassing the cache, without log or statistics, and checks the answer like any other. Response `200 dns ok 23 ms` or `503 dns fail: <reason>`. It needs no key (it reveals nothing but ok/failure); the result is kept for 10 seconds, so frequent polling does not load the upstream. The path sits under `/dns-query` so that a reverse proxy that only forwards this path to Ostrich takes it along. It covers reverse proxy, certificate, Ostrich and upstream. The page shows the values for the configured domain, ready to copy: monitor type “HTTP(s) - Keyword”, URL, keyword `dns ok`, interval 60 s. For DoT add a “TCP Port” monitor on port 853. If Kuma runs on the same server as Ostrich it does not notice a server outage: monitor from outside as well. `/healthz` stays (process is alive; on the DoH port 503 when no upstream is reachable).
 
 ## Notices
 

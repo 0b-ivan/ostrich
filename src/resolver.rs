@@ -29,6 +29,28 @@ pub struct Resolver {
     /// Begrenzt gleichzeitige Erneuerungen im Hintergrund.
     pub prefetch: Arc<tokio::sync::Semaphore>,
     pub rate: crate::ratelimit::RateLimit,
+    /// Letztes Ergebnis der Ende-zu-Ende-Prüfung (`check`).
+    pub check_memo: CheckMemo,
+}
+
+/// So lange gilt ein Ergebnis von `Resolver::check`.
+pub const CHECK_KEEP: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Merkt das letzte Ergebnis der Ende-zu-Ende-Prüfung kurz, damit häufiges Abfragen nichts kostet.
+#[derive(Default)]
+pub struct CheckMemo(std::sync::Mutex<Option<(std::time::Instant, Result<u32, String>)>>);
+
+impl CheckMemo {
+    fn fresh(&self, now: std::time::Instant) -> Option<Result<u32, String>> {
+        let g = self.0.lock().unwrap();
+        g.as_ref()
+            .filter(|(at, _)| now.saturating_duration_since(*at) < CHECK_KEEP)
+            .map(|(_, r)| r.clone())
+    }
+
+    fn put(&self, now: std::time::Instant, r: Result<u32, String>) {
+        *self.0.lock().unwrap() = Some((now, r));
+    }
 }
 
 fn refused(msg: &Message, q: &Query) -> Result<Vec<u8>, String> {
@@ -191,6 +213,55 @@ impl Resolver {
     fn inspect(wire: &[u8], name: &str, prof: &Compiled) -> Option<&'static str> {
         let m = Message::from_bytes(wire).ok()?;
         check_answer(&m, name, &prof.filter, &prof.policy)
+    }
+
+    /// Frage an die Upstreams des Profils. Mit eigenem Upstream: er, dann der eigene Fallback, dann der Server.
+    /// Ohne: der Server, dann der eigene Fallback.
+    async fn ask_upstream(&self, prof: &Compiled, wire: Vec<u8>) -> Result<Vec<u8>, String> {
+        let own: Vec<&str> = prof.upstream.iter().map(|(_, u)| u.as_str()).collect();
+        let fb: Vec<&str> = prof.fallback.as_deref().into_iter().collect();
+        if own.is_empty() {
+            self.upstream.query_via(&[], &fb, wire).await
+        } else {
+            let chain: Vec<&str> = own.into_iter().chain(fb).collect();
+            self.upstream.query_via(&chain, &[], wire).await
+        }
+    }
+
+    /// Ende-zu-Ende-Prüfung für die Überwachung: löst `example.com` über die Upstream-Kette des Standardprofils
+    /// auf (am Cache vorbei, ohne Log und Statistik) und prüft die Antwort wie jede andere. Das Ergebnis gilt
+    /// kurz (`CHECK_KEEP`), damit ein Dauerabfrager den Upstream nicht belastet. `Ok` = Dauer in ms.
+    pub async fn check(&self) -> Result<u32, String> {
+        if let Some(r) = self.check_memo.fresh(std::time::Instant::now()) {
+            return r;
+        }
+        let r = self.check_now().await;
+        self.check_memo.put(std::time::Instant::now(), r.clone());
+        r
+    }
+
+    async fn check_now(&self) -> Result<u32, String> {
+        const NAME: &str = "example.com";
+        let prof = self.profiles.load().default_profile().clone();
+        let wire = crate::upstream::name_query(NAME).ok_or("ungültiger Name")?;
+        let id = [wire[0], wire[1]];
+        let t0 = std::time::Instant::now();
+        let out = self.ask_upstream(&prof, wire).await?;
+        let ms = t0.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32;
+        let m = Message::from_bytes(&out).map_err(|e| format!("Antwort unlesbar: {e}"))?;
+        if m.metadata.id.to_be_bytes() != id || m.metadata.message_type != MessageType::Response {
+            return Err("Antwort passt nicht zur Frage".into());
+        }
+        if m.metadata.response_code != ResponseCode::NoError || m.answers.is_empty() {
+            return Err(format!(
+                "Antwort ohne Adresse ({})",
+                m.metadata.response_code
+            ));
+        }
+        if let Some(why) = Self::inspect(&out, NAME, &prof) {
+            return Err(format!("Antwortprüfung verwirft die Antwort ({why})"));
+        }
+        Ok(ms)
     }
 
     /// Wire-Bytes rein, Wire-Bytes raus. `Err` = Anfrage unbrauchbar (-> HTTP 400/502).
@@ -358,18 +429,7 @@ impl Resolver {
         }
         let started = std::time::Instant::now();
         let upstream = match upstream_query(&msg, q) {
-            Ok(bytes) => {
-                // Mit eigenem Upstream: er, dann der eigene Fallback, dann der Server. Ohne: der Server, dann der
-                // eigene Fallback.
-                let own: Vec<&str> = prof.upstream.iter().map(|(_, u)| u.as_str()).collect();
-                let fb: Vec<&str> = prof.fallback.as_deref().into_iter().collect();
-                if own.is_empty() {
-                    self.upstream.query_via(&[], &fb, bytes).await
-                } else {
-                    let chain: Vec<&str> = own.into_iter().chain(fb).collect();
-                    self.upstream.query_via(&chain, &[], bytes).await
-                }
-            }
+            Ok(bytes) => self.ask_upstream(&prof, bytes).await,
             Err(e) => Err(e),
         };
         let ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
@@ -558,6 +618,18 @@ impl Resolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pruefergebnis_gilt_kurz() {
+        let m = CheckMemo::default();
+        let t = std::time::Instant::now();
+        assert!(m.fresh(t).is_none());
+        m.put(t, Ok(12));
+        assert_eq!(m.fresh(t + std::time::Duration::from_secs(9)), Some(Ok(12)));
+        assert!(m.fresh(t + CHECK_KEEP).is_none());
+        m.put(t, Err("x".into()));
+        assert_eq!(m.fresh(t), Some(Err("x".into())));
+    }
     use hickory_proto::rr::Name;
     use std::str::FromStr;
 

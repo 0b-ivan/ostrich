@@ -258,6 +258,7 @@ async fn run() -> Result<(), String> {
         list_status: Mutex::new(vec![]),
         sets: Mutex::new(Default::default()),
         watch: Default::default(),
+        notify: Default::default(),
         oidc: Default::default(),
     });
     app.reload_lists().await;
@@ -288,6 +289,7 @@ async fn run() -> Result<(), String> {
         cache,
         prefetch: Arc::new(tokio::sync::Semaphore::new(cfg.prefetch_max)),
         rate: ostrich::ratelimit::RateLimit::new(cfg.rate_limit_ip, cfg.rate_limit_device),
+        check_memo: Default::default(),
         trusted_proxies: ostrich::acl::Acl::parse(&if cfg.trusted_proxies.is_empty() {
             ostrich::acl::default_nets()
         } else {
@@ -335,6 +337,7 @@ async fn run() -> Result<(), String> {
     }
 
     ostrich::watch::spawn(app.clone());
+    ostrich::notify::spawn(app.clone(), resolver.clone());
 
     // TLS: eigene Dateien oder ACME (Zertifikat unter data/tls/).
     let (cert, key) = if !cfg.acme_domain.is_empty() {

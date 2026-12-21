@@ -40,6 +40,7 @@ A network DNS filter is convenient, but it has a catch: the provider sees every 
 | **Protocols** | DoH (RFC 8484), DoT (RFC 7858), plain DNS only for allowed networks |
 | **Profiles** | Rules, lists, categories, services, security, safe search and schedules per profile. Each device belongs to exactly one profile, switching applies immediately |
 | **Templates** | When creating a profile: “Ads only”, “Default”, “Strict (security)”, “Child”, “Focus (work)” |
+| **Monitoring** | Messages through ntfy (free, no account) and a webhook for an upstream outage, an expiring certificate, a new version, a failed list update and a conspicuous rate limit; test button. Plus an end-to-end check `/dns-query/_check` for Uptime Kuma with ready-made monitor values |
 | **Backup** | Export and import of the configuration (everything or parts: profiles, rules, lists, devices, users, settings) to move to another server, with a preview and an automatic backup before the import. Also via API and `ostrich ctl` |
 | **Users** | own login (password), own profiles and devices, log sharing per user, child profiles only changeable by the admin. Optional sign-in via SSO (OIDC, e.g. Authentik) with roles from groups (client secret in the interface or via `.env`); password login can be switched off afterwards |
 | **Filter** | Blocklists (hosts, AdBlock, domain lists) with auto-update, allow and deny list, configurable block response |

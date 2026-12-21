@@ -41,6 +41,8 @@ pub struct App {
     /// Access-JWKS-Cache: (Zeitpunkt, JSON)
     /// Beobachter: neue Version, Vergleich mit dem lokalen Resolver.
     pub watch: crate::watch::Watch,
+    /// Benachrichtigungen: Verlauf der Zustellungen.
+    pub notify: crate::notify::Notifier,
     pub oidc: crate::oidc::Oidc,
 }
 

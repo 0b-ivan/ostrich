@@ -914,3 +914,59 @@ Werbung, Tracker und Schadsoftware. Mit Schutz vor DNS-Rebinding.	Ads, trackers 
 {0} in 7 Tagen	{0} in 7 days
  auf {0}	 to {0}
 Statistik ({0} Anfragen), Verlauf der Karte, Query-Log ({1} Einträge, {2} auf der Platte) und die Cache-Sicherung	Statistics ({0} queries), map history, query log ({1} entries, {2} on disk) and the cache backup
+14 und 3 Tage vorher. Die Erneuerung läuft von selbst ab 30 Tagen vor Ablauf; wer die Meldung bekommt, hat ein Problem mit ihr.	14 and 3 days ahead. Renewal runs by itself from 30 days before expiry; if you get this message, renewal has a problem.
+Anfragegrenze greift auffällig	Rate limit is kicking in a lot
+Antwort „200 dns ok 23 ms“ heißt: alles in Ordnung. Bei einem Fehler kommt 503 mit dem Grund. Ein Ergebnis gilt 10 Sekunden, häufigeres Abfragen belastet den Upstream nicht. Kuma prüft dabei auch, wann das Zertifikat abläuft („Zertifikatsablauf-Benachrichtigung“ im Monitor).	The answer “200 dns ok 23 ms” means all is well. On a failure you get 503 with the reason. A result is kept for 10 seconds, so querying more often does not load the upstream. Kuma can also watch when the certificate expires (“Certificate Expiry Notification” in the monitor).
+Auf ntfy.sh ist das Topic das einzige Passwort: Wer es kennt, liest und schreibt mit. Nimm ein langes, zufälliges. In der ntfy-App dasselbe Topic abonnieren.	On ntfy.sh the topic is the only password: anyone who knows it can read and write. Use a long, random one. Subscribe to the same topic in the ntfy app.
+Benachrichtigungen	Notifications
+Blockliste „{0}“ nicht geladen	Blocklist “{0}” not loaded
+Der Upstream oder das Ausweichziel antwortet auf zwei Prüfungen im Abstand von einer Minute nicht, und die Entwarnung, wenn er wieder da ist.	The upstream or the fallback does not answer two checks one minute apart, and the all-clear when it is back.
+Die Meldungen nennen nie Domains aus deinem Log, nur Upstream-Hosts, Listennamen und Versionen. Topic, Token und Webhook-Adresse stehen nicht in der Sicherungsdatei und werden hier nie wieder angezeigt.	Messages never name domains from your log, only upstream hosts, list names and versions. Topic, token and webhook address are not in the backup file and are never shown again here.
+Die automatische Erneuerung hat nicht geklappt. Sieh im Log des Containers nach Zeilen mit „acme:“ und prüfe das Cloudflare-Token.	Automatic renewal did not work. Look for lines with “acme:” in the container log and check the Cloudflare token.
+Eine Blockliste ließ sich nicht herunterladen oder lesen.	A blocklist could not be downloaded or read.
+Einmal je Version, solange die Prüfung auf neue Versionen an ist.	Once per version, as long as the check for new versions is on.
+Für DoT zusätzlich ein Monitor vom Typ „TCP-Port“:	For DoT, add a monitor of type “TCP Port”:
+Hostname	Hostname
+Intervall	Interval
+Lege in Uptime Kuma einen Monitor vom Typ „HTTP(s) - Keyword“ an. Der Aufruf schickt eine echte DNS-Anfrage (example.com) durch die Upstream-Kette, am Cache vorbei, ohne Log und Statistik. So fällt auch ein Fehler im Reverse-Proxy, im Zertifikat oder beim Upstream auf, nicht nur ein toter Prozess.	Create a monitor of type “HTTP(s) - Keyword” in Uptime Kuma. The call sends a real DNS query (example.com) through the upstream chain, bypassing the cache, without log or statistics. That way a fault in the reverse proxy, the certificate or the upstream shows up, not just a dead process.
+Listen-Update fehlgeschlagen	List update failed
+Läuft Uptime Kuma auf demselben Server wie Ostrich, merkt es einen Serverausfall nicht, denn dann fällt es mit aus. Betreibe den Monitor dann zusätzlich von einem anderen Ort aus. Uptime Kuma kann seine Meldungen selbst an ntfy schicken, das Topic dafür richtest du in Kuma unter „Benachrichtigungen“ ein.	If Uptime Kuma runs on the same server as Ostrich, it does not notice a server outage because it goes down with it. Then also run a monitor from somewhere else. Uptime Kuma can send its own alerts to ntfy; you set up the topic for that in Kuma under “Notifications”.
+Mehr als 1000 verworfene Anfragen in 5 Minuten.	More than 1000 dropped queries in 5 minutes.
+Neue Version	New version
+Nichts eingerichtet: Trage ein Topic oder eine Webhook-Adresse ein.	Nothing set up: enter a topic or a webhook address.
+Nichts gespeichert: Das Token darf nur sichtbare Zeichen ohne Leerzeichen enthalten.	Nothing saved: the token may only contain visible characters without spaces.
+Nichts gespeichert: Das Topic darf nur Buchstaben, Ziffern, „-“ und „_“ enthalten (höchstens 64 Zeichen).	Nothing saved: the topic may only contain letters, digits, “-” and “_” (64 characters at most).
+Nichts gespeichert: Der ntfy-Server braucht eine Adresse mit http:// oder https://, ohne Benutzername.	Nothing saved: the ntfy server needs an address with http:// or https://, without a user name.
+Nichts gespeichert: Die Webhook-Adresse braucht http:// oder https://, ohne Benutzername.	Nothing saved: the webhook address needs http:// or https://, without a user name.
+Ostrich beantwortet Anfragen wieder über den eingestellten Upstream.	Ostrich answers queries through the configured upstream again.
+Ostrich meldet sich auf dem Handy, wenn etwas schiefgeht: Upstream fällt aus, Zertifikat läuft ab, Blockliste lässt sich nicht laden. Per ntfy (kostenlos, ohne Konto, auch selbst zu hosten) und per Webhook für alles andere.	Ostrich tells you on your phone when something goes wrong: upstream goes down, certificate is about to expire, a blocklist cannot be loaded. Through ntfy (free, no account, can also be self-hosted) and through a webhook for everything else.
+Schlüsselwort	Keyword
+Sprache der Meldungen	Language of the messages
+Testmeldung ist raus. Das Ergebnis steht unter „Zuletzt zugestellt“.	Test message sent. The result is under “Recently delivered”.
+Testmeldung von Ostrich	Test message from Ostrich
+Token entfernen	Remove token
+Upstream fällt aus oder kommt zurück	Upstream goes down or comes back
+Upstream wieder erreichbar	Upstream reachable again
+Vorschlag	Suggestion
+Was gemeldet wird	What is reported
+Webhook entfernen	Remove webhook
+Webhook-Adresse (optional)	Webhook address (optional)
+Wenn du das liest, funktioniert die Benachrichtigung.	If you are reading this, notifications work.
+Wichtig:	Important:
+Zertifikat ist abgelaufen	Certificate has expired
+Zertifikat läuft bald ab	Certificate expires soon
+Zertifikat läuft in {0} Tagen ab	Certificate expires in {0} days
+Zuletzt zugestellt	Recently delivered
+[ Testmeldung senden ]	[ Send test message ]
+angekommen	delivered
+gesetzt ({0}), leer lassen = behalten	set ({0}), leave empty to keep
+gesetzt, leer lassen = behalten	set, leave empty to keep
+https://… (JSON per POST)	https://… (JSON via POST)
+leer = ntfy aus	empty = ntfy off
+ntfy-Server (leer = ntfy.sh)	ntfy server (empty = ntfy.sh)
+ntfy-Topic	ntfy topic
+ntfy-Zugriffstoken (optional)	ntfy access token (optional)
+nur für geschützte Server	only for protected servers
+{0} Anfragen in {1} Minuten verworfen. Ein Client oder Gerät schickt zu viel. Im Log steht der Grund „rate-limit“.	{0} queries dropped in {1} minutes. A client or device sends too much. The log shows the reason “rate-limit”.
+Überwachung	Monitoring
+Überwachung mit Uptime Kuma	Monitoring with Uptime Kuma
