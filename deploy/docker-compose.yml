@@ -1,6 +1,6 @@
 services:
   ostrich:
-    image: ghcr.io/0b-ivan/ostrich:${OSTRICH_VERSION:-0.12.1}   # fester Stand, wird nie lokal gebaut. Update: ./update.sh X.Y.Z (oder der Knopf in Ostrich)
+    image: ghcr.io/0b-ivan/ostrich:${OSTRICH_VERSION:-0.13.0}   # fester Stand, wird nie lokal gebaut. Update: ./update.sh X.Y.Z (oder der Knopf in Ostrich)
     restart: unless-stopped
     network_mode: host        # DoH direkt auf dem Host-Port, keine NAT-Schicht. DoT 853/tcp und DoQ 853/udp (optional) in der Firewall freigeben
     volumes:

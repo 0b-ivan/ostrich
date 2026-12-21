@@ -5,6 +5,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.13.0] - 2026-12-21
+
 ### Hinzugefügt
 - Statistik: Oben steht jetzt „Jetzt“ mit Live-Kacheln (Anfragen pro Minute, aktive Geräte, Blockquote der letzten 24 Stunden; beim Admin auch aktive Nutzer), die sich alle 10 Sekunden von selbst auffrischen. Nutzer sehen nur ihre eigenen Geräte samt 24-Stunden-Verlauf, der Admin alle Nutzer und zusätzlich eine Reihe nur für seine Geräte. Die Auswahl ist serverseitig (ein Test prüft, dass ein Nutzer nie fremde Zahlen sieht). Der Verlauf je Nutzer kommt aus neuen Stundenzählern je Gerät, für Zeit vor dem Update ist er leer.
 - `GET /live.json`: globale Live-Zahlen für den Uptime-Kuma-Monitor „HTTP(s) - Json Query“ (gleiches `metrics_token`, nur Zahlen). Die Seite „Überwachung“ zeigt die fertigen Angaben zum Kopieren. `/metrics` hat neu `ostrich_queries_per_minute`, `ostrich_active_devices`, `ostrich_devices`, `ostrich_active_users`.
@@ -14,6 +16,10 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 - Karte: „1.252 Anfragen · 1.261 geblockt heute“ las sich, als wären mehr Anfragen geblockt als gestellt. Die erste Zahl zählt nur Anfragen mit Standort, geblockte haben keinen. Beschriftet jetzt als „Anfragen mit Standort“ und „geblockt heute (ohne Standort)“.
 - Karte, Server-Feld für Nutzer: kein Leerraum und keine Trennlinie mehr über der Überschrift.
 - Karte: Die Legende und „Mehr“ standen ohne Abstand in einer Zeile, jetzt untereinander.
+
+### Wichtig beim Update
+- Keine Schema-Änderung. Die Statistikdatei bekommt neue Felder (Stundenzähler je Gerät), alte Dateien bleiben lesbar.
+- Für den Kuma-Monitor auf `/live.json` muss `metrics_token` in `ostrich.toml` gesetzt sein (mindestens 32 zufällige Zeichen). Ohne Token bleibt der Endpunkt aus (404).
 
 ## [0.12.1] - 2026-12-21
 
