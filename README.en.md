@@ -52,7 +52,7 @@ A network DNS filter is convenient, but it has a catch: the provider sees every 
 | **Upstream** | Quad9, Cloudflare, NextDNS, your own DoH server or local Unbound (recursive, DNSSEC, included with the Compose file), with a fallback and a test before saving |
 | **Second node** | A follower node fetches profiles, devices and rules from the main node and takes over if it fails |
 | **Log** | Live RAM buffer plus SQLite (`data/log.db`): searchable by domain, device and action over the whole retention period with “Older queries”, retention adjustable or off. A block names its source (list, category, service), and each row has “Allow” or “Block”, also on a phone |
-| **Statistics** | Queries, block rate, cache ratio, response times (median, p95) per hour, estimated data saved in total, per profile and per device (an estimate, not a measurement) |
+| **Statistics** | Live tiles (requests per minute, active devices and users, block rate) with a 24-hour history; users see only their own devices, the admin sees everyone; queries, block rate, cache ratio, response times (median, p95) per hour, estimated data saved in total, per profile and per device (an estimate, not a measurement) |
 | **Map** | Live world map of queries by the location of the destination servers, can be switched off |
 | **Devices** | own key per device, table with activity, profile, delete and re-register, instructions for iOS, Android, Windows, Linux, browser. Apple profiles are signed with the TLS certificate (“Verified” instead of “Not signed”) |
 | **Interface** | Web interface (also on a phone) with a start page and the tabs Log, Statistics, Filter, Devices, a user menu for settings and sign-out, in German and English; REST API, `ostrich ctl`, Prometheus metrics |

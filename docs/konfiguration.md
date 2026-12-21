@@ -28,7 +28,7 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `rate_limit_ip`, `rate_limit_device` | 100, 100 | Anfragen pro Sekunde je Client-Adresse bzw. je Gerät (kurz bis das Doppelte); darüber antwortet Ostrich mit REFUSED. 0 = aus |
 | `admin_listen`, `admin_user` | `127.0.0.1:8080`, `admin` | Admin-Oberfläche mit Passwort-Login (mehrere Adressen möglich) |
 | `api_token` | leer = aus | Bearer-Token der REST-API, mindestens 32 Zeichen |
-| `metrics_token` | leer = aus | Bearer-Token für `/metrics` |
+| `metrics_token` | leer = aus | Bearer-Token für `/metrics` und `/live.json` |
 | `timezone` | `TZ` oder UTC | Zeitzone für Log und Statistik, z. B. `Europe/Berlin` |
 | `log_mode`, `log_retention_days`, `log_ring` | `alles`, 7, 2000 | Umfang (`aus`/`geblockt`/`alles`), Aufbewahrung, RAM-Puffer |
 | `public_host`, `public_port` | – / automatisch | Hostname und Port der angezeigten DoH-Adresse. Automatisch: der Port von `listen` nur bei `0.0.0.0`/`::`, sonst 443 (hinter einem Reverse-Proxy). Mit `public_port` festlegen. |

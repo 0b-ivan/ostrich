@@ -1,5 +1,6 @@
 import re
 import gzip
+import json
 import os
 import secrets
 import socket
@@ -20,6 +21,7 @@ from playwright.sync_api import expect, sync_playwright
 TARGET = Path(os.getenv("CARGO_TARGET_DIR", "target"))
 BINARY = Path(sys.argv[1] if len(sys.argv) > 1 else TARGET / "debug/ostrich").resolve()
 SHOTS = TARGET / "ui"
+METRICS = "m" * 40
 
 
 @contextmanager
@@ -47,6 +49,7 @@ preheat_top = 0
 map_db_url = "https://localhost:0/dbip.csv.gz"
 server_lat = 51.0
 server_lon = 10.0
+metrics_token = "{METRICS}"
 """)
     password = secrets.token_urlsafe()
     with subprocess.Popen(
@@ -270,7 +273,7 @@ def reset_stats(page):
     expect(page.locator(".notice")).to_have_text("Gelöscht.")
     page.get_by_role("link", name="Statistik", exact=True).click()
     page.get_by_role("link", name="7 Tage").click()
-    expect(page.locator(".kpi .v").first).to_have_text("0")
+    expect(page.locator("#live ~ .kpis .kpi .v").first).to_have_text("0")
     page.get_by_role("link", name="Log", exact=True).click()
     expect(page.locator(".loglist li:not(.head)")).to_have_count(3)
 
@@ -506,6 +509,72 @@ def karte_nutzer(page, admin):
     ctx.close()
 
 
+def live_zahlen(page, admin):
+    """Live-Kacheln: Admin sieht alle, Nutzer nur eigene. Der JSON-Endpunkt für Uptime Kuma braucht das Token."""
+    page.goto(admin + "/stats")
+    expect(page.locator("h2", has_text="Jetzt")).to_be_visible()
+    expect(page.locator("#live")).to_contain_text("Anfragen pro Minute")
+    expect(page.locator("#live")).to_contain_text("Aktive Nutzer")
+    expect(page.locator("#live")).to_contain_text("Nur meine Geräte")
+    frag = page.request.get(admin + "/stats/live")
+    assert frag.status == 200 and "Aktive Geräte" in frag.text()
+    # Kuma-Endpunkt: ohne und mit falschem Token nicht da, mit Token nur Zahlen.
+    for headers in ({}, {"Authorization": "Bearer falsch"}):
+        status, _ = plain_get(admin + "/live.json", headers)
+        assert status == 404, status
+    status, text = plain_get(admin + "/live.json", {"Authorization": "Bearer " + METRICS})
+    assert status == 200, status
+    data = json.loads(text)
+    assert set(data) == {
+        "queries_per_min", "active_devices", "devices_total", "active_users",
+        "users_total", "queries_24h", "blocked_24h", "block_rate_pct",
+    }, data
+    assert all(isinstance(v, (int, float)) for v in data.values()), data
+    _, prom = plain_get(admin + "/metrics", {"Authorization": "Bearer " + METRICS})
+    assert "ostrich_active_devices " in prom and "ostrich_active_users " in prom, prom
+    page.goto(admin + "/monitor")
+    expect(page.locator("body")).to_contain_text("/live.json")
+    expect(page.locator("body")).to_contain_text("active_devices > 0")
+    assert METRICS not in page.content()
+    # Nutzer: nur eigene Zahlen, nie die globalen.
+    res = page.request.post(
+        admin + "/users/new",
+        headers={"Origin": admin},
+        form={"id": "livenutzer", "password": "passwort-12345"},
+        max_redirects=0,
+    )
+    assert res.status == 303, res.status
+    ctx = page.context.browser.new_context(locale="de-DE")
+    m = ctx.new_page()
+    m.goto(admin + "/login")
+    m.get_by_label("Benutzer").fill("livenutzer")
+    m.get_by_label("Passwort").fill("passwort-12345")
+    m.keyboard.press("Enter")
+    expect(m.locator("h1")).to_have_text("Start")
+    m.goto(admin + "/stats")
+    expect(m.locator("#live")).to_contain_text("Anfragen pro Minute")
+    expect(m.locator("#live")).not_to_contain_text("Aktive Nutzer")
+    expect(m.locator("#live")).not_to_contain_text("Alle Nutzer")
+    expect(m.locator("h2", has_text="Letzte 24 Stunden")).to_be_visible()
+    frag = m.request.get(admin + "/stats/live")
+    assert frag.status == 200 and "Alle Nutzer" not in frag.text() and "Aktive Nutzer" not in frag.text()
+    assert m.request.get(admin + "/live.json", max_redirects=0).status in (303, 404)
+    assert plain_get(admin + "/live.json", {})[0] == 404
+    ctx.close()
+
+
+def plain_get(url, headers):
+    """GET ohne Cookies, nur mit den angegebenen Headern. Gibt (Status, Text) zurück."""
+    import urllib.error
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
 def backup(page, folder, admin):
     """Profilvorlage anlegen, exportieren, geänderte Datei importieren (Vorschau, Übernehmen, Sicherung)."""
     import json
@@ -636,7 +705,7 @@ def check(page, folder, admin, doh, password):
     expect(page.locator("p.mute").first).to_have_text("Alles in Ordnung.")
     expect(page.get_by_role("link", name="Erstes Gerät anlegen")).to_be_visible()
     page.get_by_role("link", name="Statistik", exact=True).click()
-    expect(page.locator(".kpi .v").first).to_have_text("0")
+    expect(page.locator("#live ~ .kpis .kpi .v").first).to_have_text("0")
 
     devices = page.get_by_role("link", name="Geräte")
     devices.click()
@@ -664,7 +733,7 @@ def check(page, folder, admin, doh, password):
 
     page.get_by_role("link", name="Statistik", exact=True).click()
     page.get_by_role("link", name="7 Tage").click()
-    top = page.locator(".kpis").first.locator(".kpi .v")
+    top = page.locator("#live ~ .kpis").first.locator(".kpi .v")
     expect(top.first).to_have_text("3")
     expect(top.last).to_have_text("1")
     # Eingespart: nur Schätzung, hier ohne Werbe-Block also „–“
@@ -694,6 +763,7 @@ def check(page, folder, admin, doh, password):
     reduced_motion(page, admin)
     check_map(page, admin)
     meldungen_nutzer(page, admin)
+    live_zahlen(page, admin)
     konto_loeschen(page, admin)
     page.locator("details.user summary").click()
     page.get_by_role("button", name="Abmelden").click()

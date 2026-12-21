@@ -37,6 +37,7 @@ pub fn max_devices_for(st: &State, user: &str) -> usize {
 const ALLOWED: &[&str] = &[
     "/",
     "/stats",
+    "/stats/live",
     "/map",
     "/map/events",
     "/start",

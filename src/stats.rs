@@ -7,7 +7,7 @@ fn date_string(ts: u64) -> String {
     utc_date(local(ts))
 }
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -58,6 +58,11 @@ pub struct DevDay {
     /// Antwortzeit-Eimer aller beantworteten Anfragen (Cache und Upstream zusammen).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hist: Vec<u32>,
+    /// Anfragen und Blocks je Stunde der Ortszeit (24 Einträge), für den 24-Stunden-Verlauf je Nutzer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hq: Vec<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hb: Vec<u32>,
 }
 
 /// Obergrenzen der Zeit-Eimer in Mikrosekunden. Der letzte Eimer (über 1 s) hat keine Obergrenze.
@@ -168,9 +173,23 @@ fn merge(into: &mut HashMap<String, u64>, from: &HashMap<String, u64>) {
     }
 }
 
+/// Live-Zahlen eines Ausschnitts (siehe `Stats::live`).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Live {
+    /// Anfragen pro Minute, Mittel der letzten 5 Minuten.
+    pub per_min: f64,
+    /// Geräte mit einer Anfrage in den letzten 5 Minuten.
+    pub active: Vec<String>,
+}
+
+/// So lange gilt ein Gerät als aktiv.
+const ACTIVE_MIN: u64 = 5;
+
 pub struct Stats {
     path: Option<PathBuf>,
     days: Mutex<BTreeMap<String, Day>>,
+    /// Anfragen je Gerät und Minute (Minute, Anfragen). Nur im Speicher, nur die letzten Minuten: kein Inhalt, nur Zähler.
+    pulse: Mutex<HashMap<String, VecDeque<(u64, u32)>>>,
 }
 
 impl Stats {
@@ -184,6 +203,7 @@ impl Stats {
         Self {
             path,
             days: Mutex::new(days),
+            pulse: Mutex::new(HashMap::new()),
         }
     }
 
@@ -213,7 +233,15 @@ impl Stats {
                 _ => x.dns += 1,
             }
             x.last = now;
+            if x.hq.len() < 24 {
+                x.hq.resize(24, 0);
+                x.hb.resize(24, 0);
+            }
+            let hi = hour_of(now);
+            x.hq[hi] += 1;
+            x.hb[hi] += u32::from(blocked);
         }
+        self.pulse_add(now, device.unwrap_or("(ohne Namen)"));
         let h = hour_mut(d, now);
         h.q += 1;
         if blocked {
@@ -229,6 +257,72 @@ impl Stats {
             d.cache_hits += 1;
         }
         bump(&mut d.devices, device.unwrap_or("(ohne Namen)"));
+    }
+
+    fn pulse_add(&self, now: u64, device: &str) {
+        let minute = now / 60;
+        let mut p = self.pulse.lock().unwrap();
+        let q = p.entry(device.to_string()).or_default();
+        match q.back_mut() {
+            Some((m, n)) if *m == minute => *n += 1,
+            _ => q.push_back((minute, 1)),
+        }
+        while q.front().is_some_and(|(m, _)| m + 10 < minute) {
+            q.pop_front();
+        }
+    }
+
+    /// Live-Zahlen der Geräte, für die `keep` wahr ist: Anfragen pro Minute und aktive Geräte (letzte 5 Minuten).
+    pub fn live(&self, now: u64, keep: &dyn Fn(&str) -> bool) -> Live {
+        let min = (now / 60).saturating_sub(ACTIVE_MIN - 1);
+        let p = self.pulse.lock().unwrap();
+        let (mut total, mut active) = (0u64, vec![]);
+        for (dev, q) in p.iter() {
+            if !keep(dev) {
+                continue;
+            }
+            let n: u64 = q
+                .iter()
+                .filter(|(m, _)| *m >= min)
+                .map(|(_, n)| *n as u64)
+                .sum();
+            if n > 0 {
+                total += n;
+                active.push(dev.clone());
+            }
+        }
+        active.sort();
+        Live {
+            per_min: total as f64 / ACTIVE_MIN as f64,
+            active,
+        }
+    }
+
+    /// Die letzten 24 Stunden (rollierend, älteste zuerst) nur für Geräte, für die `keep` wahr ist.
+    pub fn series_scoped(&self, now: u64, keep: &dyn Fn(&str) -> bool) -> Vec<Point> {
+        let g = self.days.lock().unwrap();
+        let mut out: Vec<Point> = vec![];
+        for i in (0..24u64).rev() {
+            let ts = now.saturating_sub(i * 3600);
+            let key = date_string(ts);
+            let h = hour_of(ts);
+            let (mut q, mut b) = (0u64, 0u64);
+            if let Some(day) = g.get(&key) {
+                for (name, x) in &day.dev {
+                    if keep(name) {
+                        q += x.hq.get(h).copied().unwrap_or(0) as u64;
+                        b += x.hb.get(h).copied().unwrap_or(0) as u64;
+                    }
+                }
+            }
+            out.push(Point {
+                label: format!("{}.{}. {h:02}:00", &key[8..10], &key[5..7]),
+                q,
+                blocked: b,
+                ..Default::default()
+            });
+        }
+        out
     }
 
     /// Ein geblockter Werbe-/Tracker-Treffer (zusätzlich zu `record`), für Gerät und Profil.
