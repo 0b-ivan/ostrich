@@ -1059,7 +1059,6 @@ Auslieferungsnetz (CDN)	Content delivery (CDN)
 Cookie-Einwilligung	Cookie consent
 Das Log nennt zu vielen Domains Dienst, Firma und Zweck. Quellen: {0} eigene Beschriftungen und die Firmendaten der {1} (CC BY-SA 4.0) mit {2} Domains. Die Anzeige ändert keinen Filter.	The log names the service, company and purpose for many domains. Sources: {0} own labels and the company data of {1} (CC BY-SA 4.0) with {2} domains. The display does not change any filter.
 Das Log nennt zu {0} Domains Dienst, Firma und Zweck aus eigenen Beschriftungen. Die Firmendaten sind aus (`services_db = false`).	The log names the service, company and purpose for {0} domains from own labels. The company data is off (`services_db = false`).
-Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen, im Log mit „(KI)“ markiert. Sie ändern keinen Filter. Das Tagesbudget gilt pro Tag (UTC), die Grenzen stehen in ostrich.toml.	The AI only gets registrable domains (e.g. signal.org), never device, time or user, and only from devices whose log you may see. Its answers are guesses, marked “(AI)” in the log. They do not change any filter. The daily budget applies per day (UTC), the limits are set in ostrich.toml.
 Dienst	Service
 Dienste im Log	Services in the log
 Domains in der Warteschlange	Domains in the queue
@@ -1072,7 +1071,6 @@ Gespeicherte Einordnungen	Stored classifications
 Gestoppt (Not-Aus)	Stopped (kill switch)
 Hosting	Hosting
 KI-Einordnung	AI classification
-KI-Einordnung: aus. Sie ordnet Domains ein, die keine Quelle kennt. Einschalten in ostrich.toml mit ai_enabled und ai_model. Gesendet werden dann nur Domainnamen, die KI sperrt nie.	AI classification: off. It classifies domains that no source knows. Switch it on in ostrich.toml with ai_enabled and ai_model. Only domain names are sent, and the AI never blocks anything.
 KI-Vermutung, nicht geprüft	AI guess, not verified
 Kommentare	Comments
 Kundenkontakt	Customer contact
@@ -1093,3 +1091,35 @@ Zweck	Purpose
 [ KI-Einordnungen löschen ]	[ Delete AI classifications ]
 eigene Beschriftung	own label
 {0} von {1}	{0} of {1}
+Besitzer	Owner
+← Alle Profile	← All profiles
+Anfragen pro Tag	Requests per day
+Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt, nur die letzten vier Zeichen. Der Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang.	The key is stored in a file with permissions 0600 in the data directory (not encrypted, like the SSO secret) and is never shown again, only its last four characters. The key from .env (OSTRICH_AI_KEY) takes precedence.
+Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen, im Log mit „(KI)“ markiert. Sie ändern keinen Filter. Kosten meldet OpenRouter in US-Dollar. Sie werden dem Nutzer zugeschrieben, dessen Anfragen die Einordnung ausgelöst haben. Ist sein Monatsbudget aufgebraucht, werden seine neuen Domains nicht mehr eingeordnet, vorhandene Einordnungen sieht er weiter. Das Tageslimit gilt pro Tag (UTC), das Monatsbudget pro Kalendermonat (UTC).	The AI only receives registrable domains (e.g. signal.org), never device, time or user, and only from devices whose log you may see. Its answers are guesses, marked “(AI)” in the log. They never change a filter. OpenRouter reports costs in US dollars. They are charged to the user whose requests triggered the classification. Once their monthly budget is used up, their new domains are no longer classified; existing classifications stay visible to them. The daily limit applies per day (UTC), the monthly budget per calendar month (UTC).
+Dieser Monat	This month
+Eigenes Budget in $	Own budget in $
+Endpunkt (OpenAI-kompatibel)	Endpoint (OpenAI-compatible)
+KI einrichten	Set up AI
+KI-Einordnung einschalten	Enable AI classification
+KI-Einordnung: aus. Sie ordnet Domains ein, die keine Quelle kennt. Gesendet werden nur Domainnamen, die KI sperrt nie.	AI classification: off. It classifies domains that no source knows. Only domain names are sent, and the AI never blocks anything.
+KI-Verbrauch	AI usage
+Kosten	Cost
+Kosten heute	Cost today
+Kosten im Monat	Cost this month
+Kosten laut OpenRouter in US-Dollar (kostenlose Modelle: $0). Budgets und Schalter stehen in den Einstellungen.	Costs as reported by OpenRouter in US dollars (free models: $0). Budgets and the switch are in the settings.
+Monatsbudget erreicht	Monthly budget reached
+Monatsbudget gesamt in $ (leer = ohne Grenze)	Total monthly budget in $ (empty = no limit)
+Monatsbudget je Nutzer in $ (Vorgabe, leer = ohne Grenze)	Monthly budget per user in $ (default, empty = no limit)
+Neuer Schlüssel	New key
+OpenRouter-Schlüssel	OpenRouter key
+Token	Tokens
+Token pro Tag	Tokens per day
+Verbrauch der KI-Einordnung, die durch deine Geräte ausgelöst wurde. Ist dein Budget aufgebraucht, werden neue unbekannte Domains nicht mehr eingeordnet.	Usage of the AI classification triggered by your devices. Once your budget is used up, new unknown domains are no longer classified.
+[ KI-Einstellungen speichern ]	[ Save AI settings ]
+[ Schlüssel löschen ]	[ Delete key ]
+[ Schlüssel speichern ]	[ Save key ]
+aus der Umgebung (.env), hat Vorrang	from the environment (.env), takes precedence
+aus ostrich.toml	from ostrich.toml
+gesetzt	set
+nicht gesetzt	not set
+{0} von ${1}	{0} of ${1}

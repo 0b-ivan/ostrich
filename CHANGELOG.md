@@ -5,7 +5,14 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- KI per Oberfläche: Einstellungen → „KI einrichten“ mit Schalter (an/aus), Endpunkt, Modell, Token- und Anfragelimit und dem OpenRouter-Schlüssel. Der Schlüssel wird nie wieder angezeigt (nur „gesetzt ••••1234“), lässt sich ersetzen und löschen (Datei `data/services/ai-settings.json`, Rechte 0600, nicht verschlüsselt). Diese Werte gelten vor der `ostrich.toml`, `OSTRICH_AI_KEY` aus der `.env` hat Vorrang.
+- KI-Kosten: Ostrich liest die Kosten aus der OpenRouter-Antwort (`usage.cost`, US-Dollar) und zeigt Token und Kosten heute und im Monat in den Einstellungen und in der Statistik (Admin je Nutzer, Nutzer den eigenen Verbrauch). Monatsbudget gesamt und je Nutzer stoppen neue Anfragen. Die Kosten gehen an den Nutzer, dessen Anfragen die Einordnung ausgelöst haben; ist sein Budget leer, werden seine neuen Domains nicht mehr eingeordnet, vorhandene Einordnungen sieht er weiter.
+- Profile: Die Seite ist eine kompakte Tabelle (Name, Besitzer, Geräte, Einstellungen, Upstream). Ein Klick öffnet die Detailseite mit Umbenennen, Upstream/Fallback, Einstellungen und Löschen (`/profiles/edit?id=…`, auch für Nutzer mit eigenen Profilen).
+
 ### Geändert
+- Die Reiterleiste unter „Filter“, die Kopfzeile und die Fußzeile fluchten jetzt mit der Inhaltsbreite statt am Fensterrand zu kleben.
+- Die KI läuft jetzt immer als Hintergrundjob und prüft bei jedem Durchlauf, ob sie an ist. Ein Neustart nach dem Einschalten ist nicht nötig (die erste Einordnung kommt nach höchstens etwa einer Minute).
 - Code-Scanning (CodeQL) bereinigt: TLS-Fehlermeldungen zum privaten Schlüssel enthalten weder Pfad noch Inhalt (fester Text), die OIDC-Tests nutzen zufällige statt fest eingetragener HMAC-Geheimnisse. Kein Verhaltensunterschied im Betrieb, außer dass das Log bei einem fehlerhaften Schlüssel keinen Pfad mehr nennt.
 
 ## [0.14.0] - 2026-12-21

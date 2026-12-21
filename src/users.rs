@@ -67,6 +67,7 @@ const ALLOWED: &[&str] = &[
     "/profiles/rename",
     "/profiles/upstream",
     "/profiles/confirm",
+    "/profiles/edit",
     "/profiles/delete",
     "/setup",
     "/devices",
@@ -168,7 +169,8 @@ pub fn check(
         | "/profiles/upstream"
         | "/notices/unbound-profile"
         | "/profiles/delete"
-        | "/profiles/confirm" => {
+        | "/profiles/confirm"
+        | "/profiles/edit" => {
             if !unlocked(st, user, get("id")) {
                 return Err(tx("Fremdes oder gesperrtes Profil"));
             }

@@ -281,6 +281,7 @@ pub fn stats_page(app: &App, q: &HashMap<String, String>) -> Resp {
         .map(|(n, c)| (dev_labels.device_label(&n), c))
         .collect();
     body.push_str(&rank(tx("Geräte nach Anfragen"), &dev_top, d.total));
+    body.push_str(&ai_section(app));
     // Nebenwerte in einer schmalen Zeile.
     let minor = [
         (ms_text(quantile_us(&hu, 0.95)), tx("p95 Upstream")),
@@ -410,8 +411,89 @@ fn stats_member(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Resp {
             .collect();
         body.push_str(&rank(tx("Meine Geräte nach Anfragen"), &dev, total));
     }
+    body.push_str(&ai_section(app));
     body.push_str(&txh("<p class=\"mute\">Gezählt werden nur deine Geräte. Einzelne Domains findest du im Log.</p>"));
     page("stats", tx("Statistik"), &body, true)
+}
+
+/// Abschnitt „KI-Verbrauch“: Admin sieht Summe und alle Nutzer, ein Mitglied nur den eigenen Verbrauch.
+fn ai_section(app: &App) -> String {
+    let who = crate::admin::who();
+    let st = app.svc.ai.status(&app.cfg);
+    let set = app.svc.ai.settings();
+    let used = app.svc.ai.month_use();
+    if !st.configured && used.is_empty() {
+        return String::new();
+    }
+    let mut o = format!("<h2>{}</h2>", tx("KI-Verbrauch"));
+    let line = |label: &str, tokens: u64, micro: i64, budget: f64| {
+        let cost = crate::ai::dollars(micro);
+        let right = if budget > 0.0 {
+            txf("{0} von ${1}", &[&cost, &format!("{budget}")])
+        } else {
+            cost
+        };
+        format!(
+            "<tr><td>{label}</td><td class=\"w\">{}</td><td class=\"w\">{right}</td></tr>",
+            num(tokens)
+        )
+    };
+    let head = format!(
+        "<table><tr><th></th><th class=\"w\">{}</th><th class=\"w\">{}</th></tr>",
+        tx("Token"),
+        tx("Kosten")
+    );
+    match who {
+        Some(u) => {
+            let me = used.get(&u).cloned().unwrap_or_default();
+            o.push_str(&head);
+            o.push_str(&line(
+                tx("Dieser Monat"),
+                me.tokens,
+                me.micro,
+                crate::ai::budget_for(&set, &u),
+            ));
+            o.push_str("</table>");
+            o.push_str(&format!(
+                "<p class=\"mute\">{}</p>",
+                tx("Verbrauch der KI-Einordnung, die durch deine Geräte ausgelöst wurde. Ist dein Budget aufgebraucht, werden neue unbekannte Domains nicht mehr eingeordnet.")
+            ));
+        }
+        None => {
+            o.push_str(&head);
+            o.push_str(&line(tx("Heute"), st.tokens_today, st.cost_today, 0.0));
+            o.push_str(&line(
+                tx("Dieser Monat"),
+                st.tokens_month,
+                st.cost_month,
+                set.budget_global,
+            ));
+            let snap = app.store.snapshot();
+            let mut ids: Vec<&str> = vec![""];
+            ids.extend(snap.users.iter().map(|u| u.id.as_str()));
+            for id in ids {
+                if let Some(u) = used.get(id) {
+                    let name = if id.is_empty() {
+                        tx("Admin").to_string()
+                    } else {
+                        esc(id)
+                    };
+                    o.push_str(&line(
+                        &format!("&nbsp;&nbsp;{name}"),
+                        u.tokens,
+                        u.micro,
+                        crate::ai::budget_for(&set, id),
+                    ));
+                }
+            }
+            o.push_str("</table>");
+            o.push_str(&format!(
+                "<p class=\"mute\">{}</p>",
+                tx("Kosten laut OpenRouter in US-Dollar (kostenlose Modelle: $0). Budgets und Schalter stehen in den Einstellungen.")
+            ));
+        }
+    }
+    o
 }
 
 /// Abschnitt „Eingespart (Schätzung)“: insgesamt, je Profil und je Gerät. Immer als Schätzung gekennzeichnet.
@@ -1576,66 +1658,175 @@ fn services_block(app: &App) -> String {
         }
     ));
     let s = app.svc.ai.status(c);
-    if !s.configured {
-        b.push_str(&txh("<p class=\"mute\">KI-Einordnung: aus. Sie ordnet Domains ein, die keine Quelle kennt. Einschalten in ostrich.toml mit ai_enabled und ai_model. Gesendet werden dann nur Domainnamen, die KI sperrt nie.</p>"));
-        return b;
-    }
-    let state = if !s.running {
-        tx("Gestoppt (Not-Aus)")
-    } else if s.paused_secs > 0 {
-        tx("Pausiert nach Fehlern")
-    } else {
-        tx("Läuft")
-    };
+    let set = app.svc.ai.settings();
     let row = |k: &str, v: String| format!("<tr><td>{k}</td><td>{v}</td></tr>");
-    let mut t = String::new();
-    t.push_str(&row(tx("KI-Einordnung"), esc(state)));
-    t.push_str(&row(
-        tx("Modell"),
-        format!("{} · {}", esc(&s.model), esc(&s.host)),
-    ));
-    t.push_str(&row(
-        tx("Token heute"),
-        txf("{0} von {1}", &[&num(s.tokens_today), &num(s.tokens_limit)]),
-    ));
-    t.push_str(&row(tx("Token im Monat"), num(s.tokens_month)));
-    t.push_str(&row(
-        tx("Anfragen heute"),
-        txf(
-            "{0} von {1}",
-            &[
-                &num(u64::from(s.requests_today)),
-                &num(u64::from(s.requests_limit)),
-            ],
-        ),
-    ));
-    t.push_str(&row(tx("Fehler heute"), num(u64::from(s.errors_today))));
-    t.push_str(&row(
-        tx("Domains in der Warteschlange"),
-        num(s.waiting as u64),
-    ));
-    t.push_str(&row(tx("Gespeicherte Einordnungen"), num(s.labels as u64)));
-    if !s.last_error.is_empty() {
-        t.push_str(&row(tx("Letzter Fehler"), esc(&s.last_error)));
+    if s.configured {
+        let state = if !s.running {
+            tx("Gestoppt (Not-Aus)")
+        } else if s.budget_stop {
+            tx("Monatsbudget erreicht")
+        } else if s.paused_secs > 0 {
+            tx("Pausiert nach Fehlern")
+        } else {
+            tx("Läuft")
+        };
+        let mut t = String::new();
+        t.push_str(&row(tx("KI-Einordnung"), esc(state)));
+        t.push_str(&row(
+            tx("Modell"),
+            format!("{} · {}", esc(&s.model), esc(&s.host)),
+        ));
+        t.push_str(&row(
+            tx("Token heute"),
+            txf("{0} von {1}", &[&num(s.tokens_today), &num(s.tokens_limit)]),
+        ));
+        t.push_str(&row(tx("Token im Monat"), num(s.tokens_month)));
+        t.push_str(&row(
+            tx("Kosten heute"),
+            esc(&crate::ai::dollars(s.cost_today)),
+        ));
+        let month = crate::ai::dollars(s.cost_month);
+        t.push_str(&row(
+            tx("Kosten im Monat"),
+            if s.budget_global > 0.0 {
+                txf("{0} von ${1}", &[&month, &format!("{}", s.budget_global)])
+            } else {
+                month
+            },
+        ));
+        t.push_str(&row(
+            tx("Anfragen heute"),
+            txf(
+                "{0} von {1}",
+                &[
+                    &num(u64::from(s.requests_today)),
+                    &num(u64::from(s.requests_limit)),
+                ],
+            ),
+        ));
+        t.push_str(&row(tx("Fehler heute"), num(u64::from(s.errors_today))));
+        t.push_str(&row(
+            tx("Domains in der Warteschlange"),
+            num(s.waiting as u64),
+        ));
+        t.push_str(&row(tx("Gespeicherte Einordnungen"), num(s.labels as u64)));
+        if !s.last_error.is_empty() {
+            t.push_str(&row(tx("Letzter Fehler"), esc(&s.last_error)));
+        }
+        b.push_str(&format!("<table>{t}</table>"));
+        let btn = |action: &str, label: &str| {
+            format!(
+                "<form method=\"post\" action=\"/settings/ai\"><input type=\"hidden\" name=\"action\" value=\"{action}\"><button class=\"btn\">{label}</button></form>"
+            )
+        };
+        b.push_str(&format!(
+            "<div class=\"actions\">{}{}</div>",
+            if s.running {
+                btn("stop", tx("[ KI stoppen ]"))
+            } else {
+                btn("start", tx("[ KI wieder starten ]"))
+            },
+            btn("clear", tx("[ KI-Einordnungen löschen ]")),
+        ));
+    } else {
+        b.push_str(&txh("<p class=\"mute\">KI-Einordnung: aus. Sie ordnet Domains ein, die keine Quelle kennt. Gesendet werden nur Domainnamen, die KI sperrt nie.</p>"));
     }
-    b.push_str(&format!("<table>{t}</table>"));
-    let btn = |action: &str, label: &str| {
+    // Einstellungen: An/Aus, Endpunkt, Modell, Grenzen, Budgets.
+    let num_in = |name: &str, v: String, ph: &str| {
         format!(
-            "<form method=\"post\" action=\"/settings/ai\"><input type=\"hidden\" name=\"action\" value=\"{action}\"><button class=\"btn\">{label}</button></form>"
+            "<input name=\"{name}\" value=\"{}\" placeholder=\"{}\" inputmode=\"decimal\" size=\"8\">",
+            esc(&v),
+            esc(ph)
         )
     };
-    b.push_str(&format!(
-        "<div class=\"actions\">{}{}</div>",
-        if s.running {
-            btn("stop", tx("[ KI stoppen ]"))
+    let usd = |v: f64| {
+        if v > 0.0 {
+            format!("{v}")
         } else {
-            btn("start", tx("[ KI wieder starten ]"))
+            String::new()
+        }
+    };
+    let st = app.store.snapshot();
+    let used = app.svc.ai.month_use();
+    let mut users = String::new();
+    let mut ids: Vec<&str> = vec![""];
+    ids.extend(st.users.iter().map(|u| u.id.as_str()));
+    for id in ids {
+        let u = used.get(id).cloned().unwrap_or_default();
+        let own = set.budgets.get(id).copied();
+        let shown = if id.is_empty() {
+            tx("Admin").to_string()
+        } else {
+            esc(id)
+        };
+        users.push_str(&format!(
+            "<tr><td>{shown}</td><td class=\"w\">{}</td><td class=\"w\">{}</td><td>{}</td></tr>",
+            num(u.tokens),
+            crate::ai::dollars(u.micro),
+            num_in(
+                &format!("ub_{id}"),
+                own.map(usd).unwrap_or_default(),
+                &if id.is_empty() {
+                    String::new()
+                } else {
+                    usd(set.budget_user)
+                },
+            ),
+        ));
+    }
+    b.push_str(&format!(
+        "<h3>{t_set}</h3><form method=\"post\" action=\"/settings/ai/save\" class=\"fields\">\
+<label class=\"chk\"><input type=\"checkbox\" name=\"enabled\" value=\"1\"{chk}><span>{t_on}</span></label>\
+<label>{t_url}<input name=\"url\" value=\"{url}\" placeholder=\"https://openrouter.ai/api/v1\"></label>\
+<label>{t_model}<input name=\"model\" value=\"{model}\" placeholder=\"z. B. meta-llama/llama-3.3-70b-instruct:free\"></label>\
+<label>{t_dt}{dt}</label><label>{t_dr}{dr}</label>\
+<label>{t_bg}{bg}</label><label>{t_bu}{bu}</label>\
+<table><tr><th>{t_u}</th><th class=\"w\">{t_tok}</th><th class=\"w\">{t_cost}</th><th>{t_bud}</th></tr>{users}</table>\
+<button class=\"btn\">{t_save}</button></form>",
+        t_set = tx("KI einrichten"),
+        chk = if s.enabled { " checked" } else { "" },
+        t_on = tx("KI-Einordnung einschalten"),
+        t_url = tx("Endpunkt (OpenAI-kompatibel)"),
+        url = esc(&set.url),
+        t_model = tx("Modell"),
+        model = esc(&set.model),
+        t_dt = tx("Token pro Tag"),
+        dt = num_in("daily_tokens", set.daily_tokens.map(|v| v.to_string()).unwrap_or_default(), &c.ai_daily_tokens.to_string()),
+        t_dr = tx("Anfragen pro Tag"),
+        dr = num_in("daily_requests", set.daily_requests.map(|v| v.to_string()).unwrap_or_default(), &c.ai_daily_requests.to_string()),
+        t_bg = tx("Monatsbudget gesamt in $ (leer = ohne Grenze)"),
+        bg = num_in("budget_global", usd(set.budget_global), ""),
+        t_bu = tx("Monatsbudget je Nutzer in $ (Vorgabe, leer = ohne Grenze)"),
+        bu = num_in("budget_user", usd(set.budget_user), ""),
+        t_u = tx("Nutzer"),
+        t_tok = tx("Token im Monat"),
+        t_cost = tx("Kosten im Monat"),
+        t_bud = tx("Eigenes Budget in $"),
+        t_save = tx("[ KI-Einstellungen speichern ]"),
+    ));
+    let key_state = match s.key_src {
+        crate::ai::KeySrc::Env => tx("aus der Umgebung (.env), hat Vorrang").to_string(),
+        crate::ai::KeySrc::Ui => format!("{} {}", tx("gesetzt"), esc(&s.key_hint)),
+        crate::ai::KeySrc::Toml => format!("{} {}", tx("aus ostrich.toml"), esc(&s.key_hint)),
+        crate::ai::KeySrc::None => tx("nicht gesetzt").to_string(),
+    };
+    b.push_str(&format!(
+        "<h3>{t_key}</h3><p class=\"mute\">{key_state}</p>\
+<form method=\"post\" action=\"/settings/ai/key\" class=\"fields\"><label>{t_new}<input type=\"password\" name=\"key\" autocomplete=\"off\" required></label><button class=\"btn\">{t_s}</button></form>{del}\
+<p class=\"mute\">{t_note}</p>",
+        t_key = tx("OpenRouter-Schlüssel"),
+        t_new = tx("Neuer Schlüssel"),
+        t_s = tx("[ Schlüssel speichern ]"),
+        del = if s.key_src == crate::ai::KeySrc::Ui {
+            format!("<form method=\"post\" action=\"/settings/ai/key\"><input type=\"hidden\" name=\"delete\" value=\"1\"><button class=\"btn\">{}</button></form>", tx("[ Schlüssel löschen ]"))
+        } else {
+            String::new()
         },
-        btn("clear", tx("[ KI-Einordnungen löschen ]")),
+        t_note = tx("Der Schlüssel liegt in einer Datei mit Rechten 0600 im Datenverzeichnis (nicht verschlüsselt, wie das SSO-Secret) und wird nie wieder angezeigt, nur die letzten vier Zeichen. Der Schlüssel aus .env (OSTRICH_AI_KEY) hat Vorrang."),
     ));
     b.push_str(&format!(
         "<p class=\"mute\">{}</p>",
-        tx("Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen, im Log mit „(KI)“ markiert. Sie ändern keinen Filter. Das Tagesbudget gilt pro Tag (UTC), die Grenzen stehen in ostrich.toml.")
+        tx("Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen, im Log mit „(KI)“ markiert. Sie ändern keinen Filter. Kosten meldet OpenRouter in US-Dollar. Sie werden dem Nutzer zugeschrieben, dessen Anfragen die Einordnung ausgelöst haben. Ist sein Monatsbudget aufgebraucht, werden seine neuen Domains nicht mehr eingeordnet, vorhandene Einordnungen sieht er weiter. Das Tageslimit gilt pro Tag (UTC), das Monatsbudget pro Kalendermonat (UTC).")
     ));
     b
 }
