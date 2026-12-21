@@ -1,0 +1,140 @@
+# Eigene Beschriftungen: Suffix, Dienst, Firma, Zweck (Deutsch), Zweck (Englisch). Der längste passende Suffix gilt.
+# Leere Felder sind erlaubt. Nur Anzeige: Diese Datei sperrt nichts.
+apple.com	Apple	Apple	Apple-Dienste	Apple services
+ocsp.apple.com	Apple	Apple	Zertifikatsprüfung	Certificate check
+ocsp2.apple.com	Apple	Apple	Zertifikatsprüfung	Certificate check
+gdmf.apple.com	Apple	Apple	Software-Updates	Software updates
+mesu.apple.com	Apple	Apple	Software-Updates	Software updates
+time.apple.com	Apple	Apple	Zeitserver	Time server
+captive.apple.com	Apple	Apple	Prüfung auf WLAN-Anmeldeseite	Captive portal check
+push.apple.com	Apple	Apple	Push-Benachrichtigungen	Push notifications
+smoot.apple.com	Apple	Apple	Suchvorschläge (Spotlight, Safari)	Search suggestions (Spotlight, Safari)
+gs-loc.apple.com	Apple	Apple	Standortdienste	Location services
+ls.apple.com	Apple	Apple	Karten und Standort	Maps and location
+itunes.apple.com	App Store	Apple	App Store und iTunes	App Store and iTunes
+apps.apple.com	App Store	Apple	App Store	App Store
+music.apple.com	Apple Music	Apple	Musikstreaming	Music streaming
+aaplimg.com	Apple	Apple	Auslieferungsnetz (CDN)	Content delivery (CDN)
+apple-dns.net	Apple	Apple	Apple-Dienste	Apple services
+mzstatic.com	App Store	Apple	Bilder und Inhalte aus dem App Store	Images and content from the App Store
+icloud.com	iCloud	Apple	Cloud-Speicher und Konto	Cloud storage and account
+mask.icloud.com	iCloud	Apple	iCloud Privatrelais	iCloud Private Relay
+mask-api.icloud.com	iCloud	Apple	iCloud Privatrelais	iCloud Private Relay
+mask-h2.icloud.com	iCloud	Apple	iCloud Privatrelais	iCloud Private Relay
+iadsdk.apple.com	Apple	Apple	Werbung	Advertising
+experiments.apple.com	Apple	Apple	Testgruppen und Messung	Experiments and measurement
+google.com	Google	Google	Google-Dienste	Google services
+accounts.google.com	Google	Google	Anmeldung	Sign-in
+safebrowsing.google.com	Google	Google	Schadseiten-Prüfung (Safe Browsing)	Malware check (Safe Browsing)
+safebrowsing.googleapis.com	Google	Google	Schadseiten-Prüfung (Safe Browsing)	Malware check (Safe Browsing)
+mtalk.google.com	Google	Google	Push-Benachrichtigungen (Android, Chrome)	Push notifications (Android, Chrome)
+gstatic.com	Google	Google	Statische Inhalte (CDN)	Static content (CDN)
+googleapis.com	Google	Google	Schnittstellen von Google-Diensten	Google service APIs
+fonts.googleapis.com	Google Fonts	Google	Schriftarten	Fonts
+fonts.gstatic.com	Google Fonts	Google	Schriftarten	Fonts
+firebaselogging-pa.googleapis.com	Firebase	Google	Statistik	Analytics
+googleusercontent.com	Google	Google	Nutzerinhalte (Bilder, Dateien)	User content (images, files)
+gvt1.com	Google	Google	Downloads (Chrome, Updates)	Downloads (Chrome, updates)
+gvt2.com	Google	Google	Messpunkte und Updates	Beacons and updates
+gvt3.com	Google	Google	Messpunkte und Updates	Beacons and updates
+youtube.com	YouTube	Google	Video-Plattform	Video platform
+ytimg.com	YouTube	Google	Vorschaubilder	Thumbnails
+googlevideo.com	YouTube	Google	Videostrom	Video stream
+ggpht.com	YouTube	Google	Bilder (Kanäle, Profile)	Images (channels, profiles)
+doubleclick.net	Google Ads	Google	Werbung	Advertising
+googleadservices.com	Google Ads	Google	Werbung	Advertising
+googlesyndication.com	Google Ads	Google	Werbung	Advertising
+googletagmanager.com	Google Tag Manager	Google	Tag-Verwaltung für Messung	Tag management for measurement
+google-analytics.com	Google Analytics	Google	Webanalyse	Web analytics
+crashlytics.com	Firebase Crashlytics	Google	Absturzberichte	Crash reports
+facebook.com	Facebook	Meta	Soziales Netzwerk	Social network
+facebook.net	Facebook	Meta	Einbettungen und Messung	Embeds and measurement
+fbcdn.net	Facebook	Meta	Bilder und Videos (CDN)	Images and videos (CDN)
+instagram.com	Instagram	Meta	Soziales Netzwerk	Social network
+cdninstagram.com	Instagram	Meta	Bilder und Videos (CDN)	Images and videos (CDN)
+whatsapp.net	WhatsApp	Meta	Nachrichten	Messaging
+whatsapp.com	WhatsApp	Meta	Nachrichten	Messaging
+c10r.facebook.com	Meta	Meta	Verbindung zur Meta-Infrastruktur	Connection to Meta infrastructure
+netflix.com	Netflix	Netflix	Videostreaming	Video streaming
+logs.netflix.com	Netflix	Netflix	Nutzungsdaten	Usage data
+nflxvideo.net	Netflix	Netflix	Videostrom	Video stream
+nflxso.net	Netflix	Netflix	Bilder und Inhalte	Images and content
+nflximg.net	Netflix	Netflix	Bilder	Images
+microsoft.com	Microsoft	Microsoft	Microsoft-Dienste	Microsoft services
+microsoftonline.com	Microsoft	Microsoft	Anmeldung (Microsoft-Konto, Entra)	Sign-in (Microsoft account, Entra)
+events.data.microsoft.com	Microsoft	Microsoft	Telemetrie	Telemetry
+office.com	Microsoft 365	Microsoft	Office online	Office online
+office.net	Microsoft 365	Microsoft	Office-Inhalte (CDN)	Office content (CDN)
+officeapps.live.com	Microsoft 365	Microsoft	Office online	Office online
+teams.microsoft.com	Microsoft Teams	Microsoft	Chat und Videokonferenz	Chat and video calls
+skype.com	Skype	Microsoft	Telefonie und Chat	Calls and chat
+msedge.net	Microsoft	Microsoft	Auslieferungsnetz (CDN)	Content delivery (CDN)
+linkedin.com	LinkedIn	Microsoft	Berufliches Netzwerk	Professional network
+licdn.com	LinkedIn	Microsoft	Bilder und Inhalte (CDN)	Images and content (CDN)
+github.com	GitHub	Microsoft	Code-Hosting	Code hosting
+collector.github.com	GitHub	Microsoft	Nutzungsdaten (Telemetrie)	Usage data (telemetry)
+githubusercontent.com	GitHub	Microsoft	Dateien und Bilder	Files and images
+githubassets.com	GitHub	Microsoft	Webseiten-Bestandteile	Page assets
+githubcopilot.com	GitHub Copilot	Microsoft	KI-Codeassistent	AI code assistant
+anthropic.com	Anthropic	Anthropic	KI-Dienst	AI service
+claude.ai	Claude	Anthropic	KI-Assistent	AI assistant
+claudeusercontent.com	Claude	Anthropic	Artefakte und Dateien	Artifacts and files
+openai.com	OpenAI	OpenAI	KI-Dienst	AI service
+chatgpt.com	ChatGPT	OpenAI	KI-Assistent	AI assistant
+oaiusercontent.com	ChatGPT	OpenAI	Dateien in ChatGPT	Files in ChatGPT
+oaistatic.com	ChatGPT	OpenAI	Webseiten-Bestandteile	Page assets
+1password.com	1Password	1Password	Passwortmanager	Password manager
+1passwordservices.com	1Password	1Password	Dienste des Passwortmanagers	Password manager services
+b5x-sentry.1passwordservices.com	1Password	1Password	Fehlerberichte	Error reports
+signal.org	Signal	Signal Foundation	Messenger	Messenger
+spotify.com	Spotify	Spotify	Musikstreaming	Music streaming
+scdn.co	Spotify	Spotify	Bilder und Inhalte (CDN)	Images and content (CDN)
+spotifycdn.com	Spotify	Spotify	Bilder und Inhalte (CDN)	Images and content (CDN)
+amazon.de	Amazon	Amazon	Online-Shop	Online shop
+amazon.com	Amazon	Amazon	Online-Shop	Online shop
+media-amazon.com	Amazon	Amazon	Produktbilder (CDN)	Product images (CDN)
+amazonaws.com	Amazon Web Services	Amazon	Cloud-Hosting	Cloud hosting
+cloudfront.net	Amazon CloudFront	Amazon	Auslieferungsnetz (CDN)	Content delivery (CDN)
+a2z.com	Amazon	Amazon	Interne Amazon-Dienste	Internal Amazon services
+cloudflare.com	Cloudflare	Cloudflare	Auslieferungsnetz und Schutz (CDN)	Content delivery and protection (CDN)
+a.nel.cloudflare.com	Cloudflare	Cloudflare	Netzwerkfehler-Berichte	Network error reports
+cdn.cloudflare.net	Cloudflare	Cloudflare	Auslieferungsnetz (CDN)	Content delivery (CDN)
+akamai.net	Akamai	Akamai	Auslieferungsnetz (CDN)	Content delivery (CDN)
+akamaiedge.net	Akamai	Akamai	Auslieferungsnetz (CDN)	Content delivery (CDN)
+akadns.net	Akamai	Akamai	Namensauflösung für Auslieferungsnetze	Name resolution for content delivery
+fastly.net	Fastly	Fastly	Auslieferungsnetz (CDN)	Content delivery (CDN)
+sentry.io	Sentry	Sentry	Fehlerberichte	Error reports
+bugsnag.com	Bugsnag	Bugsnag	Fehlerberichte	Error reports
+datadoghq.com	Datadog	Datadog	Überwachung (Monitoring)	Monitoring
+mixpanel.com	Mixpanel	Mixpanel	Produktanalyse	Product analytics
+mxpnl.com	Mixpanel	Mixpanel	Produktanalyse	Product analytics
+siftscience.com	Sift	Sift	Betrugserkennung	Fraud detection
+branch.io	Branch	Branch	App-Verlinkung und Messung	App linking and measurement
+revenuecat.com	RevenueCat	RevenueCat	Abos und In-App-Käufe	Subscriptions and in-app purchases
+split.io	Split	Split	Feature-Schalter und Tests	Feature flags and experiments
+appcenter.ms	App Center	Microsoft	App-Statistik und Absturzberichte	App analytics and crash reports
+hotjar.com	Hotjar	Hotjar	Nutzungsanalyse	Usage analytics
+criteo.com	Criteo	Criteo	Werbung	Advertising
+creativecdn.com	Criteo	Criteo	Werbung	Advertising
+optimizely.com	Optimizely	Optimizely	Testgruppen und Messung	Experiments and measurement
+digicert.com	DigiCert	DigiCert	Zertifikatsprüfung	Certificate check
+lencr.org	Let's Encrypt	ISRG	Zertifikatsprüfung	Certificate check
+pool.ntp.org	NTP Pool	NTP Pool	Zeitserver	Time server
+tiktok.com	TikTok	ByteDance	Kurzvideo-Plattform	Short-video platform
+analytics.tiktok.com	TikTok	ByteDance	Werbe-Messung	Ad measurement
+reddit.com	Reddit	Reddit	Forum	Forum
+redditstatic.com	Reddit	Reddit	Webseiten-Bestandteile	Page assets
+wikipedia.org	Wikipedia	Wikimedia	Enzyklopädie	Encyclopedia
+wikimedia.org	Wikimedia	Wikimedia	Inhalte von Wikipedia	Wikipedia content
+archlinux.org	Arch Linux	Arch Linux	Linux-Distribution	Linux distribution
+ecosia.org	Ecosia	Ecosia	Suchmaschine	Search engine
+termius.com	Termius	Termius	SSH-Client	SSH client
+ntfy.sh	ntfy	ntfy	Push-Nachrichten	Push notifications
+open-meteo.com	Open-Meteo	Open-Meteo	Wetterdaten	Weather data
+canarymail.io	Canary Mail	Canary Mail	E-Mail-App	Email app
+eyeo.com	Adblock Plus	eyeo	Telemetrie des Werbeblockers	Ad blocker telemetry
+getadblock.com	AdBlock	AdBlock	Telemetrie des Werbeblockers	Ad blocker telemetry
+adguard.org	AdGuard	AdGuard	Werbeblocker	Ad blocker
+altstore.io	AltStore	AltStore	Alternativer App-Store (iOS)	Alternative app store (iOS)
+darkreader.org	Dark Reader	Dark Reader	Browser-Erweiterung	Browser extension
+element.io	Element	Element	Matrix-Messenger	Matrix messenger

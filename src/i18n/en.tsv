@@ -1051,3 +1051,45 @@ geblockt heute (ohne Standort)	blocked today (no location)
 von {0}	of {0}
 {0} Anfragen in 24 Stunden	{0} requests in 24 hours
 · letzte 5 Minuten	· last 5 minutes
+(KI)	(AI)
+AdGuard companiesdb	AdGuard companiesdb
+App-Analyse	App analytics
+Audio und Video	Audio and video
+Auslieferungsnetz (CDN)	Content delivery (CDN)
+Cookie-Einwilligung	Cookie consent
+Das Log nennt zu vielen Domains Dienst, Firma und Zweck. Quellen: {0} eigene Beschriftungen und die Firmendaten der {1} (CC BY-SA 4.0) mit {2} Domains. Die Anzeige ändert keinen Filter.	The log names the service, company and purpose for many domains. Sources: {0} own labels and the company data of {1} (CC BY-SA 4.0) with {2} domains. The display does not change any filter.
+Das Log nennt zu {0} Domains Dienst, Firma und Zweck aus eigenen Beschriftungen. Die Firmendaten sind aus (`services_db = false`).	The log names the service, company and purpose for {0} domains from own labels. The company data is off (`services_db = false`).
+Die KI bekommt nur registrierbare Domains (z. B. signal.org), nie Gerät, Zeit oder Nutzer, und nur von Geräten, deren Log du sehen darfst. Ihre Antworten sind Vermutungen, im Log mit „(KI)“ markiert. Sie ändern keinen Filter. Das Tagesbudget gilt pro Tag (UTC), die Grenzen stehen in ostrich.toml.	The AI only gets registrable domains (e.g. signal.org), never device, time or user, and only from devices whose log you may see. Its answers are guesses, marked “(AI)” in the log. They do not change any filter. The daily budget applies per day (UTC), the limits are set in ostrich.toml.
+Dienst	Service
+Dienste im Log	Services in the log
+Domains in der Warteschlange	Domains in the queue
+E-Mail	Email
+Einordnung durch	Classified by
+Erweiterungen	Extensions
+Fehler heute	Errors today
+Firma	Company
+Gespeicherte Einordnungen	Stored classifications
+Gestoppt (Not-Aus)	Stopped (kill switch)
+Hosting	Hosting
+KI-Einordnung	AI classification
+KI-Einordnung: aus. Sie ordnet Domains ein, die keine Quelle kennt. Einschalten in ostrich.toml mit ai_enabled und ai_model. Gesendet werden dann nur Domainnamen, die KI sperrt nie.	AI classification: off. It classifies domains that no source knows. Switch it on in ostrich.toml with ai_enabled and ai_model. Only domain names are sent, and the AI never blocks anything.
+KI-Vermutung, nicht geprüft	AI guess, not verified
+Kommentare	Comments
+Kundenkontakt	Customer contact
+Letzter Fehler	Last error
+Läuft	Running
+Modell	Model
+Pausiert nach Fehlern	Paused after errors
+Soziale Medien	Social media
+Technisch notwendig	Technically necessary
+Telemetrie	Telemetry
+Token heute	Tokens today
+Token im Monat	Tokens this month
+Webanalyse	Web analytics
+Werbung	Advertising
+Zweck	Purpose
+[ KI stoppen ]	[ Stop AI ]
+[ KI wieder starten ]	[ Start AI again ]
+[ KI-Einordnungen löschen ]	[ Delete AI classifications ]
+eigene Beschriftung	own label
+{0} von {1}	{0} of {1}

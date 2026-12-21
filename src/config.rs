@@ -107,6 +107,26 @@ pub struct Config {
     /// Öffentlicher Port der DoH-Adresse. 0 = automatisch: der Port von `listen`, wenn Ostrich auf allen
     /// Adressen lauscht (direkt erreichbar), sonst 443/80 (hinter einem Reverse-Proxy).
     pub public_port: u16,
+    /// Dienste-Datenbank im Log (Dienst, Firma, Zweck) aus AdGuards companiesdb laden.
+    pub services_db: bool,
+    /// Eigene Quelle für die companiesdb (Ordner mit `trackers.json` und `companies.json`). Leer = GitHub.
+    pub services_url: String,
+    /// KI-Einordnung unbekannter Domains. Aus, bis `ai_model` gesetzt ist.
+    pub ai_enabled: bool,
+    /// OpenAI-kompatibler Endpunkt (ohne `/chat/completions`), z. B. OpenRouter oder ein Ollama unter `/v1`.
+    pub ai_url: String,
+    /// Modellname beim Anbieter.
+    pub ai_model: String,
+    /// API-Schlüssel. Leer = Umgebungsvariable `OSTRICH_AI_KEY`, für ein lokales Ollama nicht nötig.
+    pub ai_key: String,
+    /// Tagesbudget in Token. Ist es verbraucht, ruht die KI bis zum nächsten Tag (UTC).
+    pub ai_daily_tokens: u64,
+    /// Tagesbudget in Anfragen.
+    pub ai_daily_requests: u32,
+    /// Domains je Anfrage.
+    pub ai_batch: usize,
+    /// So oft muss eine Domain im Log vorkommen, bevor die KI gefragt wird.
+    pub ai_min_hits: u32,
     /// Query-Log: aus / geblockt / alles.
     pub log_mode: LogMode,
     /// Aufbewahrung der Tagesdateien in Tagen.
@@ -169,6 +189,16 @@ impl Default for Config {
             rate_limit_ip: 100,
             rate_limit_device: 100,
             local_zones: crate::inspect::default_zones(),
+            services_db: true,
+            services_url: String::new(),
+            ai_enabled: false,
+            ai_url: "https://openrouter.ai/api/v1".into(),
+            ai_model: String::new(),
+            ai_key: String::new(),
+            ai_daily_tokens: 20_000,
+            ai_daily_requests: 40,
+            ai_batch: 30,
+            ai_min_hits: 3,
             log_mode: LogMode::Alles,
             log_retention_days: 7,
             log_ring: 2000,

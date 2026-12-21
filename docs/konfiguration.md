@@ -32,6 +32,9 @@ Alle Optionen stehen kommentiert in `deploy/ostrich.example.toml`. Werte, die du
 | `timezone` | `TZ` oder UTC | Zeitzone für Log und Statistik, z. B. `Europe/Berlin` |
 | `log_mode`, `log_retention_days`, `log_ring` | `alles`, 7, 2000 | Umfang (`aus`/`geblockt`/`alles`), Aufbewahrung, RAM-Puffer |
 | `public_host`, `public_port` | – / automatisch | Hostname und Port der angezeigten DoH-Adresse. Automatisch: der Port von `listen` nur bei `0.0.0.0`/`::`, sonst 443 (hinter einem Reverse-Proxy). Mit `public_port` festlegen. |
+| `services_db`, `services_url` | an, GitHub | Dienste-Datenbank im Log (Firmendaten laden) und eigene Quelle dafür, siehe [Dienste im Log](#dienste-im-log-und-ki-einordnung) |
+| `ai_enabled`, `ai_url`, `ai_model`, `ai_key` | aus, OpenRouter, –, – | KI-Einordnung unbekannter Domains: Endpunkt, Modell, Schlüssel (sonst `OSTRICH_AI_KEY`) |
+| `ai_daily_tokens`, `ai_daily_requests`, `ai_batch`, `ai_min_hits` | 20000, 40, 30, 3 | Tagesbudget in Token und Anfragen, Domains je Anfrage, nötige Häufigkeit im Log |
 | `map_enabled`, `map_db_url`, `public_host`, `server_lat`, `server_lon`, `server_name` | aus | Karte |
 
 Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird beim ersten Start ein Passwort erzeugt und in `data/erststart-passwort.txt` (nur für den Besitzer lesbar) geschrieben, nicht ins Log; die Datei verschwindet beim Ändern des Passworts), `TZ`.
@@ -42,6 +45,36 @@ Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `OSTRICH_ADMIN_PASSWORD` (sonst wird
 - Lokal: `http://127.0.0.1:8080` mit Passwort-Login, Sperre je Adresse nach 5 Fehlversuchen (15 Minuten), Secure-Cookie hinter HTTPS-Proxy.
 - Reiter mit zweiter Leiste: Start (Zustand, Zahlen von heute, Geräte, Hinweise, Schnellaktionen; hier landest du nach dem Login), Log (mit Detailansicht und Live-Schalter; gleiche Anfragen derselben Domain und desselben Geräts innerhalb von 2 Minuten stehen als eine Zeile mit Zähler), Statistik (die Weltkarte steht, wenn sie aktiv ist, auf der Startseite), Filter (Regeln, Listen, Sicherheit, Profile), Geräte. Einstellungen (Allgemein, Nutzer, SSO, Sicherung) liegen im Nutzer-Menü oben rechts (Name und Foto; im Menü stehen Anmeldename, Rolle und „Abmelden“). Die Glocke im Kopf zeigt Meldungen. Im Log hat jede Zeile „Erlauben“ oder „Blocken“, und ein Block nennt seine Quelle.
 
+
+## Dienste im Log und KI-Einordnung
+
+Das Log nennt zu vielen Domains **Dienst, Firma und Zweck** („Apple · iCloud Privatrelais“, „Sentry · Fehlerberichte“) statt nur den Hostnamen. Die Anzeige ändert keinen Filter. Die Reihenfolge der Quellen, die erste mit Treffer gewinnt, gesucht wird nach Suffix (`bag.itunes.apple.com`, dann `itunes.apple.com`, dann `apple.com`):
+
+1. **Eigene Beschriftungen** (rund 140, im Binary, Quelle `src/services/labels.tsv`). Sie nennen auch den Zweck.
+2. **Firmendaten** aus [AdGuard companiesdb](https://github.com/AdguardTeam/companiesdb) (CC BY-SA 4.0). Ostrich lädt `trackers.json` und `companies.json` zur Laufzeit nach `data/services/` (höchstens alle 7 Tage), sie liegen nicht im Repository und werden nicht mit eigenen Daten vermischt. Sie liefern die Firma und eine grobe Kategorie (Werbung, Webanalyse, Telemetrie …). Abschalten mit `services_db = false`, eigene Quelle mit `services_url` (Ordner mit beiden Dateien).
+3. **KI-Einordnung** (optional, siehe unten), im Log mit „(KI)“ markiert.
+
+In den Einstellungen steht, wie viele Einträge geladen sind. Die Detailseite einer Anfrage nennt die Quelle der Einordnung.
+
+### KI-Einordnung
+
+Für Domains, die keine Quelle kennt, kann Ostrich eine KI fragen. Sie ist **aus**, bis `ai_enabled = true` und `ai_model` gesetzt sind.
+
+```toml
+ai_enabled = true
+ai_url = "https://openrouter.ai/api/v1"   # oder ein lokales Ollama: "http://192.168.1.20:11434/v1"
+ai_model = "<Modellname beim Anbieter>"
+# ai_key = "..."                          # oder die Umgebungsvariable OSTRICH_AI_KEY
+ai_daily_tokens = 20000
+ai_daily_requests = 40
+```
+
+- **Endpunkt:** jeder OpenAI-kompatible `…/chat/completions`. OpenRouter und Ollama (`/v1`) sind gleich zu bedienen, für Ollama ist kein Schlüssel nötig. Ollama gehört auf einen Rechner mit genug Arbeitsspeicher, nicht auf den DNS-Server.
+- **Was gesendet wird:** nur registrierbare Domains (`signal.org`), nie Gerät, Zeit, Nutzer, IP oder Subdomain. Nicht gesendet werden lokale Namen, die eigene Domain (`public_host`) und Domains von Geräten, deren Log du nicht sehen darfst. **Jede gesendete Domain sieht der Anbieter.** Bei einem fremden Anbieter ist das ein Stück Surfverlauf, bei eigenem Ollama bleibt alles bei dir.
+- **Wann:** im Hintergrund, nie im DNS-Pfad. Eine Domain wird gefragt, wenn sie mindestens `ai_min_hits` Mal im Log steht und keine Quelle sie kennt. Das Ergebnis wird gespeichert (`data/services/ai.db`), auch „unbekannt“ (nach 30 Tagen neue Frage).
+- **Die KI sperrt nie.** Ihre Antwort ist ein Etikett mit „(KI)“, kein Filter. Unsichere Antworten („ich rate“) werden verworfen.
+- **Token im Griff:** `ai_batch` Domains je Anfrage teilen sich eine kurze Anweisung (rund 40 bis 50 Token je Domain). Das Tagesbudget (`ai_daily_tokens`, `ai_daily_requests`, Tag nach UTC) wird aus der `usage`-Angabe der Antwort gebucht, ist es verbraucht, ruht die KI bis zum nächsten Tag. Fehler (zum Beispiel 429) pausieren erst 1 Minute, dann 10, dann 1 Stunde. Die Einstellungen zeigen Token heute und im Monat, Anfragen, Fehler, Warteschlange und den letzten Fehler.
+- **Not-Aus:** In den Einstellungen stoppt „KI stoppen“ sofort alle Aufrufe (Datei `data/services/ai.off`, bleibt nach einem Neustart). „KI-Einordnungen löschen“ leert die gespeicherten Etiketten.
 
 ## Zweiter Node
 
