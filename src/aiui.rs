@@ -48,7 +48,7 @@ pub fn ai_page(app: &App, q: &HashMap<String, String>) -> Resp {
             "<p class=\"notice\"><strong>{}</strong> {}<br>{}</p>",
             tx("Schlüssel abgelehnt oder nicht prüfbar:"),
             esc(q.get("e").map_or("", String::as_str)),
-            tx("Bei HTTP 401 ist der Schlüssel ungültig, widerrufen oder gehört zu keinem Konto. Erzeuge bei OpenRouter unter „Keys“ einen neuen und füge ihn hier ein.")
+            tx("Bei HTTP 401 oder 402 ist der Schlüssel ungültig oder das Guthaben bei OpenRouter aufgebraucht (es meldet das teils als „User not found“). Prüfe Credits und Keys bei OpenRouter.")
         )),
         _ => {}
     }

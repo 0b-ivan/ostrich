@@ -445,7 +445,7 @@ impl Ai {
             vec![("accept", "application/json"), ("authorization", &auth)];
         let (status, text) = crate::upstream::request(client, "GET", &url, &headers, None).await?;
         if status != 200 {
-            return Err(format!("HTTP {status}: {}", clean(&text)));
+            return Err(http_error(status, &text));
         }
         if !openrouter {
             return Ok("Der Anbieter hat den Schlüssel angenommen".into());
@@ -706,6 +706,19 @@ impl Ai {
             .get(reg)
             .is_none_or(|e| !e.known && now.saturating_sub(e.ts) > RETRY_UNKNOWN_DAYS * 86400)
     }
+}
+
+/// Fehlermeldung des Anbieters mit Hinweis auf die üblichen Ursachen. OpenRouter meldet fehlendes Guthaben
+/// teils als 401 „User not found“ statt 402.
+pub fn http_error(status: u16, text: &str) -> String {
+    let hint = match status {
+        401..=403 => {
+            " (Schlüssel ungültig oder kein Guthaben, bei OpenRouter unter Credits und Keys prüfen)"
+        }
+        429 => " (zu viele Anfragen oder Tageslimit des Modells erreicht)",
+        _ => "",
+    };
+    format!("HTTP {status}: {}{hint}", clean(text))
 }
 
 /// Antwort von OpenRouter `GET /key` als eine Zeile: Name, Verbrauch, Restguthaben, Free-Tier.
@@ -1027,7 +1040,7 @@ async fn step(app: &std::sync::Arc<App>) -> u64 {
     let result =
         match crate::upstream::request(&app.client, "POST", &url, &headers, Some(body)).await {
             Ok((200, text)) => parse_response(&text, sent),
-            Ok((s, text)) => Err(format!("HTTP {s}: {}", clean(&text))),
+            Ok((s, text)) => Err(http_error(s, &text)),
             Err(e) => Err(e),
         };
     let now = now_secs();
@@ -1227,6 +1240,18 @@ mod tests {
         let m = key_summary(free).unwrap();
         assert!(m.contains("ohne Limit") && m.contains("Free-Tier"), "{m}");
         assert!(key_summary("<html>").is_err());
+    }
+
+    #[test]
+    fn fehlertext_nennt_ursache() {
+        let e = http_error(401, r#"{"error":{"message":"User not found.","code":401}}"#);
+        assert!(
+            e.starts_with("HTTP 401: ") && e.contains("kein Guthaben"),
+            "{e}"
+        );
+        assert!(http_error(402, "x").contains("Guthaben"));
+        assert!(http_error(429, "x").contains("Tageslimit"));
+        assert_eq!(http_error(500, "boom"), "HTTP 500: boom");
     }
 
     #[test]
