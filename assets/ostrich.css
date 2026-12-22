@@ -121,9 +121,11 @@ h2.danger~p>.btn{margin-top:8px}table+p{margin-top:16px}
 .mini{font:inherit;font-size:.75rem;background:none;border:1px solid var(--mute);color:var(--ink);padding:2px 8px;cursor:pointer}.mini:hover{background:var(--ink);color:var(--bg)}
 @media(hover:none){.lg .act{opacity:1}}
 @media(max-width:700px){
-.lg{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"d d act" "t dev st";gap:2px 10px;padding:8px}
-.lg .d{grid-area:d;white-space:normal;word-break:break-all}.lg .t{grid-area:t}.lg .dev{grid-area:dev}.lg .st{grid-area:st;text-align:right}
+.lg{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"d d act" "t dev dev" "st st st";gap:2px 10px;padding:8px}
+.lg .d{grid-area:d;white-space:normal;overflow-wrap:anywhere}.lg .d small{display:inline-block;white-space:nowrap}.lg .d small.svc{display:block;white-space:normal}.lg .t{grid-area:t}.lg .dev{grid-area:dev}
+.lg .st{grid-area:st;text-align:left;margin-top:2px}.lg .st:empty{display:none}
 .lg .act{grid-area:act;opacity:1;align-self:start}.lg .act .mini{min-height:36px;padding:4px 12px}.lg.head{display:none}}
+.blk{white-space:nowrap}
 .tabs{display:flex;flex-wrap:wrap;gap:4px 16px;margin:12px 0 4px;border-bottom:1px solid var(--line)}
 .tabs a{padding:8px 0;color:var(--mute);text-decoration:none;text-transform:uppercase;font-size:.8rem;letter-spacing:.05em;border-bottom:2px solid transparent}
 .tabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--ink)}

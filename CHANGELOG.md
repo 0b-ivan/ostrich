@@ -5,6 +5,12 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.18.4] - 2026-12-22
+
+### Behoben
+- Log am Handy: Eine geblockte Zeile mit Grund („Kategorie: Werbung und Tracker“) drückte die Domain in eine schmale Spalte, der Name brach mitten im Wort über vier Zeilen und der Gerätename fehlte. Jetzt steht der Status in einer eigenen Zeile unter Uhrzeit und Gerät, die Domain bricht nur noch, wenn sie nicht passt, und Abfragetypen mit Zähler bleiben zusammen.
+- Der Umbruch-Test fand das nicht: Die Domainzelle war ausgenommen und es gab keine geblockte Zeile mit Grund. Jetzt prüft er im Log den schlimmsten Fall (lange Domain, Dienstzeile, langer Grund, drei Typen, Zähler, langer Gerätename) bei 390 und 320 px.
+
 ## [0.18.3] - 2026-12-22
 
 ### Behoben

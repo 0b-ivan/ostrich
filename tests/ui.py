@@ -734,7 +734,7 @@ UMBRUCH_JS = """
   let node;
   while ((node = walker.nextNode())) {
     const el = node.parentElement;
-    if (!el || el.closest("script,style,svg,textarea,pre,code,kbd,[data-copy],.lg .d")) continue;
+    if (!el || el.closest("script,style,svg,textarea,pre,code,kbd,[data-copy]")) continue;
     const text = node.textContent;
     let m;
     const chunk = /\\S+/g;
@@ -769,6 +769,34 @@ UMBRUCH_JS = """
 }
 """
 
+# Schlimmster Fall im Log: geblockte Zeile mit langer Domain, Dienstzeile, langem Grund, drei Typen, Zähler und langem Gerätenamen.
+# Echte Anfragen erzeugen diese Kombination im Test nicht, darum wird sie in die Seite eingesetzt.
+LOG_WORSTCASE_JS = """
+() => {
+  const list = document.querySelector(".loglist");
+  if (!list) return ["Logliste fehlt"];
+  const row = (cls, dom, types, svc, why, dev) => {
+    const li = document.createElement("li");
+    li.className = "lg" + cls;
+    li.innerHTML = '<span class="t">20:01:52</span><span class="d"><a href="#">' + dom + '</a> <small>' + types + ' · ×3</small>' + svc +
+      '</span><span class="dev">' + dev + '</span><span class="st">' + why + '</span><form class="act"><button class="mini">' + (cls ? "Erlauben" : "Blocken") + '</button></form>';
+    list.append(li);
+  };
+  const blk = '<span class="blk">GEBLOCKT</span> <span class="why">Kategorie: Werbung und Tracker</span>';
+  row(" blocked", "b5x-sentry.1passwordservices.com", "A, HTTPS, AAAA", '<small class="svc">1Password · Fehlerberichte</small>', blk, "iphone-15-pro");
+  row(" blocked", "sehr-lange-subdomain.tracking-und-werbung.beispiel-domain.example", "AAAA, A, HTTPS", "", blk, "Macbook-Pro-Chrome-Privat");
+  row("", "clients2.google.com", "HTTPS, A, AAAA", '<small class="svc">Google · Google-Dienste</small>', "", "iphone-15-pro");
+  const out = [];
+  for (const li of list.querySelectorAll("li.lg:not(.head)")) {
+    const d = li.querySelector(".d").getBoundingClientRect().width;
+    if (d < li.getBoundingClientRect().width * 0.5) out.push("Domainspalte zu schmal: " + Math.round(d) + " px");
+    const dev = li.querySelector(".dev");
+    if (dev.textContent !== "–" && dev.getBoundingClientRect().width < 60) out.push("Gerätename fehlt: " + dev.textContent);
+  }
+  return out;
+}
+"""
+
 NUTZER_SEITEN = ["/start", "/stats", "/devices", "/rules", "/lists", "/security", "/profiles", "/notices", "/settings", "/account"]
 UMBRUCH_SEITEN = ["/start", "/log", "/stats", "/devices", "/rules", "/lists", "/security", "/profiles", "/setup", "/notices", "/ai", "/backup", "/settings", "/sso", "/users", "/account", "/monitor"]
 
@@ -794,7 +822,10 @@ def umbruch_seiten(page, admin, seiten, widths=(390, 320)):
         for seite in seiten:
             page.goto(admin + seite)
             page.wait_for_load_state()
-            funde = page.evaluate(UMBRUCH_JS)
+            funde = []
+            if seite == "/log":
+                funde += page.evaluate(LOG_WORSTCASE_JS)
+            funde += page.evaluate(UMBRUCH_JS)
             if funde:
                 page.screenshot(path=SHOTS / f"umbruch{seite.replace('/', '-')}-{width}.png", full_page=True)
             for fund in funde:
