@@ -249,3 +249,6 @@ section.ai .actions{margin:12px 0}
 section.ai table.plist td:first-child{white-space:nowrap}@media(max-width:640px){section.ai table.status td:first-child{width:auto;white-space:normal}section.ai table.status td{padding-right:8px}}
 main p:has(>a.btn:only-child)+p.mute{margin-top:12px}main h2+p.mute+.actions{margin-top:12px}
 @media(max-width:640px){section.ai table.status,section.ai table.status tbody{display:block}section.ai table.status tr{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}section.ai table.status td{display:block;padding:0;border:0;overflow-wrap:normal;word-break:normal}section.ai table.status td:last-child{text-align:right}}
+.geo{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:end}
+.geo label{display:flex;flex-direction:column;gap:.25rem;flex:1 1 14rem}
+.geo input{width:100%}

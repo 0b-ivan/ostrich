@@ -3687,7 +3687,7 @@ fn geo_html(app: &App, st: &crate::state::State, pid: &str) -> String {
         o.push_str(&txh("<p class=\"notice\">Die Sperre nach Serverstandort wirkt erst, wenn die Standort-Datenbank geladen ist (Einstellungen, Karte an; rund 130 MB). Bis dahin gilt nur die Sperre nach Endung.</p>"));
     }
     o.push_str(&format!(
-        "<form method=\"post\" action=\"/security/geo\" class=\"tm\"><label>{t1}<input name=\"tlds\" value=\"{}\" placeholder=\"ru, cn\" autocomplete=\"off\"></label><label>{t2}<input name=\"countries\" value=\"{}\" placeholder=\"RU, CN\" autocomplete=\"off\"></label><button class=\"mini\">{t3}</button></form>",
+        "<form method=\"post\" action=\"/security/geo\" class=\"tm geo\"><label>{t1}<input name=\"tlds\" value=\"{}\" placeholder=\"ru, cn\" autocomplete=\"off\"></label><label>{t2}<input name=\"countries\" value=\"{}\" placeholder=\"RU, CN\" autocomplete=\"off\"></label><button class=\"mini\">{t3}</button></form>",
         esc(&tlds),
         esc(&cc),
         t1 = tx("Endungen"),
