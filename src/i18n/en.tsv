@@ -1205,3 +1205,5 @@ Nur Meldung, nichts wird geblockt.	Report only, nothing is blocked.
 
 Standardmäßig aus. Allow-Regeln gewinnen, im Log steht „Land: RU“.	Off by default. Allow rules win, the log says “Land: RU”.
 Log für Admin:	Log for admin:
+Zu viele Regeln in diesem Profil. Erst einige entfernen.	Too many rules in this profile. Remove some first.
+Zu viele eigene Listen in diesem Profil. Erst eine entfernen.	Too many custom lists in this profile. Remove one first.
