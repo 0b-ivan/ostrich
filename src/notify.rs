@@ -48,9 +48,7 @@ pub const KINDS: [(&str, &str, &str); 6] = [
     (
         "anomaly",
         txk("Auffälliges DNS-Verhalten"),
-        txk(
-            "Ein Gerät fragt massenhaft nach Namen, die es nicht gibt, schickt Daten in langen Subdomains oder sendet ein Vielfaches seiner üblichen Menge. Ostrich meldet nur und blockt nichts. Die ersten 14 Tage laufen still.",
-        ),
+        txk("Gerät mit auffälligem Verhalten. Nur Meldung, die ersten 14 Tage still."),
     ),
 ];
 

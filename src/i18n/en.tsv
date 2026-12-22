@@ -1145,7 +1145,7 @@ nicht in der Liste	not in the list
 oder Modell-ID von Hand	or model ID by hand
 {0} Modelle, Preise in $ je 1 Mio. Token (Eingabe / Ausgabe), geladen {1}.	{0} models, prices in $ per 1M tokens (input / output), loaded {1}.
 – Modell wählen –	– Choose a model –
-Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. Nichts davon ist in diesem Profil schon durch Listen, Kategorien, Dienste oder Regeln geregelt. „Blocken“ trägt die Domain samt allen Subdomains als Sperre in dieses Profil ein, „Behalten“ lässt sie durch und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.	According to the services database these domains belong to advertising, web analytics or telemetry, and your devices were allowed to reach them. None of them is already covered in this profile by lists, categories, services or rules. “Block” adds the domain with all its subdomains as a block rule to this profile; “Keep” lets it through and will not suggest it again. You can change either later under Rules.
+Werbung und Tracker, die noch durchkommen. „Blocken“ sperrt die Domain mit allen Subdomains.	Ads and trackers that still get through. “Block” blocks the domain with all its subdomains.
 [ Behalten ]	[ Keep ]
 [ Blocken ]	[ Block ]
 Block-Empfehlungen für „{1}“ ({0})	Block suggestions for “{1}” ({0})
@@ -1155,10 +1155,10 @@ Schlüssel abgelehnt oder nicht prüfbar:	Key rejected or not testable:
 Bei HTTP 401 oder 402 ist der Schlüssel ungültig oder das Guthaben bei OpenRouter aufgebraucht (es meldet das teils als „User not found“). Prüfe Credits und Keys bei OpenRouter.	With HTTP 401 or 402 the key is invalid or your OpenRouter credit is used up (it sometimes reports that as “User not found”). Check credits and keys at OpenRouter.
 Zeichen	characters
 [ Jetzt einordnen ]	[ Classify now ]
-Blocken entfernt Werbung. Seiten laden meist schneller, selten fehlt ein Bild oder ein Video.	Blocking removes ads. Pages usually load faster, rarely an image or video is missing.
-Blocken stoppt Nutzungs- und Absturzberichte. Apps laufen in der Regel weiter, der Hersteller erfährt weniger.	Blocking stops usage and crash reports. Apps usually keep working, the vendor learns less.
-Blocken stoppt die Auswertung in Apps. Die App läuft in der Regel weiter, manche melden einen Fehler oder laden langsamer.	Blocking stops analytics in apps. The app usually keeps working, some show an error or load more slowly.
-Blocken stoppt die Messung durch den Seitenbetreiber. Die Seiten funktionieren fast immer normal weiter.	Blocking stops the site owner's measurement. Pages almost always keep working normally.
+Seiten laden meist schneller.	Pages usually load faster.
+Apps laufen weiter, der Hersteller erfährt weniger.	Apps keep working, the vendor learns less.
+Apps laufen meist weiter, manche melden Fehler.	Apps mostly keep working, some show errors.
+Seiten laufen fast immer normal weiter.	Pages almost always keep working.
 Das KI-Budget ist aufgebraucht. Ohne Budget gibt es keine neue Erklärung.	The AI budget is used up. Without budget there is no new explanation.
 Das Tageslimit der KI ist erreicht. Versuche es morgen noch einmal.	The AI's daily limit is reached. Try again tomorrow.
 Die KI hat keine brauchbare Erklärung geliefert. Details stehen im Container-Log (ki:).	The AI returned no usable explanation. Details are in the container log (ki:).
@@ -1169,36 +1169,31 @@ Erklärung (KI) vom {0}, veraltet, wird erneuert	Explanation (AI) from {0}, outd
 Erklärung gespeichert.	Explanation saved.
 [ Erklären ]	[ Explain ]
 [ Neu erklären ]	[ Explain again ]
-„Erklären“ fragt die KI und sendet nur den Domainnamen mit Firma und Kategorie aus der Datenbank, nie Gerät, Nutzer oder Zeit. Die Antwort wird gespeichert und gilt für alle.	“Explain” asks the AI and sends only the domain name with company and category from the database, never device, user or time. The answer is stored and applies to everyone.
+„Erklären“ sendet nur Domainname, Firma und Kategorie an die KI.	“Explain” sends only domain name, company and category to the AI.
 Die Liste „{0}“ hätte {1} von {2} dieser Domains schon geblockt	The list “{0}” would already have blocked {1} of these {2} domains
-Die Probesperre ist beendet, die Domain ist wieder frei. Lief alles?	The trial block has ended and the domain is open again. Did everything work?
-Diese Domains sind nur 24 Stunden gesperrt und werden dann von selbst wieder freigegeben, wenn du nichts tust. Ostrich sieht nur Anfragen und merkt nicht, ob eine App kaputtgeht. Sag es hier: dauerhaft blocken oder zurücknehmen.	These domains are blocked for 24 hours only and are released automatically if you do nothing. Ostrich only sees queries and cannot tell whether an app breaks. Tell it here: block permanently or undo.
-Eine Liste statt einzelner Sperren: ein Klick schaltet sie für dieses Profil ein. Ausschalten geht jederzeit unter Listen.	One list instead of single blocks: one click turns it on for this profile. You can turn it off any time under Lists.
-Sperre auf Probe, noch etwa {0} Std. Lief alles?	Trial block, about {0} h left. Did everything work?
+Wieder frei. Lief alles?	Open again. Did everything work?
+24 Stunden gesperrt, danach automatisch wieder frei.	Blocked for 24 hours, then automatically open again.
+Ein Klick, abschaltbar unter Listen.	One click, can be turned off under Lists.
+Noch etwa {0} Std. Lief alles?	About {0} h left. Did everything work?
 Sperren auf Probe für „{0}“	Trial blocks for “{0}”
 [ 24 h testen ]	[ Test 24 h ]
 [ Dauerhaft blocken ]	[ Block permanently ]
 [ Doch dauerhaft blocken ]	[ Block permanently after all ]
 [ Liste einschalten ]	[ Turn list on ]
 [ Zurücknehmen ]	[ Undo ]
-Achtung: USA und Irland zu sperren trifft sehr viele normale Dienste (Cloud, CDN, Konten von Apple, Google, Meta). Rechne mit kaputten Apps.	Warning: blocking the USA and Ireland hits a great many normal services (cloud, CDN, Apple, Google and Meta accounts). Expect broken apps.
-Die Sperre nach Serverstandort wirkt erst, wenn die Standort-Datenbank geladen ist (Einstellungen, Karte an; rund 130 MB). Bis dahin gilt nur die Sperre nach Endung.	The block by server location only takes effect once the location database is loaded (Settings, map on; about 130 MB). Until then only the block by ending applies.
-Endungen	Endings
+USA und Irland zu sperren bricht viele Dienste.	Blocking the USA and Ireland breaks many services.
+Serverstandort wirkt nur mit Karte an (rund 130 MB Datenbank).	Server location only works with the map on (about 130 MB database).
+Endungen (sofort)	Endings (immediate)
 Länder sperren	Block countries
-Nach Endung	By ending
-Nach Serverstandort	By server location
 Serverstandort (Ländercodes)	Server location (country codes)
-Standardmäßig aus.	Off by default.
-sperrt Namen wie shop.ru sofort, ohne Datenbank.	blocks names like shop.ru right away, without a database.
-sperrt Namen, deren Antwortadresse in einem der Länder liegt, auch wenn der Name auf .com endet. Das prüft Ostrich erst nach der Auflösung und für dieses Profil bei jeder Antwort, auch aus dem Cache. Allow-Regeln gewinnen. Im Log steht „Land: RU“ bzw. „Land: .ru“. Der Standort einer Adresse ist nur eine Schätzung, und viele Dienste (Cloud, CDN) laufen in den USA oder Irland.	blocks names whose answer address lies in one of the countries, even if the name ends in .com. Ostrich checks this only after resolution and, for this profile, on every answer, including cached ones. Allow rules win. The log says “Land: RU” or “Land: .ru”. The location of an address is only an estimate, and many services (cloud, CDN) run in the USA or Ireland.
 Anomalie-Erkennung meldet jetzt	Anomaly detection now reports
 Auffälliges DNS-Verhalten	Unusual DNS behaviour
-Die ersten 14 Tage liefen still. Dabei gab es {0} Funde, die nicht gemeldet wurden. Waren es viele, sind die Regeln für dein Netz zu empfindlich: Dann melde dich, bevor du auf die Meldungen vertraust.	The first 14 days ran silently. There were {0} findings that were not reported. If that is a lot, the rules are too sensitive for your network: tell me before you rely on the notices.
-Ein Gerät fragt massenhaft nach Namen, die es nicht gibt, schickt Daten in langen Subdomains oder sendet ein Vielfaches seiner üblichen Menge. Ostrich meldet nur und blockt nichts. Die ersten 14 Tage laufen still.	A device queries masses of names that do not exist, sends data in long subdomains or sends many times its usual volume. Ostrich only reports and blocks nothing. The first 14 days run silently.
-Ostrich meldet nur und blockt nichts.	Ostrich only reports and blocks nothing.
-{0} Anfragen in 10 Minuten bekamen „gibt es nicht“. Das tun Schadprogramme mit Domain-Generator, aber auch kaputte Apps.	{0} queries in 10 minutes got “does not exist”. Malware with a domain generator does that, but so do broken apps.
-{0} Anfragen in 10 Minuten, weit mehr als dieses Gerät sonst sendet.	{0} queries in 10 minutes, far more than this device usually sends.
-{0} verschiedene lange Namen unter einer Domain in 10 Minuten. So lassen sich Daten über DNS herausschleusen, manche Dienste (Sicherheitsprüfung, Cloud) tun das aber harmlos.	{0} different long names under one domain in 10 minutes. That is how data can be smuggled out over DNS, but some services (security checks, cloud) do it harmlessly.
+14 Tage still beobachtet, {0} Funde nicht gemeldet.	Observed silently for 14 days, {0} findings not reported.
+Gerät mit auffälligem Verhalten. Nur Meldung, die ersten 14 Tage still.	A device behaves unusually. Report only, silent for the first 14 days.
+Nur Meldung, nichts wird geblockt.	Report only, nothing is blocked.
+{0} Fehlanfragen in 10 Minuten.	{0} failed lookups in 10 minutes.
+{0} Anfragen in 10 Minuten, weit mehr als sonst.	{0} queries in 10 minutes, far more than usual.
+{0} lange Namen unter einer Domain in 10 Minuten.	{0} long names under one domain in 10 minutes.
 {1}: {0} Anfragen in 10 Minuten bekamen „gibt es nicht“, die meisten unter {2}.	{1}: {0} queries in 10 minutes got “does not exist”, most of them under {2}.
 {1}: {0} Anfragen in 10 Minuten bekamen „gibt es nicht“.	{1}: {0} queries in 10 minutes got “does not exist”.
 {1}: {0} Anfragen in 10 Minuten, ein Vielfaches des Üblichen.	{1}: {0} queries in 10 minutes, many times the usual.
@@ -1207,3 +1202,5 @@ Ostrich meldet nur und blockt nichts.	Ostrich only reports and blocks nothing.
 „{0}“ fragt massenhaft nach Namen, die es nicht gibt	“{0}” queries masses of names that do not exist
 „{0}“ schickt auffällig lange Subdomains	“{0}” sends conspicuously long subdomains
 „{0}“ sendet ein Vielfaches der üblichen Menge	“{0}” sends many times the usual volume
+
+Standardmäßig aus. Allow-Regeln gewinnen, im Log steht „Land: RU“.	Off by default. Allow rules win, the log says “Land: RU”.

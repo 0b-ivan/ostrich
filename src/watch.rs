@@ -423,7 +423,7 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                             "Die Liste „{0}“ hätte {1} von {2} dieser Domains schon geblockt",
                             &[&l.name, &l.covered, &l.total]
                         )),
-                        esc(tx("Eine Liste statt einzelner Sperren: ein Klick schaltet sie für dieses Profil ein. Ausschalten geht jederzeit unter Listen.")),
+                        esc(tx("Ein Klick, abschaltbar unter Listen.")),
                         esc(l.category),
                         esc(pid),
                         tx("[ Liste einschalten ]"),
@@ -433,7 +433,7 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
             if usable {
                 rows.push_str(&format!(
                     "<p class=\"mute\">{}</p>",
-                    tx("„Erklären“ fragt die KI und sendet nur den Domainnamen mit Firma und Kategorie aus der Datenbank, nie Gerät, Nutzer oder Zeit. Die Antwort wird gespeichert und gilt für alle.")
+                    tx("„Erklären“ sendet nur Domainname, Firma und Kategorie an die KI.")
                 ));
             }
             Some(Notice {
@@ -442,7 +442,7 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     "Block-Empfehlungen für „{1}“ ({0})",
                     &[&mine.len(), &p.name],
                 ),
-                text: tx("Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. Nichts davon ist in diesem Profil schon durch Listen, Kategorien, Dienste oder Regeln geregelt. „Blocken“ trägt die Domain samt allen Subdomains als Sperre in dieses Profil ein, „Behalten“ lässt sie durch und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.").into(),
+                text: tx("Werbung und Tracker, die noch durchkommen. „Blocken“ sperrt die Domain mit allen Subdomains.").into(),
                 action: None,
                 dismissable: false,
                 extra: rows,
@@ -484,13 +484,13 @@ fn trial_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                 let (line, buttons) = if t.ended == 0 {
                     let h = t.until.saturating_sub(now).div_ceil(3600);
                     (
-                        txf("Sperre auf Probe, noch etwa {0} Std. Lief alles?", &[&h]),
+                        txf("Noch etwa {0} Std. Lief alles?", &[&h]),
                         form("/recs/trial/keep", tx("[ Dauerhaft blocken ]"))
                             + &form("/recs/trial/undo", tx("[ Zurücknehmen ]")),
                     )
                 } else {
                     (
-                        tx("Die Probesperre ist beendet, die Domain ist wieder frei. Lief alles?").to_string(),
+                        tx("Wieder frei. Lief alles?").to_string(),
                         form("/recs/trial/keep", tx("[ Doch dauerhaft blocken ]"))
                             + &form("/recs/trial/drop", tx("[ Ausblenden ]")),
                     )
@@ -504,7 +504,7 @@ fn trial_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
             Some(Notice {
                 id: format!("trial-{}", p.id),
                 title: txf("Sperren auf Probe für „{0}“", &[&p.name]),
-                text: tx("Diese Domains sind nur 24 Stunden gesperrt und werden dann von selbst wieder freigegeben, wenn du nichts tust. Ostrich sieht nur Anfragen und merkt nicht, ob eine App kaputtgeht. Sag es hier: dauerhaft blocken oder zurücknehmen.").into(),
+                text: tx("24 Stunden gesperrt, danach automatisch wieder frei.").into(),
                 action: None,
                 dismissable: false,
                 extra: rows,
@@ -523,24 +523,37 @@ fn anomaly_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
         .map(|a| {
             let who = st.device_label(&a.device);
             let title = match a.kind.as_str() {
-                "nxdomain" => txf("„{0}“ fragt massenhaft nach Namen, die es nicht gibt", &[&who]),
+                "nxdomain" => txf(
+                    "„{0}“ fragt massenhaft nach Namen, die es nicht gibt",
+                    &[&who],
+                ),
                 "tunnel" => txf("„{0}“ schickt auffällig lange Subdomains", &[&who]),
                 _ => txf("„{0}“ sendet ein Vielfaches der üblichen Menge", &[&who]),
             };
             let text = match a.kind.as_str() {
-                "nxdomain" => txf("{0} Anfragen in 10 Minuten bekamen „gibt es nicht“. Das tun Schadprogramme mit Domain-Generator, aber auch kaputte Apps.", &[&a.count]),
-                "tunnel" => txf("{0} verschiedene lange Namen unter einer Domain in 10 Minuten. So lassen sich Daten über DNS herausschleusen, manche Dienste (Sicherheitsprüfung, Cloud) tun das aber harmlos.", &[&a.count]),
-                _ => txf("{0} Anfragen in 10 Minuten, weit mehr als dieses Gerät sonst sendet.", &[&a.count]),
+                "nxdomain" => txf("{0} Fehlanfragen in 10 Minuten.", &[&a.count]),
+                "tunnel" => txf(
+                    "{0} lange Namen unter einer Domain in 10 Minuten.",
+                    &[&a.count],
+                ),
+                _ => txf(
+                    "{0} Anfragen in 10 Minuten, weit mehr als sonst.",
+                    &[&a.count],
+                ),
             };
             let extra = if a.domain.is_empty() {
                 String::new()
             } else {
-                format!("<p class=\"mute\">{}: <code>{}</code></p>", tx("Domain"), crate::admin::esc(&a.domain))
+                format!(
+                    "<p class=\"mute\">{}: <code>{}</code></p>",
+                    tx("Domain"),
+                    crate::admin::esc(&a.domain)
+                )
             };
             Notice {
                 id: format!("anom-{}-{}-{}", a.ts, a.kind, a.device),
                 title,
-                text: format!("{text} {}", tx("Ostrich meldet nur und blockt nichts.")),
+                text: format!("{text} {}", tx("Nur Meldung, nichts wird geblockt.")),
                 action: None,
                 dismissable: true,
                 extra,
@@ -555,7 +568,7 @@ fn anomaly_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
             id: "anomaly-start".into(),
             title: tx("Anomalie-Erkennung meldet jetzt").to_string(),
             text: txf(
-                "Die ersten 14 Tage liefen still. Dabei gab es {0} Funde, die nicht gemeldet wurden. Waren es viele, sind die Regeln für dein Netz zu empfindlich: Dann melde dich, bevor du auf die Meldungen vertraust.",
+                "14 Tage still beobachtet, {0} Funde nicht gemeldet.",
                 &[&st.anomaly_quiet],
             ),
             action: None,

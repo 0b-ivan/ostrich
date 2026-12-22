@@ -46,18 +46,10 @@ pub struct BlockHit {
 /// Was beim Blocken einer Domain dieser Kategorie meist passiert. Feste Texte, keine KI.
 pub fn block_effect(category: u8) -> &'static str {
     match category {
-        3 | 4 => tx(
-            "Blocken entfernt Werbung. Seiten laden meist schneller, selten fehlt ein Bild oder ein Video.",
-        ),
-        6 => tx(
-            "Blocken stoppt die Messung durch den Seitenbetreiber. Die Seiten funktionieren fast immer normal weiter.",
-        ),
-        15 => tx(
-            "Blocken stoppt Nutzungs- und Absturzberichte. Apps laufen in der Regel weiter, der Hersteller erfährt weniger.",
-        ),
-        101 => tx(
-            "Blocken stoppt die Auswertung in Apps. Die App läuft in der Regel weiter, manche melden einen Fehler oder laden langsamer.",
-        ),
+        3 | 4 => tx("Seiten laden meist schneller."),
+        6 => tx("Seiten laufen fast immer normal weiter."),
+        15 => tx("Apps laufen weiter, der Hersteller erfährt weniger."),
+        101 => tx("Apps laufen meist weiter, manche melden Fehler."),
         _ => "",
     }
 }

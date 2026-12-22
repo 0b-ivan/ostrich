@@ -3674,23 +3674,25 @@ fn geo_html(app: &App, st: &crate::state::State, pid: &str) -> String {
     let tlds = g.map(|g| g.tlds.join(", ")).unwrap_or_default();
     let cc = g.map(|g| g.countries.join(", ")).unwrap_or_default();
     let mut o = txh(
-        "<h2>Länder sperren</h2><p class=\"mute\">Standardmäßig aus. <b>Nach Endung</b> sperrt Namen wie shop.ru sofort, ohne Datenbank. <b>Nach Serverstandort</b> sperrt Namen, deren Antwortadresse in einem der Länder liegt, auch wenn der Name auf .com endet. Das prüft Ostrich erst nach der Auflösung und für dieses Profil bei jeder Antwort, auch aus dem Cache. Allow-Regeln gewinnen. Im Log steht „Land: RU“ bzw. „Land: .ru“. Der Standort einer Adresse ist nur eine Schätzung, und viele Dienste (Cloud, CDN) laufen in den USA oder Irland.</p>",
+        "<h2>Länder sperren</h2><p class=\"mute\">Standardmäßig aus. Allow-Regeln gewinnen, im Log steht „Land: RU“.</p>",
     );
     let risky = |v: &str| {
         v.split(',')
             .any(|c| matches!(c.trim(), "US" | "IE" | "us" | "ie"))
     };
     if risky(&cc) || risky(&tlds) {
-        o.push_str(&txh("<p class=\"notice\">Achtung: USA und Irland zu sperren trifft sehr viele normale Dienste (Cloud, CDN, Konten von Apple, Google, Meta). Rechne mit kaputten Apps.</p>"));
+        o.push_str(&txh(
+            "<p class=\"notice\">USA und Irland zu sperren bricht viele Dienste.</p>",
+        ));
     }
     if !cc.is_empty() && !(app.geo.enabled() && app.geo.loaded()) {
-        o.push_str(&txh("<p class=\"notice\">Die Sperre nach Serverstandort wirkt erst, wenn die Standort-Datenbank geladen ist (Einstellungen, Karte an; rund 130 MB). Bis dahin gilt nur die Sperre nach Endung.</p>"));
+        o.push_str(&txh("<p class=\"notice\">Serverstandort wirkt nur mit Karte an (rund 130 MB Datenbank).</p>"));
     }
     o.push_str(&format!(
         "<form method=\"post\" action=\"/security/geo\" class=\"tm geo\"><label>{t1}<input name=\"tlds\" value=\"{}\" placeholder=\"ru, cn\" autocomplete=\"off\"></label><label>{t2}<input name=\"countries\" value=\"{}\" placeholder=\"RU, CN\" autocomplete=\"off\"></label><button class=\"mini\">{t3}</button></form>",
         esc(&tlds),
         esc(&cc),
-        t1 = tx("Endungen"),
+        t1 = tx("Endungen (sofort)"),
         t2 = tx("Serverstandort (Ländercodes)"),
         t3 = tx("[ Speichern ]"),
     ));
