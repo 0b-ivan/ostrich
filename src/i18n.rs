@@ -399,15 +399,27 @@ mod tests {
     /// Jeder Text im Quelltext steht im Katalog, jeder Katalogeintrag wird benutzt, die Platzhalter stimmen.
     #[test]
     fn katalog_passt_zum_quelltext() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut used = std::collections::BTreeSet::new();
-        for e in std::fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.extension().is_some_and(|x| x == "rs")
-                && p.file_name().is_some_and(|n| n != "i18n.rs")
-            {
-                used.extend(keys_in_source(&std::fs::read_to_string(p).unwrap()));
+        // Alle Quelldateien, auch die in Unterordnern (z. B. `src/admin/`).
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    files(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs")
+                    && p.file_name().is_some_and(|n| n != "i18n.rs")
+                {
+                    out.push(p);
+                }
             }
+        }
+        let mut all = vec![];
+        files(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut all,
+        );
+        let mut used = std::collections::BTreeSet::new();
+        for p in all {
+            used.extend(keys_in_source(&std::fs::read_to_string(p).unwrap()));
         }
         let cat: HashMap<&str, &str> = catalog_entries(EN_SRC).collect();
         assert_eq!(
