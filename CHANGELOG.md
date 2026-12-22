@@ -5,6 +5,11 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.18.2] - 2026-12-22
+
+### Geändert
+- `src/admin.rs` zerlegt: Die rund 1500 Zeilen Adress-Zuordnung (eine einzige Funktion) liegen jetzt nach Themen getrennt in `src/admin/`. Nur Code verschoben, keine Änderung am Verhalten und an den Adressen. Anmeldung, Origin-Prüfung und die Rechteprüfung für Mitglieder bleiben an einer zentralen Stelle vor dem Routing. Der Katalog-Test der Übersetzungen liest jetzt auch Unterordner von `src/`.
+
 ## [0.18.1] - 2026-12-22
 
 ### Behoben
