@@ -128,15 +128,16 @@ Regel: **Jeder Commit mit einer Funktion pflegt README, `docs/` und den Abschnit
 
 ## CI und Release
 
-- Bei jedem PR und auf main laufen Format, Clippy und Tests. Danach laufen Compose, Playwright, Fuzzing und Abdeckung parallel. Der Docker-Build nutzt den Cache des Image-Workflows. Die CI hält die Bilder sieben Tage vor.
+- Bei jedem PR und auf main laufen Format, Clippy und Tests. Der Docker-Job (längster Job) startet sofort, Playwright, Fuzzing, DoQ und Abdeckung laufen nach dem Check parallel. Der Docker-Build nutzt den Cache des Image-Workflows. Die CI hält die Bilder sieben Tage vor.
 - Bei PRs mit Änderungen an Cargo.toml, Cargo.lock oder dem Prüfablauf selbst laufen zusätzlich Audit und Deny. Beide Workflows lassen sich auch von Hand starten.
-- Der Workflow „Release-Tag“ legt bei neuer Version in `Cargo.toml` den Tag an und stößt den Release-Workflow an. Das Image bekommt `latest` und `X.Y.Z` erst, wenn Tests und Rauchtest bestanden sind. Aus `main` kommt nur der Tag `main` (und die SHA), aus `staging` der Tag `staging`.
+- Der Workflow „Release-Tag“ legt bei neuer Version in `Cargo.toml` den Tag an und stößt den Release-Workflow an. Die Tests laufen parallel zum Build, das Image bekommt `latest` und `X.Y.Z` erst, wenn Tests und Rauchtest bestanden sind. Aus `main` kommt nur der Tag `main` (und die SHA), aus `staging` der Tag `staging`.
 - Bei einem Tag `v*` baut die CI Binaries und ein Multi-Arch-Image für amd64 und arm64. Sie prüft beide Binaries per DoH, arm64 unter QEMU. Das Image liegt unter `ghcr.io/0b-ivan/ostrich`, die Archive und Prüfsummen im GitHub-Release.
 
 ## Versionen und Releases
 
 - Versionen folgen SemVer. Die Version steht in `Cargo.toml`, die Änderungen in `CHANGELOG.md` (Abschnitt `## [X.Y.Z] – Datum`).
-- Für ein Release: Version in `Cargo.toml` (und `Cargo.lock`) erhöhen und den Abschnitt im Changelog anlegen, dann nach `main`.
+- Für ein Release: Version in `Cargo.toml` (und `Cargo.lock`) erhöhen und den Abschnitt im Changelog anlegen, **im Sammel-PR selbst**. Es gibt keinen eigenen Release-PR. Mit dem Merge des Sammel-PRs entsteht der Tag.
+- Der Sammel-PR lässt sich mit „Enable auto-merge“ (Squash) freigeben: Er wird gemergt, sobald alle Pflicht-Checks grün sind. Das setzt „Allow auto-merge“ in den Repository-Einstellungen voraus. Weil die Regel „Branch muss aktuell sein“ gilt, bleibt ein PR hängen, wenn `main` inzwischen weitergezogen ist: Dann „Update branch“ drücken.
 - Der Workflow `release-tag.yml` legt bei jedem Push auf `main` automatisch den Tag `vX.Y.Z` und das GitHub-Release mit den Notizen aus dem Changelog an, falls es den Tag noch nicht gibt, und stößt den Release-Workflow an. Der baut Binaries und das Image (`X.Y.Z`, `X.Y`, `latest`) nach Tests und Rauchtest.
 - `ostrich --version` und die Fußzeile der Oberfläche zeigen Version und Commit.
 
