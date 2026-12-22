@@ -279,6 +279,7 @@ async fn run() -> Result<(), String> {
     }
     tokio::spawn(ostrich::ai::run(app.clone()));
     tokio::spawn(ostrich::trial::run(app.clone()));
+    tokio::spawn(ostrich::anomaly::run(app.clone()));
 
     // Listen-Updates: neue Menge bauen, dann atomar tauschen.
     if cfg.list_update_hours > 0 {

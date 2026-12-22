@@ -203,6 +203,7 @@ impl Resolver {
         reason: &'static str,
         detail: Detail,
     ) {
+        crate::anomaly::observe(device, name, detail.rcode, blocked);
         self.log.record(Event {
             ts,
             device: device.map(str::to_string),

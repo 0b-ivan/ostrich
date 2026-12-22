@@ -1191,3 +1191,19 @@ Serverstandort (Ländercodes)	Server location (country codes)
 Standardmäßig aus.	Off by default.
 sperrt Namen wie shop.ru sofort, ohne Datenbank.	blocks names like shop.ru right away, without a database.
 sperrt Namen, deren Antwortadresse in einem der Länder liegt, auch wenn der Name auf .com endet. Das prüft Ostrich erst nach der Auflösung und für dieses Profil bei jeder Antwort, auch aus dem Cache. Allow-Regeln gewinnen. Im Log steht „Land: RU“ bzw. „Land: .ru“. Der Standort einer Adresse ist nur eine Schätzung, und viele Dienste (Cloud, CDN) laufen in den USA oder Irland.	blocks names whose answer address lies in one of the countries, even if the name ends in .com. Ostrich checks this only after resolution and, for this profile, on every answer, including cached ones. Allow rules win. The log says “Land: RU” or “Land: .ru”. The location of an address is only an estimate, and many services (cloud, CDN) run in the USA or Ireland.
+Anomalie-Erkennung meldet jetzt	Anomaly detection now reports
+Auffälliges DNS-Verhalten	Unusual DNS behaviour
+Die ersten 14 Tage liefen still. Dabei gab es {0} Funde, die nicht gemeldet wurden. Waren es viele, sind die Regeln für dein Netz zu empfindlich: Dann melde dich, bevor du auf die Meldungen vertraust.	The first 14 days ran silently. There were {0} findings that were not reported. If that is a lot, the rules are too sensitive for your network: tell me before you rely on the notices.
+Ein Gerät fragt massenhaft nach Namen, die es nicht gibt, schickt Daten in langen Subdomains oder sendet ein Vielfaches seiner üblichen Menge. Ostrich meldet nur und blockt nichts. Die ersten 14 Tage laufen still.	A device queries masses of names that do not exist, sends data in long subdomains or sends many times its usual volume. Ostrich only reports and blocks nothing. The first 14 days run silently.
+Ostrich meldet nur und blockt nichts.	Ostrich only reports and blocks nothing.
+{0} Anfragen in 10 Minuten bekamen „gibt es nicht“. Das tun Schadprogramme mit Domain-Generator, aber auch kaputte Apps.	{0} queries in 10 minutes got “does not exist”. Malware with a domain generator does that, but so do broken apps.
+{0} Anfragen in 10 Minuten, weit mehr als dieses Gerät sonst sendet.	{0} queries in 10 minutes, far more than this device usually sends.
+{0} verschiedene lange Namen unter einer Domain in 10 Minuten. So lassen sich Daten über DNS herausschleusen, manche Dienste (Sicherheitsprüfung, Cloud) tun das aber harmlos.	{0} different long names under one domain in 10 minutes. That is how data can be smuggled out over DNS, but some services (security checks, cloud) do it harmlessly.
+{1}: {0} Anfragen in 10 Minuten bekamen „gibt es nicht“, die meisten unter {2}.	{1}: {0} queries in 10 minutes got “does not exist”, most of them under {2}.
+{1}: {0} Anfragen in 10 Minuten bekamen „gibt es nicht“.	{1}: {0} queries in 10 minutes got “does not exist”.
+{1}: {0} Anfragen in 10 Minuten, ein Vielfaches des Üblichen.	{1}: {0} queries in 10 minutes, many times the usual.
+{1}: {0} verschiedene lange Namen unter einer Domain in 10 Minuten.	{1}: {0} different long names under one domain in 10 minutes.
+{1}: {0} verschiedene lange Namen unter {2} in 10 Minuten.	{1}: {0} different long names under {2} in 10 minutes.
+„{0}“ fragt massenhaft nach Namen, die es nicht gibt	“{0}” queries masses of names that do not exist
+„{0}“ schickt auffällig lange Subdomains	“{0}” sends conspicuously long subdomains
+„{0}“ sendet ein Vielfaches der üblichen Menge	“{0}” sends many times the usual volume

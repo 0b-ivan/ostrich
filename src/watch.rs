@@ -513,6 +513,60 @@ fn trial_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
         .collect()
 }
 
+/// Funde der Anomalie-Erkennung als Meldungen. Der Admin sieht bei Geräten ohne Log-Freigabe nur Gerät und Zähler.
+fn anomaly_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
+    let st = app.store.snapshot();
+    let now = crate::querylog::now_secs();
+    let mut v: Vec<Notice> = crate::anomaly::visible(&st, member, now)
+        .into_iter()
+        .rev()
+        .map(|a| {
+            let who = st.device_label(&a.device);
+            let title = match a.kind.as_str() {
+                "nxdomain" => txf("„{0}“ fragt massenhaft nach Namen, die es nicht gibt", &[&who]),
+                "tunnel" => txf("„{0}“ schickt auffällig lange Subdomains", &[&who]),
+                _ => txf("„{0}“ sendet ein Vielfaches der üblichen Menge", &[&who]),
+            };
+            let text = match a.kind.as_str() {
+                "nxdomain" => txf("{0} Anfragen in 10 Minuten bekamen „gibt es nicht“. Das tun Schadprogramme mit Domain-Generator, aber auch kaputte Apps.", &[&a.count]),
+                "tunnel" => txf("{0} verschiedene lange Namen unter einer Domain in 10 Minuten. So lassen sich Daten über DNS herausschleusen, manche Dienste (Sicherheitsprüfung, Cloud) tun das aber harmlos.", &[&a.count]),
+                _ => txf("{0} Anfragen in 10 Minuten, weit mehr als dieses Gerät sonst sendet.", &[&a.count]),
+            };
+            let extra = if a.domain.is_empty() {
+                String::new()
+            } else {
+                format!("<p class=\"mute\">{}: <code>{}</code></p>", tx("Domain"), crate::admin::esc(&a.domain))
+            };
+            Notice {
+                id: format!("anom-{}-{}-{}", a.ts, a.kind, a.device),
+                title,
+                text: format!("{text} {}", tx("Ostrich meldet nur und blockt nichts.")),
+                action: None,
+                dismissable: true,
+                extra,
+            }
+        })
+        .collect();
+    if member.is_none()
+        && crate::anomaly::active(&st, now)
+        && now < st.anomaly_since + crate::anomaly::QUIET + crate::anomaly::SHOW
+    {
+        v.push(Notice {
+            id: "anomaly-start".into(),
+            title: tx("Anomalie-Erkennung meldet jetzt").to_string(),
+            text: txf(
+                "Die ersten 14 Tage liefen still. Dabei gab es {0} Funde, die nicht gemeldet wurden. Waren es viele, sind die Regeln für dein Netz zu empfindlich: Dann melde dich, bevor du auf die Meldungen vertraust.",
+                &[&st.anomaly_quiet],
+            ),
+            action: None,
+            dismissable: true,
+            extra: String::new(),
+        });
+    }
+    v.retain(|n| !st.dismissed.contains(&n.id));
+    v
+}
+
 /// Meldungen für den Admin (alles).
 pub fn notices(app: &App) -> Vec<Notice> {
     notices_for(app, None)
@@ -526,6 +580,7 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
         v.extend(device_notices(app, u));
         v.extend(profile_notices(app, u));
         v.extend(block_notices(app, Some(u)));
+        v.extend(anomaly_notices(app, Some(u)));
         return v;
     }
     let mut v = server_notices(app, true);
@@ -535,6 +590,7 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
         v.extend(profile_notices(app, &me));
     }
     v.extend(block_notices(app, None));
+    v.extend(anomaly_notices(app, None));
     v
 }
 
