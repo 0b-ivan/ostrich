@@ -25,6 +25,8 @@ pub struct Rec {
     pub domain: String,
     pub company: String,
     pub purpose: String,
+    /// Kategorie der companiesdb (für den Hinweis, was beim Blocken passiert).
+    pub category: u8,
     pub hits: u32,
     /// Anzeigenamen der Geräte, die sie aufgerufen haben.
     pub devices: Vec<String>,
@@ -75,7 +77,7 @@ pub fn scan(
     handled: &dyn Fn(&str, &str) -> bool,
 ) -> Vec<Rec> {
     let mut acc: HashMap<(String, String), Rec> = HashMap::new();
-    let mut cache: HashMap<String, Option<(String, String, String)>> = HashMap::new();
+    let mut cache: HashMap<String, Option<crate::services::BlockHit>> = HashMap::new();
     for e in events {
         if e.blocked || e.reason == "regel-allow" {
             continue;
@@ -97,7 +99,13 @@ pub fn scan(
             .entry(e.qname.clone())
             .or_insert_with(|| svc.block_candidate(&e.qname))
             .clone();
-        let Some((domain, company, purpose)) = found else {
+        let Some(crate::services::BlockHit {
+            domain,
+            company,
+            purpose,
+            category,
+        }) = found
+        else {
             continue;
         };
         if covered(&p.rules, &domain)
@@ -114,6 +122,7 @@ pub fn scan(
                 domain,
                 company,
                 purpose,
+                category,
                 hits: 0,
                 devices: vec![],
             });

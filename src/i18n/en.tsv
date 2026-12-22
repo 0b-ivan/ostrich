@@ -1155,3 +1155,18 @@ Schlüssel abgelehnt oder nicht prüfbar:	Key rejected or not testable:
 Bei HTTP 401 oder 402 ist der Schlüssel ungültig oder das Guthaben bei OpenRouter aufgebraucht (es meldet das teils als „User not found“). Prüfe Credits und Keys bei OpenRouter.	With HTTP 401 or 402 the key is invalid or your OpenRouter credit is used up (it sometimes reports that as “User not found”). Check credits and keys at OpenRouter.
 Zeichen	characters
 [ Jetzt einordnen ]	[ Classify now ]
+Blocken entfernt Werbung. Seiten laden meist schneller, selten fehlt ein Bild oder ein Video.	Blocking removes ads. Pages usually load faster, rarely an image or video is missing.
+Blocken stoppt Nutzungs- und Absturzberichte. Apps laufen in der Regel weiter, der Hersteller erfährt weniger.	Blocking stops usage and crash reports. Apps usually keep working, the vendor learns less.
+Blocken stoppt die Auswertung in Apps. Die App läuft in der Regel weiter, manche melden einen Fehler oder laden langsamer.	Blocking stops analytics in apps. The app usually keeps working, some show an error or load more slowly.
+Blocken stoppt die Messung durch den Seitenbetreiber. Die Seiten funktionieren fast immer normal weiter.	Blocking stops the site owner's measurement. Pages almost always keep working normally.
+Das KI-Budget ist aufgebraucht. Ohne Budget gibt es keine neue Erklärung.	The AI budget is used up. Without budget there is no new explanation.
+Das Tageslimit der KI ist erreicht. Versuche es morgen noch einmal.	The AI's daily limit is reached. Try again tomorrow.
+Die KI hat keine brauchbare Erklärung geliefert. Details stehen im Container-Log (ki:).	The AI returned no usable explanation. Details are in the container log (ki:).
+Die KI ist aus oder nicht eingerichtet. Ohne sie gibt es keine neue Erklärung.	The AI is off or not set up. Without it there is no new explanation.
+Erklärung (KI) vom {0}	Explanation (AI) from {0}
+Erklärung (KI) vom {0}, veraltet	Explanation (AI) from {0}, outdated
+Erklärung (KI) vom {0}, veraltet, wird erneuert	Explanation (AI) from {0}, outdated, being renewed
+Erklärung gespeichert.	Explanation saved.
+[ Erklären ]	[ Explain ]
+[ Neu erklären ]	[ Explain again ]
+„Erklären“ fragt die KI und sendet nur den Domainnamen mit Firma und Kategorie aus der Datenbank, nie Gerät, Nutzer oder Zeit. Die Antwort wird gespeichert und gilt für alle.	“Explain” asks the AI and sends only the domain name with company and category from the database, never device, user or time. The answer is stored and applies to everyone.

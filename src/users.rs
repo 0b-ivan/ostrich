@@ -45,6 +45,7 @@ const ALLOWED: &[&str] = &[
     "/notices/unbound-profile",
     "/recs/block",
     "/recs/keep",
+    "/recs/explain",
     "/avatar",
     "/lang",
     "/log",

@@ -69,6 +69,30 @@ pub enum KeySrc {
     Toml,
 }
 
+/// Gespeicherte Erklärung zu einer Domain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Explain {
+    pub de: String,
+    pub en: String,
+    /// Wann sie entstanden ist (Unix-Sekunden).
+    pub ts: u64,
+    /// Stand der Dienste-Datenbank bei der Erzeugung (Firma und Kategorie). Ändert sie sich, gilt die Erklärung als veraltet.
+    pub fp: String,
+    /// Die KI war unsicher: kürzere Gültigkeit.
+    pub unsure: bool,
+}
+
+/// Warum eine KI-Anfrage jetzt nicht geht.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// KI aus, nicht eingerichtet oder Not-Aus.
+    Off,
+    /// Monatsbudget (gesamt oder des Nutzers) aufgebraucht.
+    Budget,
+    /// Tageslimit (Token oder Anfragen) erreicht.
+    Limit,
+}
+
 /// Die wirksamen Werte: Oberfläche vor ostrich.toml, beim Schlüssel zuerst die Umgebung.
 #[derive(Clone, Debug, Default)]
 pub struct Eff {
@@ -269,6 +293,8 @@ fn open_db(dir: &Path) -> Result<rusqlite::Connection, String> {
         "PRAGMA journal_mode=WAL;
          CREATE TABLE IF NOT EXISTS ai_label (domain TEXT PRIMARY KEY, service TEXT NOT NULL, company TEXT NOT NULL,
             purpose_de TEXT NOT NULL, purpose_en TEXT NOT NULL, known INTEGER NOT NULL, ts INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS ai_explain (domain TEXT PRIMARY KEY, de TEXT NOT NULL, en TEXT NOT NULL,
+            ts INTEGER NOT NULL, fp TEXT NOT NULL, unsure INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS ai_usage (day TEXT PRIMARY KEY, tokens INTEGER NOT NULL, requests INTEGER NOT NULL,
             errors INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS ai_cost (day TEXT NOT NULL, owner TEXT NOT NULL, tokens INTEGER NOT NULL,
@@ -559,6 +585,121 @@ impl Ai {
                 .ok()
             })
             .unwrap_or(0)
+    }
+
+    /// Gespeicherte Erklärung zu einer Domain (für alle Nutzer gleich, ohne Nutzer- oder Gerätebezug). Auch bei
+    /// ausgeschalteter KI lesbar.
+    pub fn explanation(&self, domain: &str) -> Option<Explain> {
+        if !self.dir.join("ai.db").exists() {
+            return None;
+        }
+        open_db(&self.dir)
+            .ok()?
+            .query_row(
+                "SELECT de, en, ts, fp, unsure FROM ai_explain WHERE domain = ?1",
+                [domain],
+                |r| {
+                    Ok(Explain {
+                        de: r.get(0)?,
+                        en: r.get(1)?,
+                        ts: r.get::<_, i64>(2)?.max(0) as u64,
+                        fp: r.get(3)?,
+                        unsure: r.get::<_, i64>(4)? != 0,
+                    })
+                },
+            )
+            .ok()
+    }
+
+    /// Mehrere Erklärungen mit einer Verbindung lesen (Domain -> Erklärung, nur vorhandene).
+    pub fn explanations(&self, domains: &[&str]) -> HashMap<String, Explain> {
+        let mut out = HashMap::new();
+        if domains.is_empty() || !self.dir.join("ai.db").exists() {
+            return out;
+        }
+        let Ok(db) = open_db(&self.dir) else {
+            return out;
+        };
+        for d in domains {
+            if let Ok(e) = db.query_row(
+                "SELECT de, en, ts, fp, unsure FROM ai_explain WHERE domain = ?1",
+                [d],
+                |r| {
+                    Ok(Explain {
+                        de: r.get(0)?,
+                        en: r.get(1)?,
+                        ts: r.get::<_, i64>(2)?.max(0) as u64,
+                        fp: r.get(3)?,
+                        unsure: r.get::<_, i64>(4)? != 0,
+                    })
+                },
+            ) {
+                out.insert((*d).to_string(), e);
+            }
+        }
+        out
+    }
+
+    pub fn save_explanation(&self, domain: &str, e: &Explain) -> Result<(), String> {
+        open_db(&self.dir)?
+            .execute(
+                "INSERT OR REPLACE INTO ai_explain (domain, de, en, ts, fp, unsure) VALUES (?1,?2,?3,?4,?5,?6)",
+                rusqlite::params![domain, e.de, e.en, e.ts as i64, e.fp, i64::from(e.unsure)],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Darf jetzt eine Anfrage an die KI gehen? Prüft Schalter, Not-Aus, Monatsbudgets (gesamt und des Nutzers)
+    /// und das Tageslimit. `owner`: Nutzer, dem die Kosten zufallen (leer = Admin).
+    pub fn gate(&self, cfg: &crate::config::Config, owner: &str) -> Result<Eff, Gate> {
+        let eff = self.eff(cfg);
+        if !eff.configured() || !self.is_running() {
+            return Err(Gate::Off);
+        }
+        self.roll_day(now_secs());
+        let set = self.settings();
+        let used = self.month_use();
+        let total: i64 = used.values().map(|u| u.micro).sum();
+        let own = budget_for(&set, owner);
+        if (set.budget_global > 0.0 && total as f64 >= set.budget_global * 1e6)
+            || (own > 0.0 && used.get(owner).is_some_and(|u| u.micro as f64 >= own * 1e6))
+        {
+            return Err(Gate::Budget);
+        }
+        let rt = self.rt.lock().unwrap();
+        if rt.requests >= eff.daily_requests || eff.daily_tokens.saturating_sub(rt.tokens) < 800 {
+            return Err(Gate::Limit);
+        }
+        Ok(eff)
+    }
+
+    /// Verbrauch einer Anfrage verbuchen (Tageszähler und Kosten des Nutzers).
+    pub fn account(&self, owner: &str, tokens: u64, micro: i64, ok: bool, err: &str) {
+        let mut parts: HashMap<String, Use> = HashMap::new();
+        parts.insert(
+            owner.to_string(),
+            Use {
+                tokens,
+                micro,
+                domains: 1,
+            },
+        );
+        if let Err(e) = self.record_cost(&parts) {
+            eprintln!("ki: {e}");
+        }
+        {
+            let mut rt = self.rt.lock().unwrap();
+            rt.tokens += tokens;
+            rt.requests += 1;
+            if ok {
+                rt.last_error.clear();
+            } else {
+                rt.errors += 1;
+                rt.last_error = err.to_string();
+            }
+        }
+        let _ = self.save(&[]);
     }
 
     /// Eintrag zu einer registrierbaren Domain, nur wenn die KI etwas wusste.
@@ -978,6 +1119,42 @@ pub fn parse_response(body: &str, sent_chars: usize) -> Result<(String, u64, i64
         .filter(|c| c.is_finite() && *c > 0.0)
         .map_or(0, |c| (c * 1e6).round() as i64);
     Ok((content, tokens, micro))
+}
+
+/// Eine Frage an die KI (Chat-Anfrage): Antworttext, Token und Kosten in Mikro-Dollar. Verbucht nichts.
+pub async fn chat(
+    app: &App,
+    eff: &Eff,
+    system: &str,
+    user: &str,
+    max_tokens: u64,
+) -> Result<(String, u64, i64), String> {
+    let report = url_host(&eff.url).ends_with("openrouter.ai");
+    let mut v = serde_json::json!({
+        "model": eff.model,
+        "temperature": 0,
+        "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    });
+    if report {
+        v["usage"] = serde_json::json!({"include": true});
+    }
+    let body = v.to_string();
+    let sent = body.len();
+    let url = format!("{}/chat/completions", eff.url.trim_end_matches('/'));
+    let auth = format!("Bearer {}", eff.key);
+    let mut headers: Vec<(&str, &str)> = vec![("content-type", "application/json")];
+    if !eff.key.is_empty() {
+        headers.push(("authorization", &auth));
+    }
+    match crate::upstream::request(&app.client, "POST", &url, &headers, Some(body)).await {
+        Ok((200, text)) => parse_response(&text, sent),
+        Ok((s, text)) => Err(http_error(s, &text)),
+        Err(e) => Err(e),
+    }
 }
 
 /// Wartet `secs` Sekunden oder bis `run_now` den Job weckt.

@@ -1387,7 +1387,11 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             Ok(m) => redirect(&format!("/sso?m=test&e={}", enc(&m)), None),
             Err(e) => redirect(&format!("/sso?m=fehler&e={}", enc(&e)), None),
         },
-        (Method::GET, "/notices") => crate::watch::notices_page(&app),
+        (Method::GET, "/notices") => {
+            // Wer die Meldungen ansieht, stößt die Erneuerung abgelaufener Erklärungen an (im Hintergrund).
+            crate::explain::refresh_viewed(&app, who.as_deref());
+            crate::watch::notices_page(&app, &query)
+        }
         (Method::POST, "/notices/dismiss") => {
             let id = f("id").to_string();
             let _ = app.store.update(|s| {
@@ -1809,6 +1813,30 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                     .update(|s| crate::blockrec::remember_kept(&mut s.dismissed, id.clone()));
             }
             redirect("/notices", None)
+        }
+        (Method::POST, "/recs/explain") => {
+            // Erklärung zu einer empfohlenen Domain: nur für Domains, die dem Anfragenden gerade empfohlen werden,
+            // damit niemand das KI-Budget mit beliebigen Namen verbraucht. Admin darf neu erklären lassen.
+            let domain = normalize_pattern(f("domain")).unwrap_or_default();
+            let rec = crate::blockrec::for_requester(&app, who.as_deref())
+                .into_iter()
+                .find(|r| r.profile == pid && r.domain == domain);
+            let Some(rec) = rec else {
+                return redirect("/notices", None);
+            };
+            let known = app.svc.ai.explanation(&rec.domain);
+            let force = who.is_none() && f("force") == "1";
+            if known.is_some() && !force {
+                return redirect("/notices", None);
+            }
+            let m = match crate::explain::generate(&app, &rec, who.as_deref().unwrap_or("")).await {
+                Ok(_) => "ki-gut",
+                Err(crate::explain::Fail::Gate(crate::ai::Gate::Off)) => "ki-aus",
+                Err(crate::explain::Fail::Gate(crate::ai::Gate::Budget)) => "ki-budget",
+                Err(crate::explain::Fail::Gate(crate::ai::Gate::Limit)) => "ki-limit",
+                Err(crate::explain::Fail::Error(_)) => "ki-fehler",
+            };
+            redirect(&format!("/notices?m={m}"), None)
         }
         (Method::POST, "/rules/del") => {
             let p = f("pattern").to_string();

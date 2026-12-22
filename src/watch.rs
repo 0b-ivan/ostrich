@@ -327,6 +327,15 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
         return vec![];
     }
     let st = app.store.snapshot();
+    let now = crate::querylog::now_secs();
+    let english = crate::i18n::lang() == crate::i18n::Lang::En;
+    let admin = member.is_none();
+    // „Erklären“ nur, wenn die KI jetzt wirklich benutzt werden darf. Gespeicherte Erklärungen stehen immer da.
+    let usable = app.svc.ai.gate(&app.cfg, member.unwrap_or("")).is_ok();
+    let explained = app
+        .svc
+        .ai
+        .explanations(&recs.iter().map(|r| r.domain.as_str()).collect::<Vec<_>>());
     let mut order: Vec<&str> = vec![];
     for r in &recs {
         if !order.contains(&r.profile.as_str()) {
@@ -351,14 +360,61 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     esc(&r.domain),
                     esc(pid)
                 );
+                let effect = crate::services::block_effect(r.category);
+                let effect = if effect.is_empty() {
+                    String::new()
+                } else {
+                    format!("<p class=\"why\">{}</p>", esc(effect))
+                };
+                let known = explained.get(&r.domain);
+                let stale = known.is_some_and(|e| {
+                    crate::explain::is_stale(
+                        e,
+                        &crate::explain::fingerprint(&r.company, r.category),
+                        now,
+                    )
+                });
+                let expl = known.map_or(String::new(), |e| {
+                    let date = crate::querylog::date_string(e.ts);
+                    let label = match (stale, usable) {
+                        (false, _) => txf("Erklärung (KI) vom {0}", &[&date]),
+                        (true, false) => txf("Erklärung (KI) vom {0}, veraltet", &[&date]),
+                        (true, true) => {
+                            txf("Erklärung (KI) vom {0}, veraltet, wird erneuert", &[&date])
+                        }
+                    };
+                    format!(
+                        "<p class=\"expl\">{}<small>{}</small></p>",
+                        esc(crate::explain::text(e, english)),
+                        esc(&label)
+                    )
+                });
+                // Erklären (ohne Erklärung) oder Neu erklären (nur Admin, erzwingt eine neue Anfrage).
+                let explain_btn = match (usable, known.is_some(), admin) {
+                    (true, false, _) => format!(
+                        "<form method=\"post\" action=\"/recs/explain\">{hidden}<button class=\"btn small\">{}</button></form>",
+                        tx("[ Erklären ]")
+                    ),
+                    (true, true, true) => format!(
+                        "<form method=\"post\" action=\"/recs/explain\">{hidden}<input type=\"hidden\" name=\"force\" value=\"1\"><button class=\"btn small\">{}</button></form>",
+                        tx("[ Neu erklären ]")
+                    ),
+                    _ => String::new(),
+                };
                 rows.push_str(&format!(
-                    "<div class=\"rec\"><b>{d}</b><small>{what} · {n}× · {dev}</small><div class=\"recact\"><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form><form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form></div></div>",
+                    "<div class=\"rec\" id=\"r-{d}\"><b>{d}</b><small>{what} · {n}× · {dev}</small>{effect}{expl}<div class=\"recact\"><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form><form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form>{explain_btn}</div></div>",
                     d = esc(&r.domain),
                     what = esc(&what),
                     n = r.hits,
                     dev = esc(&r.devices.join(", ")),
                     b = tx("[ Blocken ]"),
                     k = tx("[ Behalten ]"),
+                ));
+            }
+            if usable {
+                rows.push_str(&format!(
+                    "<p class=\"mute\">{}</p>",
+                    tx("„Erklären“ fragt die KI und sendet nur den Domainnamen mit Firma und Kategorie aus der Datenbank, nie Gerät, Nutzer oder Zeit. Die Antwort wird gespeichert und gilt für alle.")
                 ));
             }
             Some(Notice {
@@ -546,10 +602,32 @@ fn admin_notices(app: &App) -> Vec<Notice> {
 }
 
 /// Seite „Meldungen“.
-pub fn notices_page(app: &App) -> crate::admin::Resp {
+pub fn notices_page(
+    app: &App,
+    q: &std::collections::HashMap<String, String>,
+) -> crate::admin::Resp {
     use crate::admin::esc;
     let member = crate::admin::who();
     let mut b = txh("<div class=\"row\"><h1>Meldungen</h1></div>");
+    let flash = match q.get("m").map(String::as_str) {
+        Some("ki-aus") => {
+            tx("Die KI ist aus oder nicht eingerichtet. Ohne sie gibt es keine neue Erklärung.")
+        }
+        Some("ki-budget") => {
+            tx("Das KI-Budget ist aufgebraucht. Ohne Budget gibt es keine neue Erklärung.")
+        }
+        Some("ki-limit") => {
+            tx("Das Tageslimit der KI ist erreicht. Versuche es morgen noch einmal.")
+        }
+        Some("ki-fehler") => tx(
+            "Die KI hat keine brauchbare Erklärung geliefert. Details stehen im Container-Log (ki:).",
+        ),
+        Some("ki-gut") => tx("Erklärung gespeichert."),
+        _ => "",
+    };
+    if !flash.is_empty() {
+        b.push_str(&format!("<p class=\"notice\">{}</p>", esc(flash)));
+    }
     let list = notices_for(app, member.as_deref());
     if list.is_empty() && member.is_some() {
         b.push_str(&txh("<p class=\"mute\">Keine offenen Meldungen.</p>"));
