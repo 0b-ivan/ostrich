@@ -5,10 +5,18 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.17.1] - 2026-12-22
+
+### Geändert
+- Release-Ablauf kürzer: Die Tests des Release-Workflows laufen parallel zum Build statt davor (rund 1,5 Minuten weniger bis zum Image `X.Y.Z`), der Docker-Job der CI startet sofort statt nach dem Check. Version und Changelog gehören in den Sammel-PR, ein eigener Release-PR entfällt.
+
 ### Behoben
 - Block-Empfehlungen schlugen Hauptseiten wie google.com zum Blocken vor, weil die companiesdb sie als Werbung führt. Jetzt fallen alle Domains heraus, deren Firma auch direkt genutzte Dienste betreibt (Google, Meta, Microsoft, Amazon, Yandex …), und eine feste Liste bekannter Hauptseiten samt Länderversionen (google.de, ebay.com, yahoo.com …). Geprüft gegen die ganze Datenbank: 2932 von 5126 Domains bleiben Kandidaten, keine der geprüften Hauptseiten. Neuer Test dafür, auf Wunsch gegen die echte Datenbank (`OSTRICH_COMPANIESDB`).
 - Block-Empfehlungen beachten den heutigen Filter des Profils: Was Listen, Kategorien, Dienste, Sicherheit oder Regeln (samt Ausnahmelisten und Zeitplan-Sperren) inzwischen regeln, wird nicht mehr vorgeschlagen, auch wenn es früher im Log durchging. Der Text nennt jetzt, dass „Blocken“ auch alle Subdomains sperrt.
 - Block-Empfehlungen am Handy: Die Knöpfe stehen unter dem Eintrag und brechen nicht mehr um, Gerätenamen werden nicht mehr mitten im Wort getrennt.
+
+### Wichtig beim Update
+- Keine Schema-Änderung, keine neuen Einstellungen. Bereits abgelehnte Block-Empfehlungen („Behalten“) bleiben abgelehnt.
 
 ## [0.17.0] - 2026-12-21
 

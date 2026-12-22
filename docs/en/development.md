@@ -134,15 +134,16 @@ Rule: **every commit with a feature also updates the README, `docs/` and the “
 
 ## CI and release
 
-- On every PR and on main, format, Clippy and tests run. Afterwards Compose, Playwright, fuzzing and coverage run in parallel. The Docker build uses the cache of the image workflow. CI keeps the images for seven days.
+- On every PR and on main, format, Clippy and tests run. The Docker job (the longest) starts immediately, Playwright, fuzzing, DoQ and coverage run in parallel after the check. The Docker build uses the cache of the image workflow. CI keeps the images for seven days.
 - For PRs that change Cargo.toml, Cargo.lock or the check pipeline itself, audit and deny run as well. Both workflows can also be started by hand.
-- The workflow “Release-Tag” creates the tag when `Cargo.toml` has a new version and triggers the release workflow. The image only gets `latest` and `X.Y.Z` once tests and smoke test have passed. From `main` only the tag `main` (and the SHA) comes out, from `staging` the tag `staging`.
+- The workflow “Release-Tag” creates the tag when `Cargo.toml` has a new version and triggers the release workflow. The tests run in parallel with the build, the image only gets `latest` and `X.Y.Z` once tests and smoke test have passed. From `main` only the tag `main` (and the SHA) comes out, from `staging` the tag `staging`.
 - On a tag `v*` CI builds binaries and a multi-arch image for amd64 and arm64. It checks both binaries through DoH, arm64 under QEMU. The image is at `ghcr.io/0b-ivan/ostrich`, the archives and checksums in the GitHub release.
 
 ## Versions and releases
 
 - Versions follow SemVer. The version is in `Cargo.toml`, the changes in `CHANGELOG.md` (section `## [X.Y.Z] – date`).
-- For a release: raise the version in `Cargo.toml` (and `Cargo.lock`) and create the changelog section, then go to `main`.
+- For a release: raise the version in `Cargo.toml` (and `Cargo.lock`) and create the changelog section **in the collective PR itself**. There is no separate release PR. Merging the collective PR creates the tag.
+- The collective PR can be released with “Enable auto-merge” (squash): it merges as soon as all required checks are green. This needs “Allow auto-merge” in the repository settings. Because the rule “branch must be up to date” applies, a PR stalls if `main` has moved on: press “Update branch”.
 - On every push to `main` the workflow `release-tag.yml` automatically creates the tag `vX.Y.Z` and the GitHub release with the notes from the changelog, if the tag does not exist yet, and triggers the release workflow. That builds binaries and the image (`X.Y.Z`, `X.Y`, `latest`) after tests and smoke test.
 - `ostrich --version` and the footer of the interface show version and commit.
 
