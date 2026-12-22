@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Ereignisarten, die sich einzeln abschalten lassen: (Kennung, Beschriftung, Erklärung).
-pub const KINDS: [(&str, &str, &str); 5] = [
+pub const KINDS: [(&str, &str, &str); 6] = [
     (
         "upstream",
         txk("Upstream fällt aus oder kommt zurück"),
@@ -44,6 +44,11 @@ pub const KINDS: [(&str, &str, &str); 5] = [
         "ratelimit",
         txk("Anfragegrenze greift auffällig"),
         txk("Mehr als 1000 verworfene Anfragen in 5 Minuten."),
+    ),
+    (
+        "anomaly",
+        txk("Auffälliges DNS-Verhalten"),
+        txk("Gerät mit auffälligem Verhalten. Nur Meldung, die ersten 14 Tage still."),
     ),
 ];
 

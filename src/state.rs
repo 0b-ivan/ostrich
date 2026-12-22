@@ -161,6 +161,38 @@ pub struct NotifySettings {
     pub sent: Vec<String>,
 }
 
+/// Eine Sperre auf Probe: Die Deny-Regel gilt bis `until` und wird dann von selbst aufgehoben, wenn niemand
+/// sie behalten hat. `ended` > 0: abgelaufen und aufgehoben (der Eintrag bleibt kurz, damit Ostrich nachfragen kann).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trial {
+    pub profile: String,
+    pub pattern: String,
+    pub until: u64,
+    pub ended: u64,
+}
+
+/// Ein Fund der Anomalie-Erkennung (`kind`: nxdomain, tunnel, outlier). `domain` ist leer, wenn keine bekannt ist.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Anomaly {
+    pub ts: u64,
+    pub device: String,
+    pub kind: String,
+    pub count: u32,
+    pub domain: String,
+}
+
+/// Ländersperre eines Profils (standardmäßig keine). `tlds`: Endungen ohne Punkt (`ru`), gesperrt nach dem Namen.
+/// `countries`: Ländercodes (`RU`), gesperrt nach dem Standort der Antwortadresse (braucht die Geo-Datenbank).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeoBlock {
+    pub profile: String,
+    pub tlds: Vec<String>,
+    pub countries: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -192,6 +224,14 @@ pub struct State {
     pub lang: Option<String>,
     /// Weggeklickte Meldungen (Kennungen).
     pub dismissed: Vec<String>,
+    /// Probesperren aus den Block-Empfehlungen (laufend oder gerade abgelaufen).
+    pub trials: Vec<Trial>,
+    /// Ländersperren je Profil (Endung und Serverstandort).
+    pub geo_blocks: Vec<GeoBlock>,
+    /// Beginn der Anomalie-Erkennung (0 = noch nicht gestartet), Funde und Zahl der Funde in der stillen Phase.
+    pub anomaly_since: u64,
+    pub anomalies: Vec<Anomaly>,
+    pub anomaly_quiet: u32,
     /// Upstream aus der Oberfläche (übersteuert die Config). `upstream_fallback`: Some(leer) = bewusst keiner.
     pub upstream: Option<String>,
     pub upstream_fallback: Option<Vec<String>>,

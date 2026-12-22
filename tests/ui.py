@@ -375,6 +375,7 @@ def meldungen_nutzer(page, admin):
             assert r.status == 403, (seite, fremd, r.status)
             r = m.request.post(admin + seite + "/add", headers={"Origin": admin}, form={"p": fremd, "name": "x", "url": "https://example.org/x.txt", "domain": "example.org"}, max_redirects=0)
             assert r.status in (403, 404), (seite, fremd, r.status)
+    umbruch_seiten(m, admin, NUTZER_SEITEN)
     ctx.close()
 
 
@@ -691,6 +692,8 @@ def english(page, admin, doh, password):
     page.keyboard.press("Enter")
     expect(page.locator("h1")).to_have_text("Start")
     english_pages(page, admin, doh)
+    umbruch_seiten(page, admin, UMBRUCH_SEITEN, widths=(390,))
+    page.set_viewport_size({"width": 1280, "height": 844})
     # Umstellen auf Deutsch gilt sofort, bleibt nach Abmelden und Anmelden und überstimmt den Browser.
     page.goto(admin + "/rules")
     page.get_by_role("button", name="DE", exact=True).click()
@@ -714,6 +717,90 @@ def english(page, admin, doh, password):
     expect(page.locator("h1")).to_have_text("Regeln")
     page.get_by_role("button", name="EN", exact=True).click()
     expect(page.locator("h1")).to_have_text("Rules")
+
+
+UMBRUCH_JS = """
+() => {
+  const out = [];
+  const de = document.documentElement;
+  if (de.scrollWidth > de.clientWidth + 1) out.push("seitlich scrollbar: " + de.scrollWidth + " > " + de.clientWidth);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const unit = /\\d[\\d.,]*[\\s\u00a0](?:[KMGT]i?B|ms|%)(?![\\w])/g;
+  const lines = (range) => {
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+    if (rects.length < 2) return false;
+    return Math.max(...rects.map((r) => r.top)) - Math.min(...rects.map((r) => r.top)) > rects[0].height * 0.5;
+  };
+  let node;
+  while ((node = walker.nextNode())) {
+    const el = node.parentElement;
+    if (!el || el.closest("script,style,svg,textarea,pre,code,kbd,[data-copy],.lg .d")) continue;
+    const text = node.textContent;
+    let m;
+    const chunk = /\\S+/g;
+    while ((m = chunk.exec(text))) {
+      if (m[0].length > 30) continue; // überlange Namen und Pfade dürfen hart umbrechen
+      const part = /[^\\-\\u2013\\/.,:;()]+/g;
+      let q;
+      while ((q = part.exec(m[0]))) {
+        const r = document.createRange();
+        r.setStart(node, m.index + q.index);
+        r.setEnd(node, m.index + q.index + q[0].length);
+        if (lines(r)) out.push("Wort getrennt: " + q[0]);
+      }
+    }
+    unit.lastIndex = 0;
+    while ((m = unit.exec(text))) {
+      const r = document.createRange();
+      r.setStart(node, m.index);
+      r.setEnd(node, m.index + m[0].length);
+      if (lines(r)) out.push("Zahl und Einheit getrennt: " + m[0]);
+    }
+  }
+  for (const e of document.querySelectorAll("body *")) {
+    const r = e.getBoundingClientRect();
+    if (e.closest("svg") && e.tagName.toLowerCase() !== "svg") continue;
+    if (r.width > 0 && r.right > de.clientWidth + 1 && getComputedStyle(e).position !== "fixed") {
+      out.push("ragt heraus: " + e.tagName + "." + e.className + " rechts " + Math.round(r.right) + " | " + e.outerHTML.slice(0, 140).replace(/\\s+/g, " "));
+      break;
+    }
+  }
+  return [...new Set(out)].slice(0, 8);
+}
+"""
+
+NUTZER_SEITEN = ["/start", "/stats", "/devices", "/rules", "/lists", "/security", "/profiles", "/notices", "/settings", "/account"]
+UMBRUCH_SEITEN = ["/start", "/log", "/stats", "/devices", "/rules", "/lists", "/security", "/profiles", "/setup", "/notices", "/ai", "/backup", "/settings", "/sso", "/users", "/account", "/monitor"]
+
+
+def umbruch(page, admin, widths=(390, 320)):
+    """Findet Wörter, die mitten getrennt werden, Zahlen von ihrer Einheit getrennt und seitliches Scrollen, auf allen
+    Seiten, mit realistisch langen Namen. Überlange Domains (über 30 Zeichen) dürfen hart umbrechen."""
+    alt = page.viewport_size
+    for kind, domain in (("deny", "sehr-lange-subdomain.tracking-und-werbung.beispiel-domain.example"), ("allow", "ok.example")):
+        page.request.post(admin + "/rules/add", headers={"Origin": admin}, form={"kind": kind, "domain": domain, "back": "/rules"}, max_redirects=0)
+    page.request.post(admin + "/profiles/new", headers={"Origin": admin}, form={"name": "Familie-Wohnzimmer-Fernseher"}, max_redirects=0)
+    page.goto(admin + "/devices")
+    page.get_by_label("Neues Gerät").fill("Macbook-Pro-Chrome-Privat")
+    page.get_by_role("button", name="Anlegen").click()
+    umbruch_seiten(page, admin, UMBRUCH_SEITEN, widths)
+    page.set_viewport_size(alt)
+
+
+def umbruch_seiten(page, admin, seiten, widths=(390, 320)):
+    probleme = []
+    for width in widths:
+        page.set_viewport_size({"width": width, "height": 844})
+        for seite in seiten:
+            page.goto(admin + seite)
+            page.wait_for_load_state()
+            funde = page.evaluate(UMBRUCH_JS)
+            if funde:
+                page.screenshot(path=SHOTS / f"umbruch{seite.replace('/', '-')}-{width}.png", full_page=True)
+            for fund in funde:
+                probleme.append(f"{width} px {seite}: {fund}")
+    if probleme:
+        raise SystemExit("Umbruch- und Überlauffehler:\n" + "\n".join(probleme))
 
 
 def check(page, folder, admin, doh, password):
@@ -789,6 +876,7 @@ def check(page, folder, admin, doh, password):
     check_map(page, admin)
     meldungen_nutzer(page, admin)
     live_zahlen(page, admin)
+    umbruch(page, admin)
     konto_loeschen(page, admin)
     page.locator("details.user summary").click()
     page.get_by_role("button", name="Abmelden").click()

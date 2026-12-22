@@ -8,7 +8,7 @@
 (CC BY 4.0). Karte: Natural Earth (Public Domain).	(CC BY 4.0). Map: Natural Earth (public domain).
 (Vorgabe)	(default)
 (je nach Hersteller unter „Verbindungen“ oder „Erweitert“).	(depending on the manufacturer under “Connections” or “Advanced”).
-). Die Spanne ist nicht gemessen und kann weit danebenliegen. Dienste, Erwachsenes und Sicherheit zählen nicht mit.	). The range is not measured and can be far off. Services, adult content and security do not count.
+) je Anfrage.	) per request.
 + Neu	+ New
 , IPv4 an, als bevorzugten DNS-Server	, IPv4 on, enter
 , alle 5 Minuten gesichert. Das Diagramm „heute“ zeigt die letzten 24 Stunden und beginnt bei der ersten Stunde mit Daten. Antwortzeiten sind Schätzwerte aus Zeit-Eimern (Mitte des Bereichs), nicht aus einzelnen Anfragen. Cache-Treffer brauchen Mikrosekunden, Antworten vom Upstream Millisekunden, deshalb ist die Achse logarithmisch. Die Cache-Quote zählt Anfragen ohne Block. „Upstream-Fehler“ sind Anfragen, die scheiterten, „Hintergrund-Fehler“ gescheiterte Erneuerungen von Prefetch und Vorwärmen.	, saved every 5 minutes. The “today” chart shows the last 24 hours and starts at the first hour with data. Response times are estimates from time buckets (middle of the range), not from single requests. Cache hits take microseconds, answers from the upstream take milliseconds, so the axis is logarithmic. The cache rate counts requests that were not blocked. “Upstream errors” are requests that failed, “background errors” are failed refreshes from prefetch and preheating.
@@ -39,7 +39,7 @@ Altes Passwort	Old password
 Altes Passwort falsch.	Old password is wrong.
 Altzugang	Legacy access
 Altzugang abschalten	Turn off legacy access
-An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.	On: Ostrich looks up the city of the server for every allowed answer. For this it downloads the city database from DB-IP once a month (about 130 MB) and keeps it in memory (estimated 100 to 200 MB). Off: no database in memory, and the “Map” tab disappears.
+An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.	On: Ostrich looks up the city of the server for every allowed answer. For this it downloads the city database from DB-IP once a month (about 130 MB) and keeps it in memory (estimated 100 to 200 MB). Off: no database in memory, and the “Map” tab disappears.
 Android	Android
 Anfrage	Request
 Anfragen	Requests
@@ -81,7 +81,7 @@ Chat und Spiele	Chat and games
 Chrome, Edge, Brave:	Chrome, Edge, Brave:
 Cloudflare (ohne Filter)	Cloudflare (no filter)
 Cloudflare Security (filtert Schadseiten)	Cloudflare Security (filters malicious sites)
-DNS sieht keine Datenmengen. Gezählt wird jede Anfrage, die eine Werbe- oder Tracker-Liste blockiert hat, mal eine Annahme von	DNS sees no data volumes. Every request that an ad or tracker list blocked is counted, times an assumption of
+Geschätzt, nicht gemessen: DNS sieht keine Datenmengen. Jede geblockte Werbe- oder Tracker-Anfrage zählt mit einer Annahme von	Estimated, not measured: DNS sees no data volumes. Every blocked ad or tracker request counts with an assumption of
 DNSOverTLS=yes	DNSOverTLS=yes
 Das Profil	The profile
 Das Profil braucht HTTPS (	The profile needs HTTPS (
@@ -219,7 +219,7 @@ Meldungen	Notices
 Meldungen, keine offen	Notices, none open
 Meldungen, {0} offen	Notices, {0} open
 Mi	Wed
-Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).	minutes of observation, at least 98 % answered, median at most 1.25 × active upstream + 10 ms. The comparison is against the upstream that is currently active. Unbound needs about 60 to 100 MB of memory (estimate, not measured).
+Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).	minutes of observation, at least 98 % answered, median at most 1.25 × active upstream + 10 ms. The comparison is against the upstream that is currently active. Unbound needs about 60 to 100 MB of memory (estimate, not measured).
 Mit der Kamera des iPhones oder iPads scannen. Der Link gilt 10 Minuten und nur einmal. Danach in Safari das Profil zulassen, in den Einstellungen oben auf „Profil geladen“ tippen und „Installieren“ wählen.	Scan with the camera of the iPhone or iPad. The link is valid for 10 minutes and only once. Then allow the profile in Safari, tap “Profile Downloaded” at the top of Settings and choose “Install”.
 Mo	Mon
 Mo–Fr	Mon–Fri
@@ -420,7 +420,7 @@ in der Konfiguration (Wildcard-Zertifikat nötig).	in the configuration (wildcar
 in der Konfiguration).	in the configuration).
 in der Konfiguration.	in the configuration.
 ist der Hostname, gegen den das Zertifikat geprüft wird. Er enthält den Gerätenamen. Mit	is the host name the certificate is checked against. It contains the device name. With
-je Anfrage (Mitte	per request (middle
+(Mitte	(middle
 kein Ausweichziel	no fallback
 letzte 24 Stunden	last 24 hours
 löschen? Das Gerät hat sofort kein DNS mehr, bis es einen neuen Schlüssel bekommt. Das lässt sich nicht rückgängig machen.	now? The device immediately has no DNS until it gets a new key. This cannot be undone.
@@ -492,7 +492,7 @@ Die {0} zugeordneten Geräte wechseln zum Profil „Standard“.	The {0} assigne
 Dienste sperren	Block services
 Diese Anfrage ist nicht mehr im Log.	This request is no longer in the log.
 DoH über https oder Klartext-DNS an einen lokalen Resolver (dns://host:port, z. B. Unbound). Jede Adresse wird beim Speichern getestet. Ein DoH-Anbieter sieht jede Domain, die du aufrufst.	DoH over https or plain DNS to a local resolver (dns://host:port, e.g. Unbound). Every address is tested when saving. A DoH provider sees every domain you visit.
-Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.	Domains of the last 7 days: often throwaway addresses for phishing and malware, but also new legitimate sites. HaGeZi NRD. Large: about 4 million entries, around 32 MB RAM and 65 MB download.
+Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.	Domains of the last 7 days: often throwaway addresses for phishing and malware, but also new legitimate sites. HaGeZi NRD. Large: about 4 million entries, around 32 MB RAM and 65 MB download.
 Ein Profil bündelt Regeln, Listen, Dienste, Sicherheit, Sichere Suche und Zeitpläne. Jedes Gerät gehört zu genau einem Profil. Geräte ordnest du unter „Geräte“ zu.	A profile bundles rules, lists, services, security, safe search and schedules. Every device belongs to exactly one profile. You assign devices under “Devices”.
 Ein Zeitplan ist ein Fenster aus Tagen und Uhrzeiten (in der Zeitzone des Servers). Bei einer Kategorie oder einem Dienst wählst du dann „gesperrt nur zu“ oder „gesperrt außer zu“ diesem Fenster. Beispiel: Soziale Netzwerke gesperrt außer 18:00–20:00.	A schedule is a window of days and times (in the server’s time zone). For a category or service you then choose “blocked only during” or “blocked except during” this window. Example: social networks blocked except 18:00–20:00.
 Eine Regel gilt auch für alle Subdomains.	A rule also applies to all subdomains.
@@ -900,7 +900,7 @@ Werbung, Tracker und Schadsoftware. Mit Schutz vor DNS-Rebinding.	Ads, trackers 
 Statistik ({0} Anfragen), Verlauf der Karte, Query-Log ({1} Einträge, {2} auf der Platte) und die Cache-Sicherung	Statistics ({0} queries), map history, query log ({1} entries, {2} on disk) and the cache backup
 14 und 3 Tage vorher. Die Erneuerung läuft von selbst ab 30 Tagen vor Ablauf; wer die Meldung bekommt, hat ein Problem mit ihr.	14 and 3 days ahead. Renewal runs by itself from 30 days before expiry; if you get this message, renewal has a problem.
 Anfragegrenze greift auffällig	Rate limit is kicking in a lot
-Antwort „200 dns ok 23 ms“ heißt: alles in Ordnung. Bei einem Fehler kommt 503 mit dem Grund. Ein Ergebnis gilt 10 Sekunden, häufigeres Abfragen belastet den Upstream nicht. Kuma prüft dabei auch, wann das Zertifikat abläuft („Zertifikatsablauf-Benachrichtigung“ im Monitor).	The answer “200 dns ok 23 ms” means all is well. On a failure you get 503 with the reason. A result is kept for 10 seconds, so querying more often does not load the upstream. Kuma can also watch when the certificate expires (“Certificate Expiry Notification” in the monitor).
+Antwort „200 dns ok 23 ms“ heißt: alles in Ordnung. Bei einem Fehler kommt 503 mit dem Grund. Ein Ergebnis gilt 10 Sekunden, häufigeres Abfragen belastet den Upstream nicht. Kuma prüft dabei auch, wann das Zertifikat abläuft („Zertifikatsablauf-Benachrichtigung“ im Monitor).	The answer “200 dns ok 23 ms” means all is well. On a failure you get 503 with the reason. A result is kept for 10 seconds, so querying more often does not load the upstream. Kuma can also watch when the certificate expires (“Certificate Expiry Notification” in the monitor).
 Auf ntfy.sh ist das Topic das einzige Passwort: Wer es kennt, liest und schreibt mit. Nimm ein langes, zufälliges. In der ntfy-App dasselbe Topic abonnieren.	On ntfy.sh the topic is the only password: anyone who knows it can read and write. Use a long, random one. Subscribe to the same topic in the ntfy app.
 Benachrichtigungen	Notifications
 Blockliste „{0}“ nicht geladen	Blocklist “{0}” not loaded
@@ -1145,7 +1145,7 @@ nicht in der Liste	not in the list
 oder Modell-ID von Hand	or model ID by hand
 {0} Modelle, Preise in $ je 1 Mio. Token (Eingabe / Ausgabe), geladen {1}.	{0} models, prices in $ per 1M tokens (input / output), loaded {1}.
 – Modell wählen –	– Choose a model –
-Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. Nichts davon ist in diesem Profil schon durch Listen, Kategorien, Dienste oder Regeln geregelt. „Blocken“ trägt die Domain samt allen Subdomains als Sperre in dieses Profil ein, „Behalten“ lässt sie durch und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.	According to the services database these domains belong to advertising, web analytics or telemetry, and your devices were allowed to reach them. None of them is already covered in this profile by lists, categories, services or rules. “Block” adds the domain with all its subdomains as a block rule to this profile; “Keep” lets it through and will not suggest it again. You can change either later under Rules.
+Werbung und Tracker, die noch durchkommen. „Blocken“ sperrt die Domain mit allen Subdomains.	Ads and trackers that still get through. “Block” blocks the domain with all its subdomains.
 [ Behalten ]	[ Keep ]
 [ Blocken ]	[ Block ]
 Block-Empfehlungen für „{1}“ ({0})	Block suggestions for “{1}” ({0})
@@ -1155,3 +1155,53 @@ Schlüssel abgelehnt oder nicht prüfbar:	Key rejected or not testable:
 Bei HTTP 401 oder 402 ist der Schlüssel ungültig oder das Guthaben bei OpenRouter aufgebraucht (es meldet das teils als „User not found“). Prüfe Credits und Keys bei OpenRouter.	With HTTP 401 or 402 the key is invalid or your OpenRouter credit is used up (it sometimes reports that as “User not found”). Check credits and keys at OpenRouter.
 Zeichen	characters
 [ Jetzt einordnen ]	[ Classify now ]
+Seiten laden meist schneller.	Pages usually load faster.
+Apps laufen weiter, der Hersteller erfährt weniger.	Apps keep working, the vendor learns less.
+Apps laufen meist weiter, manche melden Fehler.	Apps mostly keep working, some show errors.
+Seiten laufen fast immer normal weiter.	Pages almost always keep working.
+Das KI-Budget ist aufgebraucht. Ohne Budget gibt es keine neue Erklärung.	The AI budget is used up. Without budget there is no new explanation.
+Das Tageslimit der KI ist erreicht. Versuche es morgen noch einmal.	The AI's daily limit is reached. Try again tomorrow.
+Die KI hat keine brauchbare Erklärung geliefert. Details stehen im Container-Log (ki:).	The AI returned no usable explanation. Details are in the container log (ki:).
+Die KI ist aus oder nicht eingerichtet. Ohne sie gibt es keine neue Erklärung.	The AI is off or not set up. Without it there is no new explanation.
+Erklärung (KI) vom {0}	Explanation (AI) from {0}
+Erklärung (KI) vom {0}, veraltet	Explanation (AI) from {0}, outdated
+Erklärung (KI) vom {0}, veraltet, wird erneuert	Explanation (AI) from {0}, outdated, being renewed
+Erklärung gespeichert.	Explanation saved.
+[ Erklären ]	[ Explain ]
+[ Neu erklären ]	[ Explain again ]
+„Erklären“ sendet nur Domainname, Firma und Kategorie an die KI.	“Explain” sends only domain name, company and category to the AI.
+Die Liste „{0}“ hätte {1} von {2} dieser Domains schon geblockt	The list “{0}” would already have blocked {1} of these {2} domains
+Wieder frei. Lief alles?	Open again. Did everything work?
+24 Stunden gesperrt, danach automatisch wieder frei.	Blocked for 24 hours, then automatically open again.
+Ein Klick, abschaltbar unter Listen.	One click, can be turned off under Lists.
+Noch etwa {0} Std. Lief alles?	About {0} h left. Did everything work?
+Sperren auf Probe für „{0}“	Trial blocks for “{0}”
+[ 24 h testen ]	[ Test 24 h ]
+[ Dauerhaft blocken ]	[ Block permanently ]
+[ Doch dauerhaft blocken ]	[ Block permanently after all ]
+[ Liste einschalten ]	[ Turn list on ]
+[ Zurücknehmen ]	[ Undo ]
+USA und Irland zu sperren bricht viele Dienste.	Blocking the USA and Ireland breaks many services.
+Serverstandort wirkt nur mit Karte an (rund 130 MB Datenbank).	Server location only works with the map on (about 130 MB database).
+Endungen (sofort)	Endings (immediate)
+Länder sperren	Block countries
+Serverstandort (Ländercodes)	Server location (country codes)
+Anomalie-Erkennung meldet jetzt	Anomaly detection now reports
+Auffälliges DNS-Verhalten	Unusual DNS behaviour
+14 Tage still beobachtet, {0} Funde nicht gemeldet.	Observed silently for 14 days, {0} findings not reported.
+Gerät mit auffälligem Verhalten. Nur Meldung, die ersten 14 Tage still.	A device behaves unusually. Report only, silent for the first 14 days.
+Nur Meldung, nichts wird geblockt.	Report only, nothing is blocked.
+{0} Fehlanfragen in 10 Minuten.	{0} failed lookups in 10 minutes.
+{0} Anfragen in 10 Minuten, weit mehr als sonst.	{0} queries in 10 minutes, far more than usual.
+{0} lange Namen unter einer Domain in 10 Minuten.	{0} long names under one domain in 10 minutes.
+{1}: {0} Anfragen in 10 Minuten bekamen „gibt es nicht“, die meisten unter {2}.	{1}: {0} queries in 10 minutes got “does not exist”, most of them under {2}.
+{1}: {0} Anfragen in 10 Minuten bekamen „gibt es nicht“.	{1}: {0} queries in 10 minutes got “does not exist”.
+{1}: {0} Anfragen in 10 Minuten, ein Vielfaches des Üblichen.	{1}: {0} queries in 10 minutes, many times the usual.
+{1}: {0} verschiedene lange Namen unter einer Domain in 10 Minuten.	{1}: {0} different long names under one domain in 10 minutes.
+{1}: {0} verschiedene lange Namen unter {2} in 10 Minuten.	{1}: {0} different long names under {2} in 10 minutes.
+„{0}“ fragt massenhaft nach Namen, die es nicht gibt	“{0}” queries masses of names that do not exist
+„{0}“ schickt auffällig lange Subdomains	“{0}” sends conspicuously long subdomains
+„{0}“ sendet ein Vielfaches der üblichen Menge	“{0}” sends many times the usual volume
+
+Standardmäßig aus. Allow-Regeln gewinnen, im Log steht „Land: RU“.	Off by default. Allow rules win, the log says “Land: RU”.
+Log für Admin:	Log for admin:

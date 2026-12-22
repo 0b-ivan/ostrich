@@ -164,7 +164,7 @@ pub fn page_html(app: &App, q: &HashMap<String, String>) -> Resp {
     b.push_str(&val("URL", &format!("{base}/dns-query/_check")));
     b.push_str(&val(tx("Schlüsselwort"), "dns ok"));
     b.push_str(&val(tx("Intervall"), "60"));
-    b.push_str(&txh("<p class=\"mute\">Antwort „200 dns ok 23 ms“ heißt: alles in Ordnung. Bei einem Fehler kommt 503 mit dem Grund. Ein Ergebnis gilt 10 Sekunden, häufigeres Abfragen belastet den Upstream nicht. Kuma prüft dabei auch, wann das Zertifikat abläuft („Zertifikatsablauf-Benachrichtigung“ im Monitor).</p>"));
+    b.push_str(&txh("<p class=\"mute\">Antwort „200 dns ok 23 ms“ heißt: alles in Ordnung. Bei einem Fehler kommt 503 mit dem Grund. Ein Ergebnis gilt 10 Sekunden, häufigeres Abfragen belastet den Upstream nicht. Kuma prüft dabei auch, wann das Zertifikat abläuft („Zertifikatsablauf-Benachrichtigung“ im Monitor).</p>"));
     // Live-Zahlen als zweiter Monitor: Alarm bei „keine aktiven Geräte“ oder zu hoher Blockquote.
     b.push_str(&txh("<h2>Live-Zahlen für Uptime Kuma</h2><p class=\"mute\">Ein zweiter Monitor vom Typ „HTTP(s) - Json Query“ liefert Alarme aus den Live-Zahlen: Anfragen pro Minute, aktive Geräte und Nutzer, Blockquote. Kuma zeigt dazu nur grün oder rot, den Verlauf siehst du in der Statistik von Ostrich.</p>"));
     if app.cfg.metrics_token.is_empty() {

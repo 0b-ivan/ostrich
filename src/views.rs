@@ -595,7 +595,7 @@ fn saved_section(app: &App, d: &crate::stats::Day, days: u64, now: u64) -> Strin
         "<p class=\"mute\">{t1} {} {t2} {} {t3} {}{t4}</p>",
         bytes_round(crate::savings::PER_BLOCK.0),
         bytes_round(crate::savings::PER_BLOCK.2),
-        bytes_round(crate::savings::PER_BLOCK.1), t1 = tx("DNS sieht keine Datenmengen. Gezählt wird jede Anfrage, die eine Werbe- oder Tracker-Liste blockiert hat, mal eine Annahme von"), t2 = tx("bis"), t3 = tx("je Anfrage (Mitte"), t4 = tx("). Die Spanne ist nicht gemessen und kann weit danebenliegen. Dienste, Erwachsenes und Sicherheit zählen nicht mit.")
+        bytes_round(crate::savings::PER_BLOCK.1), t1 = tx("Geschätzt, nicht gemessen: DNS sieht keine Datenmengen. Jede geblockte Werbe- oder Tracker-Anfrage zählt mit einer Annahme von"), t2 = tx("bis"), t3 = tx("(Mitte"), t4 = tx(") je Anfrage.")
     ));
     o
 }
@@ -614,15 +614,17 @@ pub(crate) fn bytes_round(b: u64) -> String {
     } else {
         crate::i18n::dec(format!("{v:.1}"))
     };
-    format!("{r} {}", U[i])
+    format!("{r}\u{a0}{}", U[i])
 }
 
 pub(crate) fn bytes_text(b: u64) -> String {
     match b {
-        0..=1023 => format!("{b} B"),
-        1024..=1_048_575 => format!("{} KiB", b / 1024),
-        1_048_576..=1_073_741_823 => crate::i18n::dec(format!("{:.1} MiB", b as f64 / 1_048_576.0)),
-        _ => crate::i18n::dec(format!("{:.1} GiB", b as f64 / 1_073_741_824.0)),
+        0..=1023 => format!("{b}\u{a0}B"),
+        1024..=1_048_575 => format!("{}\u{a0}KiB", b / 1024),
+        1_048_576..=1_073_741_823 => {
+            crate::i18n::dec(format!("{:.1}\u{a0}MiB", b as f64 / 1_048_576.0))
+        }
+        _ => crate::i18n::dec(format!("{:.1}\u{a0}GiB", b as f64 / 1_073_741_824.0)),
     }
 }
 
@@ -1585,7 +1587,7 @@ pub fn settings_page(app: &App, q: &HashMap<String, String>) -> Resp {
     ));
     f.push_str(&format!(
         "<h2>{t1}</h2><div class=\"fields\">{}</div><p class=\"mute\">{t2}</p>",
-        radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", tx("An")), ("aus", tx("Aus"))]), t1 = tx("Karte"), t2 = tx("An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.")
+        radios("map", if app.geo.enabled() { "an" } else { "aus" }, &[("an", tx("An")), ("aus", tx("Aus"))]), t1 = tx("Karte"), t2 = tx("An: Ostrich schlägt zu jeder erlaubten Antwort die Stadt des Servers nach. Dazu lädt Ostrich einmal im Monat die Städte-Datenbank von DB-IP herunter (etwa 130 MB) und hält sie im Speicher (geschätzt 100 bis 200 MB). Aus: keine Datenbank im Speicher, und der Reiter „Karte“ verschwindet.")
     ));
     f.push_str(&upstream_fields(app));
     f.push_str(&txh(

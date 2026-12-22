@@ -136,10 +136,39 @@ Ostrich suggests to every user which allowed domains they should block. A sugges
 - Only what the profile does **not** handle today: Ostrich checks every suggestion against the profile's current filter (lists, categories, services, security, allow and deny rules including subdomains, exception lists, also schedule-based blocks). What is blocked or explicitly allowed by now does not appear, even if it passed earlier in the log.
 - Main sites and services people use directly are never suggested. The companiesdb lists e.g. google.com, facebook.com or bing.com as advertising. So every domain whose company also runs services for direct use (video, customer contact, social, e-mail, miscellaneous) is dropped, plus a fixed list of well-known main sites (also country versions such as google.de). This is deliberately cautious: some real trackers of these companies (doubleclick.net) are not suggested either, an ad list catches those.
 - “Block” blocks the domain **with all its subdomains**.
+- **What blocking does.** Under each suggestion a fixed note per category (advertising, web analytics, telemetry, app analytics) says what blocking usually does. It comes from Ostrich, not from the AI.
+- **Explain.** If the AI is on and the budget is not empty, there is an “Explain” button. It asks the AI who is behind the domain and what may stop working if blocked, and sends only the domain name with company and category from the database, never device, user or time. The cost goes to the user's budget. Only domains currently suggested to the user can be explained.
+- **The explanation is stored afterwards** in the database (`data/services/ai.db`, table `ai_explain`), identical for all users and with no link to user or device. It is shown even when the AI is off, with its date. The AI is not asked again for the same domain.
+- **Expiry like a DNS TTL.** An explanation is valid for 90 days (14 days if the AI was unsure) and immediately invalid when company or category of the domain change in the services database. Expired explanations stay visible (“outdated”) and are renewed in the background, but only when someone views the notices and the AI may be used (on, budget and daily limit not reached). Otherwise the old text stays. Renewals cost like any request. The admin can request a new explanation at any time with “Explain again”.
+- **List instead of single blocks.** If a category the profile does not use yet covers at least 3 and at least half of the suggested domains (“The list Ads would already have blocked 34 of these 40”), it appears on top as a one-click switch-on. Only categories the server has already loaded (because some profile uses them) are measured. Ostrich downloads nothing for a suggestion.
+- **Test for 24 hours.** “Test 24 h” blocks the domain for a day and lifts the block by itself afterwards. The notices ask whether everything worked: block permanently or undo (after expiry, for 7 days: “Block permanently after all” or “Hide”). Ostrich cannot tell by itself whether an app breaks; DNS only sees queries.
 - Domains with a rule in the profile (allow or block, also as parent or subdomain) do not appear. Without a log (mode “off” or “blocked only”) there are no suggestions, and none without a loaded services database (`services_db = false`).
 - The selection only follows the database, not the AI classification. False hits are possible (some services need their telemetry domain), which is why the user decides.
 
 ![Block suggestions on the desktop](../img/en/block-empfehlungen.png)
+
+## Country blocking
+
+Per profile under Security, off by default. Two ways that complement each other:
+
+- **By ending** (`ru`, `cn`): blocks names like `shop.ru` right away, no database needed. It is a name match like a list.
+- **By server location** (`RU`, `CN`): blocks names whose answer address lies in one of the countries according to the location database, even if the name ends in `.com`. This can only happen after resolution. Ostrich checks it for the profile on every delivery, including cache hits. The shared cache stays unchanged, other profiles get the same answer as before. The location database (about 130 MB) only exists when the map is on. Without it only the block by ending works, and the interface says so.
+
+Allow rules always win. The log says “Land: .ru” or “Land: RU”. The location of an address is an estimate, and many normal services run in the USA or Ireland. Blocking them shows a warning and will break apps.
+
+## Anomaly detection
+
+Fixed rules, no AI, and it **never blocks**: it only reports (bell and ntfy, kind “Unusual DNS behaviour” in the notification settings). Counting happens per device in windows of 10 minutes, in memory only. Three rules:
+
+- **Many NXDOMAIN:** at least 80 queries, half or more answered “does not exist”. Typical for malware with a domain generator, but also for broken apps.
+- **DNS tunnel:** at least 30 different names with a label of 20 characters or more under one domain. Some services (security checks, cloud storage) look exactly like this and are harmless.
+- **Outlier:** more than 8 times the device's own usual volume (at least 1000 queries). Only after one day of observation, so a new device does not stand out right away.
+
+“Device asks for a new domain” is deliberately not reported, it happens all the time. The same device and kind are reported at most every 6 hours. The baseline lives in memory only and starts over after a restart.
+
+**The first 14 days run silently.** Findings are only counted. After that Ostrich reports, and once it tells you how many findings the silent phase had. If there are many, the rules are too sensitive for your network.
+
+Who sees what: users only see findings for their own devices, with the domain. The admin sees findings for all devices, but for users who do not share their log only device name and counters, never the domain. This also applies to the ntfy message.
 
 ## Own resolver (Unbound)
 

@@ -1387,7 +1387,11 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             Ok(m) => redirect(&format!("/sso?m=test&e={}", enc(&m)), None),
             Err(e) => redirect(&format!("/sso?m=fehler&e={}", enc(&e)), None),
         },
-        (Method::GET, "/notices") => crate::watch::notices_page(&app),
+        (Method::GET, "/notices") => {
+            // Wer die Meldungen ansieht, stößt die Erneuerung abgelaufener Erklärungen an (im Hintergrund).
+            crate::explain::refresh_viewed(&app, who.as_deref());
+            crate::watch::notices_page(&app, &query)
+        }
         (Method::POST, "/notices/dismiss") => {
             let id = f("id").to_string();
             let _ = app.store.update(|s| {
@@ -1810,6 +1814,64 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             }
             redirect("/notices", None)
         }
+        (Method::POST, "/recs/trial")
+        | (Method::POST, "/recs/trial/keep")
+        | (Method::POST, "/recs/trial/undo")
+        | (Method::POST, "/recs/trial/drop") => {
+            // Sperre auf Probe (24 Stunden) und die Antworten darauf: dauerhaft, zurücknehmen, ausblenden.
+            let Some(domain) = normalize_pattern(f("domain")) else {
+                return redirect("/notices", None);
+            };
+            let now = now_secs();
+            let _ = app.store.update(|s| match path.as_str() {
+                "/recs/trial" => {
+                    crate::trial::start(s, &pid, &domain, now);
+                }
+                "/recs/trial/keep" => crate::trial::keep(s, &pid, &domain),
+                "/recs/trial/undo" => crate::trial::undo(s, &pid, &domain),
+                _ => crate::trial::drop_entry(s, &pid, &domain),
+            });
+            app.apply_rules();
+            redirect("/notices", None)
+        }
+        (Method::POST, "/recs/list") => {
+            // Vorgeschlagene Liste (Kategorie) einschalten, nur einschalten, nie ausschalten.
+            let id = f("id").to_string();
+            if crate::catalog::find(&id).is_some() {
+                let _ = app.store.update(|s| {
+                    let p = s.profile_mut(&pid);
+                    if !p.categories.contains(&id) {
+                        p.categories.push(id.clone());
+                    }
+                });
+                app.reload_lists().await;
+            }
+            redirect("/notices", None)
+        }
+        (Method::POST, "/recs/explain") => {
+            // Erklärung zu einer empfohlenen Domain: nur für Domains, die dem Anfragenden gerade empfohlen werden,
+            // damit niemand das KI-Budget mit beliebigen Namen verbraucht. Admin darf neu erklären lassen.
+            let domain = normalize_pattern(f("domain")).unwrap_or_default();
+            let rec = crate::blockrec::for_requester(&app, who.as_deref())
+                .into_iter()
+                .find(|r| r.profile == pid && r.domain == domain);
+            let Some(rec) = rec else {
+                return redirect("/notices", None);
+            };
+            let known = app.svc.ai.explanation(&rec.domain);
+            let force = who.is_none() && f("force") == "1";
+            if known.is_some() && !force {
+                return redirect("/notices", None);
+            }
+            let m = match crate::explain::generate(&app, &rec, who.as_deref().unwrap_or("")).await {
+                Ok(_) => "ki-gut",
+                Err(crate::explain::Fail::Gate(crate::ai::Gate::Off)) => "ki-aus",
+                Err(crate::explain::Fail::Gate(crate::ai::Gate::Budget)) => "ki-budget",
+                Err(crate::explain::Fail::Gate(crate::ai::Gate::Limit)) => "ki-limit",
+                Err(crate::explain::Fail::Error(_)) => "ki-fehler",
+            };
+            redirect(&format!("/notices?m={m}"), None)
+        }
         (Method::POST, "/rules/del") => {
             let p = f("pattern").to_string();
             let _ = app
@@ -1940,6 +2002,45 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             {
                 app.apply_rules();
             }
+            go("/security")
+        }
+        (Method::POST, "/security/geo") => {
+            // Ländersperre des Profils. Leer = aus. Ungültige Einträge werden still verworfen.
+            let split = |v: &str| -> Vec<String> {
+                let mut o: Vec<String> = v
+                    .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                    .map(|x| x.trim().trim_start_matches('.').to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                o.dedup();
+                o
+            };
+            let tlds: Vec<String> = split(f("tlds"))
+                .into_iter()
+                .map(|t| t.to_ascii_lowercase())
+                .filter(|t| {
+                    (2..=24).contains(&t.len())
+                        && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+                .take(40)
+                .collect();
+            let countries: Vec<String> = split(f("countries"))
+                .into_iter()
+                .map(|c| c.to_ascii_uppercase())
+                .filter(|c| crate::countries::lookup(c).is_some())
+                .take(60)
+                .collect();
+            let _ = app.store.update(|s| {
+                s.geo_blocks.retain(|g| g.profile != pid);
+                if !tlds.is_empty() || !countries.is_empty() {
+                    s.geo_blocks.push(crate::state::GeoBlock {
+                        profile: pid.clone(),
+                        tlds: tlds.clone(),
+                        countries: countries.clone(),
+                    });
+                }
+            });
+            app.apply_rules();
             go("/security")
         }
         (Method::GET, "/security") => security_page(&app, &pid),
@@ -3248,7 +3349,7 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
         for r in &p.rules {
             let p = esc(&r.pattern);
             body.push_str(&format!(
-                "<tr><td>{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">{t1}</button></form></td></tr>",
+                "<tr><td class=\"dom\">{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">{t1}</button></form></td></tr>",
                 if r.kind == RuleKind::Allow { tx("Erlauben") } else { tx("Blocken") }, t1 = tx("Löschen")
             ));
         }
@@ -3502,6 +3603,7 @@ fn security_page(app: &App, pid: &str) -> Resp {
             if on { tx("[ AN ]") } else { tx("[ AUS ]") }
         ));
     }
+    body.push_str(&geo_html(app, &st, pid));
     body.push_str(&categories_html(
         &st,
         p,
@@ -3562,6 +3664,37 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
         opt(0, "aus"),
         opt(1, tx("moderat")),
         opt(2, tx("streng")), t1 = tx("YouTube"), t2 = tx("Eingeschränkter Modus. Moderat blendet viel Unpassendes aus, streng noch mehr."), t3 = tx("YouTube")
+    ));
+    o
+}
+
+/// Ländersperre je Profil: nach Endung (greift sofort) und nach Serverstandort (braucht die Standort-Datenbank).
+fn geo_html(app: &App, st: &crate::state::State, pid: &str) -> String {
+    let g = st.geo_blocks.iter().find(|g| g.profile == pid);
+    let tlds = g.map(|g| g.tlds.join(", ")).unwrap_or_default();
+    let cc = g.map(|g| g.countries.join(", ")).unwrap_or_default();
+    let mut o = txh(
+        "<h2>Länder sperren</h2><p class=\"mute\">Standardmäßig aus. Allow-Regeln gewinnen, im Log steht „Land: RU“.</p>",
+    );
+    let risky = |v: &str| {
+        v.split(',')
+            .any(|c| matches!(c.trim(), "US" | "IE" | "us" | "ie"))
+    };
+    if risky(&cc) || risky(&tlds) {
+        o.push_str(&txh(
+            "<p class=\"notice\">USA und Irland zu sperren bricht viele Dienste.</p>",
+        ));
+    }
+    if !cc.is_empty() && !(app.geo.enabled() && app.geo.loaded()) {
+        o.push_str(&txh("<p class=\"notice\">Serverstandort wirkt nur mit Karte an (rund 130 MB Datenbank).</p>"));
+    }
+    o.push_str(&format!(
+        "<form method=\"post\" action=\"/security/geo\" class=\"tm geo\"><label>{t1}<input name=\"tlds\" value=\"{}\" placeholder=\"ru, cn\" autocomplete=\"off\"></label><label>{t2}<input name=\"countries\" value=\"{}\" placeholder=\"RU, CN\" autocomplete=\"off\"></label><button class=\"mini\">{t3}</button></form>",
+        esc(&tlds),
+        esc(&cc),
+        t1 = tx("Endungen (sofort)"),
+        t2 = tx("Serverstandort (Ländercodes)"),
+        t3 = tx("[ Speichern ]"),
     ));
     o
 }

@@ -57,7 +57,7 @@ Ein DNS-Filter im Netz ist bequem, hat aber einen Haken: Der Anbieter sieht jede
 | **Geräte** | eigener Schlüssel je Gerät, Tabelle mit Aktivität, Profil, Löschen und Neu anmelden, Anleitung für iOS, Android, Windows, Linux, Browser. Apple-Profile werden mit dem TLS-Zertifikat signiert („Verifiziert“ statt „Nicht signiert“) |
 | **Sprache** | Oberfläche auf Deutsch und Englisch. Die Sprache folgt dem Browser (`Accept-Language`) und lässt sich im Kopf mit DE/EN umschalten, pro Nutzer gespeichert. Texte fest im Binary, Test und CI melden fehlende oder überzählige Übersetzungen |
 | **Bedienung** | Web-Oberfläche (auch am Handy) mit Startseite und den Reitern Log, Statistik, Filter, Geräte, Nutzer-Menü für Einstellungen und Abmelden, REST-API, `ostrich ctl`, Prometheus-Metriken |
-| **Meldungen** | Glocke im Kopf: neue Version (mit Update-Knopf), Empfehlung für den lokalen Resolver (Unbound), Block-Empfehlungen für Tracker, die deine Geräte durchlassen (für jeden Nutzer, nur eigene Profile) |
+| **Meldungen** | Glocke im Kopf: neue Version (mit Update-Knopf), Empfehlung für den lokalen Resolver (Unbound), Block-Empfehlungen für Tracker, die deine Geräte durchlassen (für jeden Nutzer, nur eigene Profile, mit Erklärung, Liste statt Einzelsperren und 24 h Probesperre), Hinweise der Anomalie-Erkennung |
 | **TLS** | eigenes Zertifikat oder Let's Encrypt (Wildcard per DNS-01 über Cloudflare) |
 
 Nicht dabei, mit Absicht: DHCP, autoritativer DNS, Betrieb als Dienst für Fremde.

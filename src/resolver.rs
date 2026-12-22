@@ -119,6 +119,40 @@ fn first_ip(wire: &[u8]) -> Option<IpAddr> {
     })
 }
 
+/// Alle Adressen einer Antwort (A und AAAA).
+fn answer_ips(wire: &[u8]) -> Vec<IpAddr> {
+    let Ok(m) = Message::from_bytes(wire) else {
+        return vec![];
+    };
+    m.answers
+        .iter()
+        .filter_map(|r| match &r.data {
+            RData::A(a) => Some(IpAddr::V4(a.0)),
+            RData::AAAA(a) => Some(IpAddr::V6(a.0)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Land der ersten Adresse einer Antwort, die in `blocked` liegt. `Allowed` (Allow-Regel) sperrt nie.
+fn geo_country(
+    geo: &GeoHandle,
+    blocked: &[crate::geo::Cc],
+    verdict: Verdict,
+    wire: &[u8],
+) -> Option<String> {
+    if blocked.is_empty() || verdict == Verdict::Allowed || !geo.enabled() {
+        return None;
+    }
+    answer_ips(wire)
+        .into_iter()
+        .filter(|ip| crate::geo::is_public(*ip))
+        .find_map(|ip| {
+            let loc = geo.lookup(ip)?;
+            blocked.contains(&loc.cc).then(|| loc.cc_str().to_string())
+        })
+}
+
 /// Kurzfassung einer Antwort für die Detailansicht: Antwortcode, kleinste TTL, Adressen und CNAMEs.
 fn describe(wire: &[u8]) -> (&'static str, u32, String) {
     let Ok(m) = Message::from_bytes(wire) else {
@@ -169,6 +203,7 @@ impl Resolver {
         reason: &'static str,
         detail: Detail,
     ) {
+        crate::anomaly::observe(device, name, detail.rcode, blocked);
         self.log.record(Event {
             ts,
             device: device.map(str::to_string),
@@ -217,6 +252,13 @@ impl Resolver {
 
     /// Frage an die Upstreams des Profils. Mit eigenem Upstream: er, dann der eigene Fallback, dann der Server.
     /// Ohne: der Server, dann der eigene Fallback.
+    /// Ländersperre nach Serverstandort: Liegt eine Adresse der Antwort in einem gesperrten Land? Das Profil prüft
+    /// bei jeder Auslieferung selbst, auch bei Cache-Treffern. Der Cache bleibt für alle gleich. Ohne geladene
+    /// Standort-Datenbank gibt es keinen Treffer (die Sperre nach Endung wirkt trotzdem).
+    fn geo_hit(&self, prof: &Compiled, verdict: Verdict, wire: &[u8]) -> Option<String> {
+        geo_country(&self.geo, &prof.geo, verdict, wire)
+    }
+
     async fn ask_upstream(&self, prof: &Compiled, wire: Vec<u8>) -> Result<Vec<u8>, String> {
         let own: Vec<&str> = prof.upstream.iter().map(|(_, u)| u.as_str()).collect();
         let fb: Vec<&str> = prof.fallback.as_deref().into_iter().collect();
@@ -398,6 +440,9 @@ impl Resolver {
             Lookup::Miss => (None, false, false),
         };
         if let Some(hit) = hit {
+            if let Some(cc) = self.geo_hit(&prof, verdict, &hit) {
+                return self.geo_block(&msg, q, now, device, &name, proto, &cc);
+            }
             if let Some(why) = Self::inspect(&hit, &name, &prof) {
                 let detail = Detail {
                     proto,
@@ -446,6 +491,11 @@ impl Resolver {
                     self.stats.record(now, device, proto, &name, true, false);
                     return block_message(&msg, q, self.live.block_response());
                 }
+                if let Some(cc) = self.geo_hit(&prof, verdict, &out) {
+                    // Die Antwort selbst ist gut und bleibt für alle im Cache, nur dieses Profil bekommt sie nicht.
+                    self.cache.put(key, &out, std::time::Instant::now());
+                    return self.geo_block(&msg, q, now, device, &name, proto, &cc);
+                }
                 let detail = self.answer_detail(proto, "upstream", ms, &out);
                 self.log_event(now, device, &name, qt, false, ok_reason, detail);
                 self.stats.record(now, device, proto, &name, false, false);
@@ -468,6 +518,28 @@ impl Resolver {
                 Err(e)
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn geo_block(
+        &self,
+        msg: &Message,
+        q: &hickory_proto::op::Query,
+        now: u64,
+        device: Option<&str>,
+        name: &str,
+        proto: &'static str,
+        cc: &str,
+    ) -> Result<Vec<u8>, String> {
+        let detail = Detail {
+            proto,
+            src: "länder-sperre",
+            list: format!("Land: {cc}"),
+            ..Default::default()
+        };
+        self.log_event(now, device, name, q.query_type(), true, "land", detail);
+        self.stats.record(now, device, proto, name, true, false);
+        block_message(msg, q, self.live.block_response())
     }
 
     /// Sichere Suche: Antwort mit CNAME auf `target` und dessen Adressen. HTTPS-Anfragen bekommen eine leere
@@ -639,6 +711,39 @@ mod tests {
         m.metadata.id = 9;
         m.add_query(q.clone());
         (m, q)
+    }
+
+    fn answer_with(ip: Ipv4Addr) -> Vec<u8> {
+        use hickory_proto::rr::{Record, rdata::A};
+        let (m, q) = query(RecordType::A);
+        let mut r = Message::response(m.metadata.id, OpCode::Query);
+        r.add_query(q.clone());
+        r.add_answer(Record::from_rdata(q.name().clone(), 60, RData::A(A(ip))));
+        r.to_bytes().unwrap()
+    }
+
+    #[test]
+    fn laendersperre_nach_standort() {
+        let geo = GeoHandle::new(true);
+        geo.install(crate::geo::db::GeoDb::parse(
+            "1.2.3.0,1.2.3.255,AS,RU,Moskau,Moskau,55.7,37.6\n5.6.7.0,5.6.7.255,EU,DE,Hessen,Frankfurt,50.1,8.6\n"
+                .as_bytes(),
+        ));
+        let ru = answer_with(Ipv4Addr::new(1, 2, 3, 4));
+        let de = answer_with(Ipv4Addr::new(5, 6, 7, 8));
+        let block = [*b"RU"];
+        assert_eq!(
+            geo_country(&geo, &block, Verdict::Pass, &ru).as_deref(),
+            Some("RU")
+        );
+        assert_eq!(geo_country(&geo, &block, Verdict::Pass, &de), None);
+        // Allow-Regel gewinnt, ohne Sperrliste und ohne Standort-Datenbank gibt es keinen Treffer.
+        assert_eq!(geo_country(&geo, &block, Verdict::Allowed, &ru), None);
+        assert_eq!(geo_country(&geo, &[], Verdict::Pass, &ru), None);
+        assert_eq!(
+            geo_country(&GeoHandle::new(true), &block, Verdict::Pass, &ru),
+            None
+        );
     }
 
     #[test]

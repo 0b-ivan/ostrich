@@ -14,14 +14,14 @@ pub fn estimate(ads: u64) -> (u64, u64, u64) {
     (ads * PER_BLOCK.0, ads * PER_BLOCK.1, ads * PER_BLOCK.2)
 }
 
-/// Kurzform für enge Stellen: (Mittelwert, Spanne), z. B. („≈ 240 KiB“, „24 KiB–720 KiB“). Bei null „–“.
+/// Kurzform für enge Stellen: (Mittelwert, Spanne), z. B. („≈ 240 KiB“, „24 KiB–720 KiB“). Bei null „–“.
 pub fn short(ads: u64) -> (String, String) {
     if ads == 0 {
         return ("–".into(), String::new());
     }
     let (lo, mid, hi) = estimate(ads);
     (
-        format!("≈ {}", crate::views::bytes_round(mid)),
+        format!("≈\u{a0}{}", crate::views::bytes_round(mid)),
         format!(
             "Spanne {}–{}",
             crate::views::bytes_round(lo),
@@ -30,18 +30,15 @@ pub fn short(ads: u64) -> (String, String) {
     )
 }
 
-/// Gerundeter Text mit Spanne, z. B. „≈ 12 MiB (2–36 MiB)“. Bei null Anfragen „–“.
+/// Gerundeter Schätzwert, z. B. „≈ 12 MiB“ (die Spanne steht bei `short`). Bei null Anfragen „–“.
 pub fn text(ads: u64) -> String {
     if ads == 0 {
         return "–".into();
     }
     let (lo, mid, hi) = estimate(ads);
-    format!(
-        "≈ {} ({}–{})",
-        crate::views::bytes_round(mid),
-        crate::views::bytes_round(lo),
-        crate::views::bytes_round(hi)
-    )
+    // Nur der Schätzwert: Die Spanne steht in der Kachel darüber.
+    let _ = (lo, hi);
+    format!("≈\u{a0}{}", crate::views::bytes_round(mid))
 }
 
 #[cfg(test)]
@@ -54,6 +51,6 @@ mod tests {
         assert!(lo < mid && mid < hi);
         assert_eq!(mid, 1000 * 20 * 1024);
         assert_eq!(text(0), "–");
-        assert!(text(10).starts_with("≈ "));
+        assert!(text(10).starts_with("≈\u{a0}"));
     }
 }

@@ -63,7 +63,7 @@ struct ProfWatch {
     domains: usize,
 }
 
-/// Gleiches Urteil wie beim Server: fast alle beantwortet, Zeit höchstens ein Viertel plus 10 ms über dem Vergleich.
+/// Gleiches Urteil wie beim Server: fast alle beantwortet, Zeit höchstens ein Viertel plus 10 ms über dem Vergleich.
 fn faster_enough(samples: &VecDeque<(Option<u32>, u32)>) -> bool {
     let n = samples.len();
     let ok = samples.iter().filter(|s| s.0.is_some()).count();
@@ -100,7 +100,7 @@ impl Inner {
         let ok_pct = (ok * 100).checked_div(n).unwrap_or(0) as u32;
         let med_local = median(self.samples.iter().filter_map(|s| s.0).collect());
         let med_active = median(self.samples.iter().map(|s| s.1).collect());
-        // „Warm“: genug Proben, fast alle beantwortet, Antwortzeit höchstens ein Viertel plus 10 ms über
+        // „Warm“: genug Proben, fast alle beantwortet, Antwortzeit höchstens ein Viertel plus 10 ms über
         // dem aktiven Upstream, vorgewärmt und lange genug beobachtet.
         let warm = self.up == Some(true)
             && n >= SAMPLE_MIN
@@ -323,17 +323,27 @@ fn profile_notices(app: &App, user: &str) -> Vec<Notice> {
 fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
     use crate::admin::esc;
     let recs = crate::blockrec::for_requester(app, member);
+    let mut out = trial_notices(app, member);
     if recs.is_empty() {
-        return vec![];
+        return out;
     }
     let st = app.store.snapshot();
+    let now = crate::querylog::now_secs();
+    let english = crate::i18n::lang() == crate::i18n::Lang::En;
+    let admin = member.is_none();
+    // „Erklären“ nur, wenn die KI jetzt wirklich benutzt werden darf. Gespeicherte Erklärungen stehen immer da.
+    let usable = app.svc.ai.gate(&app.cfg, member.unwrap_or("")).is_ok();
+    let explained = app
+        .svc
+        .ai
+        .explanations(&recs.iter().map(|r| r.domain.as_str()).collect::<Vec<_>>());
     let mut order: Vec<&str> = vec![];
     for r in &recs {
         if !order.contains(&r.profile.as_str()) {
             order.push(&r.profile);
         }
     }
-    order
+    out.extend(order
         .into_iter()
         .filter_map(|pid| {
             let p = st.find_profile(pid)?;
@@ -351,14 +361,79 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     esc(&r.domain),
                     esc(pid)
                 );
+                let effect = crate::services::block_effect(r.category);
+                let effect = if effect.is_empty() {
+                    String::new()
+                } else {
+                    format!("<p class=\"why\">{}</p>", esc(effect))
+                };
+                let known = explained.get(&r.domain);
+                let stale = known.is_some_and(|e| {
+                    crate::explain::is_stale(
+                        e,
+                        &crate::explain::fingerprint(&r.company, r.category),
+                        now,
+                    )
+                });
+                let expl = known.map_or(String::new(), |e| {
+                    let date = crate::querylog::date_string(e.ts);
+                    let label = match (stale, usable) {
+                        (false, _) => txf("Erklärung (KI) vom {0}", &[&date]),
+                        (true, false) => txf("Erklärung (KI) vom {0}, veraltet", &[&date]),
+                        (true, true) => {
+                            txf("Erklärung (KI) vom {0}, veraltet, wird erneuert", &[&date])
+                        }
+                    };
+                    format!(
+                        "<p class=\"expl\">{}<small>{}</small></p>",
+                        esc(crate::explain::text(e, english)),
+                        esc(&label)
+                    )
+                });
+                // Erklären (ohne Erklärung) oder Neu erklären (nur Admin, erzwingt eine neue Anfrage).
+                let explain_btn = match (usable, known.is_some(), admin) {
+                    (true, false, _) => format!(
+                        "<form method=\"post\" action=\"/recs/explain\">{hidden}<button class=\"btn small\">{}</button></form>",
+                        tx("[ Erklären ]")
+                    ),
+                    (true, true, true) => format!(
+                        "<form method=\"post\" action=\"/recs/explain\">{hidden}<input type=\"hidden\" name=\"force\" value=\"1\"><button class=\"btn small\">{}</button></form>",
+                        tx("[ Neu erklären ]")
+                    ),
+                    _ => String::new(),
+                };
                 rows.push_str(&format!(
-                    "<div class=\"rec\"><b>{d}</b><small>{what} · {n}× · {dev}</small><div class=\"recact\"><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form><form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form></div></div>",
+                    "<div class=\"rec\" id=\"r-{d}\"><b>{d}</b><small>{what} · {n}× · {dev}</small>{effect}{expl}<div class=\"recact\"><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form><form method=\"post\" action=\"/recs/trial\">{hidden}<button class=\"btn small\">{t}</button></form><form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form>{explain_btn}</div></div>",
                     d = esc(&r.domain),
                     what = esc(&what),
                     n = r.hits,
                     dev = esc(&r.devices.join(", ")),
                     b = tx("[ Blocken ]"),
                     k = tx("[ Behalten ]"),
+                    t = tx("[ 24 h testen ]"),
+                ));
+            }
+            let sets = app.sets.lock().map(|g| g.clone()).unwrap_or_default();
+            if let Some(l) = crate::blockrec::best_list(p, &mine, &sets) {
+                rows.insert_str(
+                    0,
+                    &format!(
+                        "<div class=\"rec\"><b>{}</b><small>{}</small><div class=\"recact\"><form method=\"post\" action=\"/recs/list\"><input type=\"hidden\" name=\"id\" value=\"{}\"><input type=\"hidden\" name=\"p\" value=\"{}\"><button class=\"btn small\">{}</button></form></div></div>",
+                        esc(&txf(
+                            "Die Liste „{0}“ hätte {1} von {2} dieser Domains schon geblockt",
+                            &[&l.name, &l.covered, &l.total]
+                        )),
+                        esc(tx("Ein Klick, abschaltbar unter Listen.")),
+                        esc(l.category),
+                        esc(pid),
+                        tx("[ Liste einschalten ]"),
+                    ),
+                );
+            }
+            if usable {
+                rows.push_str(&format!(
+                    "<p class=\"mute\">{}</p>",
+                    tx("„Erklären“ sendet nur Domainname, Firma und Kategorie an die KI.")
                 ));
             }
             Some(Notice {
@@ -367,13 +442,142 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     "Block-Empfehlungen für „{1}“ ({0})",
                     &[&mine.len(), &p.name],
                 ),
-                text: tx("Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. Nichts davon ist in diesem Profil schon durch Listen, Kategorien, Dienste oder Regeln geregelt. „Blocken“ trägt die Domain samt allen Subdomains als Sperre in dieses Profil ein, „Behalten“ lässt sie durch und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.").into(),
+                text: tx("Werbung und Tracker, die noch durchkommen. „Blocken“ sperrt die Domain mit allen Subdomains.").into(),
+                action: None,
+                dismissable: false,
+                extra: rows,
+            })
+        }));
+    out
+}
+
+/// Fragen zu Sperren auf Probe: läuft noch (dauerhaft oder zurücknehmen) oder ist beendet (doch dauerhaft oder
+/// ausblenden). Nur für Profile, die der Anfragende selbst verwaltet, Kinderprofile gehören dem Admin.
+fn trial_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
+    use crate::admin::esc;
+    let st = app.store.snapshot();
+    if st.trials.is_empty() {
+        return vec![];
+    }
+    let now = crate::querylog::now_secs();
+    let owned = crate::blockrec::owners_for(member);
+    st.profiles
+        .iter()
+        .filter(|p| owned.contains(&p.owner) && !(p.kid && p.owner.is_some()))
+        .filter_map(|p| {
+            let mine: Vec<_> = st.trials.iter().filter(|t| t.profile == p.id).collect();
+            if mine.is_empty() {
+                return None;
+            }
+            let mut rows = String::new();
+            for t in &mine {
+                let hidden = format!(
+                    "<input type=\"hidden\" name=\"domain\" value=\"{}\"><input type=\"hidden\" name=\"p\" value=\"{}\">",
+                    esc(&t.pattern),
+                    esc(&p.id)
+                );
+                let form = |action: &str, label: &str| {
+                    format!(
+                        "<form method=\"post\" action=\"{action}\">{hidden}<button class=\"btn small\">{label}</button></form>"
+                    )
+                };
+                let (line, buttons) = if t.ended == 0 {
+                    let h = t.until.saturating_sub(now).div_ceil(3600);
+                    (
+                        txf("Noch etwa {0} Std. Lief alles?", &[&h]),
+                        form("/recs/trial/keep", tx("[ Dauerhaft blocken ]"))
+                            + &form("/recs/trial/undo", tx("[ Zurücknehmen ]")),
+                    )
+                } else {
+                    (
+                        tx("Wieder frei. Lief alles?").to_string(),
+                        form("/recs/trial/keep", tx("[ Doch dauerhaft blocken ]"))
+                            + &form("/recs/trial/drop", tx("[ Ausblenden ]")),
+                    )
+                };
+                rows.push_str(&format!(
+                    "<div class=\"rec\"><b>{}</b><small>{}</small><div class=\"recact\">{buttons}</div></div>",
+                    esc(&t.pattern),
+                    esc(&line)
+                ));
+            }
+            Some(Notice {
+                id: format!("trial-{}", p.id),
+                title: txf("Sperren auf Probe für „{0}“", &[&p.name]),
+                text: tx("24 Stunden gesperrt, danach automatisch wieder frei.").into(),
                 action: None,
                 dismissable: false,
                 extra: rows,
             })
         })
         .collect()
+}
+
+/// Funde der Anomalie-Erkennung als Meldungen. Der Admin sieht bei Geräten ohne Log-Freigabe nur Gerät und Zähler.
+fn anomaly_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
+    let st = app.store.snapshot();
+    let now = crate::querylog::now_secs();
+    let mut v: Vec<Notice> = crate::anomaly::visible(&st, member, now)
+        .into_iter()
+        .rev()
+        .map(|a| {
+            let who = st.device_label(&a.device);
+            let title = match a.kind.as_str() {
+                "nxdomain" => txf(
+                    "„{0}“ fragt massenhaft nach Namen, die es nicht gibt",
+                    &[&who],
+                ),
+                "tunnel" => txf("„{0}“ schickt auffällig lange Subdomains", &[&who]),
+                _ => txf("„{0}“ sendet ein Vielfaches der üblichen Menge", &[&who]),
+            };
+            let text = match a.kind.as_str() {
+                "nxdomain" => txf("{0} Fehlanfragen in 10 Minuten.", &[&a.count]),
+                "tunnel" => txf(
+                    "{0} lange Namen unter einer Domain in 10 Minuten.",
+                    &[&a.count],
+                ),
+                _ => txf(
+                    "{0} Anfragen in 10 Minuten, weit mehr als sonst.",
+                    &[&a.count],
+                ),
+            };
+            let extra = if a.domain.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<p class=\"mute\">{}: <code>{}</code></p>",
+                    tx("Domain"),
+                    crate::admin::esc(&a.domain)
+                )
+            };
+            Notice {
+                id: format!("anom-{}-{}-{}", a.ts, a.kind, a.device),
+                title,
+                text: format!("{text} {}", tx("Nur Meldung, nichts wird geblockt.")),
+                action: None,
+                dismissable: true,
+                extra,
+            }
+        })
+        .collect();
+    if member.is_none()
+        && crate::anomaly::active(&st, now)
+        && now < st.anomaly_since + crate::anomaly::QUIET + crate::anomaly::SHOW
+    {
+        v.push(Notice {
+            id: "anomaly-start".into(),
+            title: tx("Anomalie-Erkennung meldet jetzt").to_string(),
+            text: txf(
+                "14 Tage still beobachtet, {0} Funde nicht gemeldet.",
+                &[&st.anomaly_quiet],
+            ),
+            action: None,
+            dismissable: true,
+            extra: String::new(),
+        });
+    }
+    v.retain(|n| !st.dismissed.contains(&n.id));
+    v
 }
 
 /// Meldungen für den Admin (alles).
@@ -389,6 +593,7 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
         v.extend(device_notices(app, u));
         v.extend(profile_notices(app, u));
         v.extend(block_notices(app, Some(u)));
+        v.extend(anomaly_notices(app, Some(u)));
         return v;
     }
     let mut v = server_notices(app, true);
@@ -398,6 +603,7 @@ pub fn notices_for(app: &App, member: Option<&str>) -> Vec<Notice> {
         v.extend(profile_notices(app, &me));
     }
     v.extend(block_notices(app, None));
+    v.extend(anomaly_notices(app, None));
     v
 }
 
@@ -546,10 +752,32 @@ fn admin_notices(app: &App) -> Vec<Notice> {
 }
 
 /// Seite „Meldungen“.
-pub fn notices_page(app: &App) -> crate::admin::Resp {
+pub fn notices_page(
+    app: &App,
+    q: &std::collections::HashMap<String, String>,
+) -> crate::admin::Resp {
     use crate::admin::esc;
     let member = crate::admin::who();
     let mut b = txh("<div class=\"row\"><h1>Meldungen</h1></div>");
+    let flash = match q.get("m").map(String::as_str) {
+        Some("ki-aus") => {
+            tx("Die KI ist aus oder nicht eingerichtet. Ohne sie gibt es keine neue Erklärung.")
+        }
+        Some("ki-budget") => {
+            tx("Das KI-Budget ist aufgebraucht. Ohne Budget gibt es keine neue Erklärung.")
+        }
+        Some("ki-limit") => {
+            tx("Das Tageslimit der KI ist erreicht. Versuche es morgen noch einmal.")
+        }
+        Some("ki-fehler") => tx(
+            "Die KI hat keine brauchbare Erklärung geliefert. Details stehen im Container-Log (ki:).",
+        ),
+        Some("ki-gut") => tx("Erklärung gespeichert."),
+        _ => "",
+    };
+    if !flash.is_empty() {
+        b.push_str(&format!("<p class=\"notice\">{}</p>", esc(flash)));
+    }
     let list = notices_for(app, member.as_deref());
     if list.is_empty() && member.is_some() {
         b.push_str(&txh("<p class=\"mute\">Keine offenen Meldungen.</p>"));
@@ -613,7 +841,7 @@ pub fn notices_page(app: &App) -> crate::admin::Resp {
             esc(shadow),
             esc(&state),
             SAMPLE_MIN,
-            WARM_AFTER / 60, t1 = tx("Lokaler Resolver"), t2 = tx("„Warm“ heißt: mindestens"), t3 = tx("Proben und"), t4 = tx("Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).")
+            WARM_AFTER / 60, t1 = tx("Lokaler Resolver"), t2 = tx("„Warm“ heißt: mindestens"), t3 = tx("Proben und"), t4 = tx("Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).")
         ));
     }
     let on = update_enabled(app);

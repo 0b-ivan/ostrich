@@ -33,6 +33,27 @@ pub enum Src {
     Ai,
 }
 
+/// Treffer für die Block-Empfehlungen: Domain (gilt als Regel samt Subdomains), Firma, Zweck und Kategorie-Nummer
+/// der companiesdb.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockHit {
+    pub domain: String,
+    pub company: String,
+    pub purpose: String,
+    pub category: u8,
+}
+
+/// Was beim Blocken einer Domain dieser Kategorie meist passiert. Feste Texte, keine KI.
+pub fn block_effect(category: u8) -> &'static str {
+    match category {
+        3 | 4 => tx("Seiten laden meist schneller."),
+        6 => tx("Seiten laufen fast immer normal weiter."),
+        15 => tx("Apps laufen weiter, der Hersteller erfährt weniger."),
+        101 => tx("Apps laufen meist weiter, manche melden Fehler."),
+        _ => "",
+    }
+}
+
 /// Ergebnis einer Suche. Leere Felder sind unbekannt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Info {
@@ -382,7 +403,7 @@ impl Services {
     /// Wäre das Blocken dieses Namens sinnvoll? Nur Treffer der companiesdb mit Werbung, Webanalyse, Telemetrie
     /// oder App-Analyse.
     /// Liefert die gefundene Domain (die gilt als Regel samt Subdomains), die Firma und den Zweck.
-    pub fn block_candidate(&self, host: &str) -> Option<(String, String, String)> {
+    pub fn block_candidate(&self, host: &str) -> Option<BlockHit> {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         let suffixes: Vec<&str> = std::iter::successors(Some(host.as_str()), |h| {
             h.split_once('.')
@@ -394,12 +415,11 @@ impl Services {
         suffixes.iter().find_map(|s| {
             let t = cat.domains.get(*s)?;
             (matches!(t.category, 3 | 4 | 6 | 15 | 101) && !t.shared && !is_destination(s)).then(
-                || {
-                    (
-                        (*s).to_string(),
-                        cat.companies[t.company as usize].to_string(),
-                        category_purpose(t.category).to_string(),
-                    )
+                || BlockHit {
+                    domain: (*s).to_string(),
+                    company: cat.companies[t.company as usize].to_string(),
+                    purpose: category_purpose(t.category).to_string(),
+                    category: t.category,
                 },
             )
         })
@@ -641,11 +661,11 @@ mod tests {
         }
         // Reine Werbe- und Analysefirmen: ja, mit der Domain, die als Regel eingetragen würde.
         assert_eq!(
-            s.block_candidate("static.criteo.com").unwrap().0,
+            s.block_candidate("static.criteo.com").unwrap().domain,
             "criteo.com"
         );
         assert_eq!(
-            s.block_candidate("api.mixpanel.com").unwrap().0,
+            s.block_candidate("api.mixpanel.com").unwrap().domain,
             "mixpanel.com"
         );
     }

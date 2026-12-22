@@ -133,10 +133,39 @@ Ostrich schlägt jedem Nutzer vor, welche durchgelassenen Domains er blocken sol
 - Nur, was das Profil **heute** nicht regelt: Ostrich prüft jeden Vorschlag gegen den aktuellen Filter des Profils (Listen, Kategorien, Dienste, Sicherheit, Allow- und Deny-Regeln samt Unterdomains, Ausnahmelisten, auch Sperren mit Zeitplan). Was inzwischen geblockt oder ausdrücklich erlaubt ist, kommt nicht mehr vor, auch wenn es früher im Log durchging.
 - Hauptseiten und Dienste, die man direkt nutzt, werden nie vorgeschlagen. Die companiesdb führt etwa google.com, facebook.com oder bing.com als Werbung. Deshalb fällt jede Domain heraus, deren Firma auch Dienste zum direkten Gebrauch betreibt (Video, Kundenkontakt, Soziales, E-Mail, Sonstiges), und eine feste Liste bekannter Hauptseiten (auch Länderversionen wie google.de). Das ist bewusst vorsichtig: Manche echten Tracker dieser Firmen (doubleclick.net) werden dadurch nicht vorgeschlagen, die fängt eine Werbeliste.
 - „Blocken“ sperrt die Domain **mit allen Subdomains**.
+- **Was beim Blocken passiert.** Unter jedem Vorschlag steht ein fester Hinweis je Kategorie (Werbung, Webanalyse, Telemetrie, App-Analyse), was das Blocken meist bewirkt. Er kommt aus Ostrich, nicht aus der KI.
+- **Erklären.** Ist die KI eingeschaltet und das Budget nicht leer, gibt es den Knopf „Erklären“. Er fragt die KI, wer hinter der Domain steckt und was beim Blocken ausfallen kann, und sendet nur den Domainnamen mit Firma und Kategorie aus der Datenbank, nie Gerät, Nutzer oder Zeit. Die Kosten gehen auf das Budget des Nutzers. Nur Domains, die dem Nutzer gerade empfohlen werden, lassen sich erklären.
+- **Die Erklärung liegt danach in der Datenbank** (`data/services/ai.db`, Tabelle `ai_explain`), für alle Nutzer gleich und ohne Bezug zu Nutzer oder Gerät. Sie steht auch bei ausgeschalteter KI da, mit Datum. Die KI wird für dieselbe Domain nicht noch einmal gefragt.
+- **Ablauf wie eine DNS-TTL.** Eine Erklärung gilt 90 Tage (14 Tage, wenn die KI unsicher war) und sofort nicht mehr, wenn sich Firma oder Kategorie der Domain in der Dienste-Datenbank ändern. Abgelaufene Erklärungen bleiben sichtbar („veraltet“) und werden im Hintergrund erneuert, aber nur, wenn jemand die Meldungen ansieht und die KI benutzt werden darf (an, Budget und Tageslimit nicht erreicht). Sonst bleibt der alte Text stehen. Erneuerungen kosten wie jede Anfrage. Der Admin kann mit „Neu erklären“ jederzeit eine neue Erklärung anfordern.
+- **Liste statt Einzelsperren.** Deckt eine Kategorie, die das Profil noch nicht nutzt, mindestens 3 und mindestens die Hälfte der empfohlenen Domains ab („Die Liste Werbung hätte 34 von 40 schon geblockt“), steht sie oben als ein Klick zum Einschalten. Gemessen wird nur an Kategorien, die der Server schon geladen hat, weil ein Profil sie nutzt. Für eine Empfehlung lädt Ostrich nichts herunter.
+- **24 Stunden testen.** „24 h testen“ sperrt die Domain für einen Tag und hebt die Sperre danach von selbst auf. Unter Meldungen steht die Frage, ob alles lief: dauerhaft blocken oder zurücknehmen (nach Ablauf 7 Tage lang „Doch dauerhaft blocken“ oder „Ausblenden“). Ostrich erkennt nicht selbst, ob eine App kaputtgeht, DNS sieht nur Anfragen.
 - Domains mit einer Regel im Profil (Erlauben oder Blocken, auch als Eltern- oder Unterdomain) kommen nicht vor. Ohne Log (Modus „aus“ oder „nur geblockt“) gibt es keine Vorschläge, ohne geladene Dienste-Datenbank (`services_db = false`) ebenfalls nicht.
 - Die Auswahl geht nur nach der Datenbank, nicht nach der KI-Einordnung. Fehltreffer sind möglich (manche Dienste brauchen ihre Telemetrie-Domain), darum entscheidet der Nutzer.
 
 ![Block-Empfehlungen am Desktop](img/block-empfehlungen.png)
+
+## Ländersperre
+
+Pro Profil unter Sicherheit, standardmäßig aus. Zwei Wege, die sich ergänzen:
+
+- **Nach Endung** (`ru`, `cn`): sperrt Namen wie `shop.ru` sofort, ohne Datenbank. Das ist ein Namenstreffer wie eine Liste.
+- **Nach Serverstandort** (`RU`, `CN`): sperrt Namen, deren Antwortadresse laut Standort-Datenbank in einem der Länder liegt, auch wenn der Name auf `.com` endet. Das geht erst nach der Auflösung. Ostrich prüft es für das Profil bei jeder Auslieferung, auch bei Cache-Treffern. Der gemeinsame Cache bleibt unverändert, andere Profile bekommen dieselbe Antwort wie vorher. Die Standort-Datenbank (rund 130 MB) gibt es nur, wenn die Karte an ist. Ohne sie wirkt nur die Sperre nach Endung, die Oberfläche sagt das.
+
+Allow-Regeln gewinnen immer. Im Log steht „Land: .ru“ bzw. „Land: RU“. Der Standort einer Adresse ist eine Schätzung, und viele normale Dienste laufen in den USA oder Irland. Wer sie sperrt, bekommt eine Warnung und muss mit kaputten Apps rechnen.
+
+## Anomalie-Erkennung
+
+Feste Regeln, keine KI, und sie **blockt nie**: Sie meldet nur (Glocke und ntfy, Art „Auffälliges DNS-Verhalten“ in den Benachrichtigungen). Gezählt wird pro Gerät in Fenstern von 10 Minuten, nur im Arbeitsspeicher. Drei Regeln:
+
+- **Viele NXDOMAIN:** mindestens 80 Anfragen, die Hälfte oder mehr „gibt es nicht“. Typisch für Schadprogramme mit Domain-Generator, aber auch für kaputte Apps.
+- **DNS-Tunnel:** mindestens 30 verschiedene Namen mit einer Label von 20 Zeichen oder mehr unter einer Domain. Manche Dienste (Sicherheitsprüfung, Cloud-Speicher) sehen genauso aus und sind harmlos.
+- **Ausreißer:** mehr als das 8-Fache der eigenen üblichen Menge des Geräts (mindestens 1000 Anfragen). Erst ab einem Tag Beobachtung, damit ein neues Gerät nicht sofort auffällt.
+
+„Gerät fragt eine neue Domain“ wird bewusst nicht gemeldet, das passiert ständig. Dasselbe Gerät und dieselbe Art melden höchstens alle 6 Stunden. Die Basislinie liegt nur im Arbeitsspeicher und beginnt nach einem Neustart neu.
+
+**Die ersten 14 Tage laufen still.** Funde werden nur gezählt. Danach meldet Ostrich, und einmal steht da, wie viele Funde es in der stillen Phase gab. Sind es viele, sind die Regeln für dein Netz zu empfindlich.
+
+Wer sieht was: Nutzer sehen nur Funde ihrer eigenen Geräte, mit Domain. Der Admin sieht Funde aller Geräte, bei Nutzern ohne Log-Freigabe aber nur Gerätename und Zähler, nie die Domain. Das gilt auch für die ntfy-Meldung.
 
 ## Eigener Resolver (Unbound)
 
