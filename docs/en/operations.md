@@ -133,6 +133,9 @@ Ostrich suggests to every user which allowed domains they should block. A sugges
 
 - “Block” adds the domain (with its subdomains) as a block rule to exactly this profile. “Keep” remembers the rejection, the domain will not come back for this profile. Ostrich never changes anything by itself.
 - Everyone only sees suggestions for their own profiles, built from the requests of their own devices. The admin sees those for their own profiles, never those of users. Only the admin changes child profiles, so Ostrich suggests nothing there.
+- Only what the profile does **not** handle today: Ostrich checks every suggestion against the profile's current filter (lists, categories, services, security, allow and deny rules including subdomains, exception lists, also schedule-based blocks). What is blocked or explicitly allowed by now does not appear, even if it passed earlier in the log.
+- Main sites and services people use directly are never suggested. The companiesdb lists e.g. google.com, facebook.com or bing.com as advertising. So every domain whose company also runs services for direct use (video, customer contact, social, e-mail, miscellaneous) is dropped, plus a fixed list of well-known main sites (also country versions such as google.de). This is deliberately cautious: some real trackers of these companies (doubleclick.net) are not suggested either, an ad list catches those.
+- “Block” blocks the domain **with all its subdomains**.
 - Domains with a rule in the profile (allow or block, also as parent or subdomain) do not appear. Without a log (mode “off” or “blocked only”) there are no suggestions, and none without a loaded services database (`services_db = false`).
 - The selection only follows the database, not the AI classification. False hits are possible (some services need their telemetry domain), which is why the user decides.
 

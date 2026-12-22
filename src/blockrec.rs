@@ -64,7 +64,16 @@ fn covered(rules: &[crate::state::Rule], domain: &str) -> bool {
 
 /// Vorschläge aus den Log-Einträgen für Profile, die einem der `owners` gehören (`None` = Admin).
 /// `events` dürfen alle sein: Es zählen nur durchgelassene Anfragen von Geräten, deren Profil in der Auswahl liegt.
-pub fn scan(st: &State, events: &[Event], svc: &Services, owners: &[Option<&str>]) -> Vec<Rec> {
+///
+/// `handled(profil, name)`: Hat das Profil heute schon eine Entscheidung zu diesem Namen (Liste, Kategorie, Dienst,
+/// Sicherheit, Allow- oder Deny-Regel)? Dann kommt kein Vorschlag, auch wenn die Anfrage früher durchging.
+pub fn scan(
+    st: &State,
+    events: &[Event],
+    svc: &Services,
+    owners: &[Option<&str>],
+    handled: &dyn Fn(&str, &str) -> bool,
+) -> Vec<Rec> {
     let mut acc: HashMap<(String, String), Rec> = HashMap::new();
     let mut cache: HashMap<String, Option<(String, String, String)>> = HashMap::new();
     for e in events {
@@ -91,7 +100,11 @@ pub fn scan(st: &State, events: &[Event], svc: &Services, owners: &[Option<&str>
         let Some((domain, company, purpose)) = found else {
             continue;
         };
-        if covered(&p.rules, &domain) || st.dismissed.contains(&kept_id(&p.id, &domain)) {
+        if covered(&p.rules, &domain)
+            || st.dismissed.contains(&kept_id(&p.id, &domain))
+            || handled(&p.id, &e.qname)
+            || handled(&p.id, &domain)
+        {
             continue;
         }
         let r = acc
@@ -135,7 +148,10 @@ pub fn for_requester(app: &App, member: Option<&str>) -> Vec<Rec> {
             .collect(),
     };
     let events = app.log.recent(usize::MAX);
-    scan(&st, &events, &app.svc, &owners)
+    let profiles = app.profiles.load();
+    scan(&st, &events, &app.svc, &owners, &|pid, name| {
+        profiles.get(pid).filter.handles(name)
+    })
 }
 
 #[cfg(test)]
@@ -219,13 +235,13 @@ mod tests {
         let mut evs = many("a1", "api.mixpanel.com", 3);
         evs.extend(many("admin1", "api.mixpanel.com", 5));
         evs.extend(many("a1", "x.cdn.example", 9));
-        let r = scan(&st, &evs, &s, &[Some("anna")]);
+        let r = scan(&st, &evs, &s, &[Some("anna")], &|_, _| false);
         assert_eq!(r.len(), 1, "{r:?}");
         assert_eq!(r[0].profile, "anna");
         assert_eq!(r[0].domain, "mixpanel.com");
         assert_eq!(r[0].hits, 3);
         assert_eq!(r[0].company, "Mixpanel");
-        let admin = scan(&st, &evs, &s, &[None]);
+        let admin = scan(&st, &evs, &s, &[None], &|_, _| false);
         assert_eq!(admin.len(), 1);
         assert_eq!(admin[0].profile, "standard");
         assert_eq!(admin[0].hits, 5);
@@ -236,18 +252,86 @@ mod tests {
         let mut st = state();
         let s = svc();
         // zu selten
-        assert!(scan(&st, &many("a1", "mixpanel.com", 2), &s, &[Some("anna")]).is_empty());
+        assert!(
+            scan(
+                &st,
+                &many("a1", "mixpanel.com", 2),
+                &s,
+                &[Some("anna")],
+                &|_, _| false
+            )
+            .is_empty()
+        );
         // schon geblockt
         let blocked: Vec<Event> = (0..5).map(|_| ev("a1", "mixpanel.com", true)).collect();
-        assert!(scan(&st, &blocked, &s, &[Some("anna")]).is_empty());
+        assert!(scan(&st, &blocked, &s, &[Some("anna")], &|_, _| false).is_empty());
         // Kinderprofil: nicht für Anna
-        assert!(scan(&st, &many("k1", "mixpanel.com", 5), &s, &[Some("anna")]).is_empty());
+        assert!(
+            scan(
+                &st,
+                &many("k1", "mixpanel.com", 5),
+                &s,
+                &[Some("anna")],
+                &|_, _| false
+            )
+            .is_empty()
+        );
         // Regel vorhanden (auch Allow = bewusst erlaubt)
         st.profile_mut("anna").rules.push(Rule {
             kind: RuleKind::Allow,
             pattern: "mixpanel.com".into(),
         });
-        assert!(scan(&st, &many("a1", "mixpanel.com", 5), &s, &[Some("anna")]).is_empty());
+        assert!(
+            scan(
+                &st,
+                &many("a1", "mixpanel.com", 5),
+                &s,
+                &[Some("anna")],
+                &|_, _| false
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn was_das_profil_heute_schon_regelt_wird_nicht_vorgeschlagen() {
+        let st = state();
+        let s = svc();
+        let evs = many("a1", "api.mixpanel.com", 5);
+        let only = |p: &'static str, d: &'static str| move |pid: &str, n: &str| pid == p && n == d;
+        // Liste oder Kategorie blockt den Namen inzwischen (Anfragen im Log gingen früher durch)
+        assert!(
+            scan(
+                &st,
+                &evs,
+                &s,
+                &[Some("anna")],
+                &only("anna", "api.mixpanel.com")
+            )
+            .is_empty()
+        );
+        assert!(
+            scan(
+                &st,
+                &evs,
+                &s,
+                &[Some("anna")],
+                &only("anna", "mixpanel.com")
+            )
+            .is_empty()
+        );
+        // Entscheidung in einem anderen Profil zählt nicht
+        assert_eq!(
+            scan(
+                &st,
+                &evs,
+                &s,
+                &[Some("anna")],
+                &only("standard", "api.mixpanel.com")
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]
@@ -255,7 +339,16 @@ mod tests {
         let mut st = state();
         let s = svc();
         st.dismissed.push(kept_id("anna", "mixpanel.com"));
-        assert!(scan(&st, &many("a1", "mixpanel.com", 5), &s, &[Some("anna")]).is_empty());
+        assert!(
+            scan(
+                &st,
+                &many("a1", "mixpanel.com", 5),
+                &s,
+                &[Some("anna")],
+                &|_, _| false
+            )
+            .is_empty()
+        );
         let mut d = vec!["update-1.0.0".to_string()];
         for i in 0..(MAX_KEPT + 20) {
             remember_kept(&mut d, kept_id("p", &format!("d{i}.example")));

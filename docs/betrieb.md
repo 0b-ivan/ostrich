@@ -130,6 +130,9 @@ Ostrich schlägt jedem Nutzer vor, welche durchgelassenen Domains er blocken sol
 
 - „Blocken“ trägt die Domain (samt Subdomains) als Sperre in genau dieses Profil ein. „Behalten“ merkt sich die Ablehnung, die Domain kommt für dieses Profil nicht wieder. Von selbst ändert Ostrich nie etwas.
 - Jeder sieht nur Vorschläge für seine eigenen Profile, gebildet aus den Anfragen seiner eigenen Geräte. Der Admin sieht die für seine eigenen Profile, nie die von Nutzern. Kinderprofile ändert nur der Admin, deshalb schlägt Ostrich dort nichts vor.
+- Nur, was das Profil **heute** nicht regelt: Ostrich prüft jeden Vorschlag gegen den aktuellen Filter des Profils (Listen, Kategorien, Dienste, Sicherheit, Allow- und Deny-Regeln samt Unterdomains, Ausnahmelisten, auch Sperren mit Zeitplan). Was inzwischen geblockt oder ausdrücklich erlaubt ist, kommt nicht mehr vor, auch wenn es früher im Log durchging.
+- Hauptseiten und Dienste, die man direkt nutzt, werden nie vorgeschlagen. Die companiesdb führt etwa google.com, facebook.com oder bing.com als Werbung. Deshalb fällt jede Domain heraus, deren Firma auch Dienste zum direkten Gebrauch betreibt (Video, Kundenkontakt, Soziales, E-Mail, Sonstiges), und eine feste Liste bekannter Hauptseiten (auch Länderversionen wie google.de). Das ist bewusst vorsichtig: Manche echten Tracker dieser Firmen (doubleclick.net) werden dadurch nicht vorgeschlagen, die fängt eine Werbeliste.
+- „Blocken“ sperrt die Domain **mit allen Subdomains**.
 - Domains mit einer Regel im Profil (Erlauben oder Blocken, auch als Eltern- oder Unterdomain) kommen nicht vor. Ohne Log (Modus „aus“ oder „nur geblockt“) gibt es keine Vorschläge, ohne geladene Dienste-Datenbank (`services_db = false`) ebenfalls nicht.
 - Die Auswahl geht nur nach der Datenbank, nicht nach der KI-Einordnung. Fehltreffer sind möglich (manche Dienste brauchen ihre Telemetrie-Domain), darum entscheidet der Nutzer.
 

@@ -189,6 +189,16 @@ impl Filter {
             .filter(|l| !l.is_empty())
     }
 
+    /// Hat das Profil zu diesem Namen schon eine Entscheidung, gleich welche und zu welcher Zeit? Zählt: Allow- und
+    /// Deny-Regeln, Ausnahmelisten und jede Blockmenge, auch eine, die ein Zeitplan gerade nicht sperrt.
+    pub fn handles(&self, qname: &str) -> bool {
+        let q = qname.trim_end_matches('.').to_ascii_lowercase();
+        self.allow.matches(&q)
+            || self.allow_lists.iter().any(|a| a.matches(&q))
+            || self.deny.matches(&q)
+            || self.timed.iter().any(|t| t.set.matches(&q))
+    }
+
     pub fn check(&self, qname: &str) -> Verdict {
         self.check_at(qname, crate::tz::local(crate::querylog::now_secs()))
     }
@@ -236,6 +246,34 @@ mod tests {
         assert_eq!(f.check("EVIL.org"), Verdict::Denied);
         assert_eq!(f.check("example.com"), Verdict::Pass);
         assert_eq!(f.check("notads.example.com"), Verdict::Pass);
+    }
+
+    #[test]
+    fn entschieden_ist_alles_mit_regel_liste_oder_zeitplan() {
+        let mut f = Filter::default();
+        let mut l = DomainSet::new();
+        l.insert("ads.example.com");
+        l.finish();
+        f.timed.push(Timed {
+            set: Arc::new(l),
+            label: "Zeitplan".into(),
+            kind: Kind::Werbung,
+            window: Some(Window {
+                days: 0,
+                from: 0,
+                to: 1,
+            }), // sperrt nie
+            invert: false,
+        });
+        f.deny.insert("evil.org");
+        f.allow.insert("ok.example.net");
+        assert_eq!(f.check("x.ads.example.com"), Verdict::Pass);
+        assert!(
+            f.handles("x.ads.example.com"),
+            "Zeitplan sperrt gerade nicht, ist aber entschieden"
+        );
+        assert!(f.handles("EVIL.org") && f.handles("a.ok.example.net"));
+        assert!(!f.handles("example.com"));
     }
 
     #[test]

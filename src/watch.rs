@@ -352,7 +352,7 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     esc(pid)
                 );
                 rows.push_str(&format!(
-                    "<tr><td><b style=\"overflow-wrap:anywhere\">{d}</b><br><small>{what} · {n}× · {dev}</small></td><td><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form> <form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form></td></tr>",
+                    "<div class=\"rec\"><b>{d}</b><small>{what} · {n}× · {dev}</small><div class=\"recact\"><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form><form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form></div></div>",
                     d = esc(&r.domain),
                     what = esc(&what),
                     n = r.hits,
@@ -367,10 +367,10 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     "Block-Empfehlungen für „{1}“ ({0})",
                     &[&mine.len(), &p.name],
                 ),
-                text: tx("Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. „Blocken“ trägt sie als Sperre in dieses Profil ein, „Behalten“ erlaubt sie weiter und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.").into(),
+                text: tx("Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. Nichts davon ist in diesem Profil schon durch Listen, Kategorien, Dienste oder Regeln geregelt. „Blocken“ trägt die Domain samt allen Subdomains als Sperre in dieses Profil ein, „Behalten“ lässt sie durch und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.").into(),
                 action: None,
                 dismissable: false,
-                extra: format!("<table>{rows}</table>"),
+                extra: rows,
             })
         })
         .collect()

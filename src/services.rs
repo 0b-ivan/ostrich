@@ -65,6 +65,9 @@ struct Label {
 struct Tracker {
     company: u32,
     category: u8,
+    /// Die Firma betreibt auch Dienste, die man direkt nutzt (Video, Kundenkontakt, Soziales, E-Mail, Sonstiges).
+    /// Ihre Domains sind oft Hauptseiten (google.com, bing.com, facebook.com) und werden nie zum Blocken vorgeschlagen.
+    shared: bool,
 }
 
 #[derive(Default)]
@@ -110,6 +113,15 @@ impl Catalog {
             serde_json::from_str(companies).map_err(|e| format!("companies: {e}"))?;
         let mut out = Catalog::default();
         let mut index: HashMap<&str, u32> = HashMap::new();
+        // Firmen mit Diensten, die man direkt nutzt: Audio/Video, Kundenkontakt, Soziale Medien, Sonstiges, E-Mail.
+        let mut consumer: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for rec in t.trackers.values() {
+            if matches!(rec.category, Some(0 | 2 | 7 | 8 | 13))
+                && let Some(c) = rec.company.as_deref().or(rec.name.as_deref())
+            {
+                consumer.insert(c);
+            }
+        }
         for (domain, id) in &t.domains {
             let Some(rec) = t.trackers.get(id) else {
                 continue;
@@ -132,6 +144,11 @@ impl Catalog {
                 Tracker {
                     company: i,
                     category: rec.category.unwrap_or(11),
+                    shared: rec
+                        .company
+                        .as_deref()
+                        .or(rec.name.as_deref())
+                        .is_some_and(|c| consumer.contains(c)),
                 },
             );
         }
@@ -140,6 +157,63 @@ impl Catalog {
         }
         Ok(out)
     }
+}
+
+/// Hauptseiten und Dienste, die man direkt aufruft. Die companiesdb führt manche davon als Werbung (google.com,
+/// bing.com, yahoo.com, ebay.com), sie dürfen nie zum Blocken vorgeschlagen werden, auch nicht in Länderversionen
+/// (google.de, amazon.co.uk). Verglichen wird jedes Label vor der Endung.
+const DESTINATIONS: &[&str] = &[
+    "google",
+    "bing",
+    "yahoo",
+    "ebay",
+    "amazon",
+    "facebook",
+    "instagram",
+    "whatsapp",
+    "messenger",
+    "meta",
+    "twitter",
+    "linkedin",
+    "microsoft",
+    "live",
+    "msn",
+    "office",
+    "outlook",
+    "skype",
+    "apple",
+    "icloud",
+    "yandex",
+    "vk",
+    "mail",
+    "baidu",
+    "paypal",
+    "tiktok",
+    "youtube",
+    "reddit",
+    "pinterest",
+    "snapchat",
+    "netflix",
+    "spotify",
+    "wikipedia",
+    "github",
+    "dropbox",
+    "zoom",
+    "telegram",
+    "discord",
+    "twitch",
+    "aol",
+    "duckduckgo",
+    "ecosia",
+    "qwant",
+    "ya",
+];
+
+fn is_destination(domain: &str) -> bool {
+    let labels: Vec<&str> = domain.split('.').collect();
+    labels[..labels.len().saturating_sub(1)]
+        .iter()
+        .any(|l| DESTINATIONS.contains(l))
 }
 
 /// Zweck zu einer Kategorie der companiesdb. Leer für „Sonstiges“ und „Unbekannt“.
@@ -319,13 +393,15 @@ impl Services {
         let cat = self.catalog.load();
         suffixes.iter().find_map(|s| {
             let t = cat.domains.get(*s)?;
-            matches!(t.category, 3 | 4 | 6 | 15 | 101).then(|| {
-                (
-                    (*s).to_string(),
-                    cat.companies[t.company as usize].to_string(),
-                    category_purpose(t.category).to_string(),
-                )
-            })
+            (matches!(t.category, 3 | 4 | 6 | 15 | 101) && !t.shared && !is_destination(s)).then(
+                || {
+                    (
+                        (*s).to_string(),
+                        cat.companies[t.company as usize].to_string(),
+                        category_purpose(t.category).to_string(),
+                    )
+                },
+            )
         })
     }
 
@@ -531,5 +607,105 @@ mod tests {
             .count();
         assert!(n > 100);
         assert_eq!(svc().label_count(), n, "doppelter Suffix in labels.tsv");
+    }
+
+    const SHARED_T: &str = r#"{"categories":{},"trackers":{
+        "google":{"name":"Google","categoryId":4,"companyId":"google"},
+        "youtube":{"name":"YouTube","categoryId":0,"companyId":"google"},
+        "meta":{"name":"Facebook","categoryId":4,"companyId":"meta"},
+        "metasocial":{"name":"Insta","categoryId":7,"companyId":"meta"},
+        "ebay":{"name":"eBay","categoryId":4,"companyId":"ebayp"},
+        "criteo":{"name":"Criteo","categoryId":4,"companyId":"criteo"},
+        "mixpanel":{"name":"mixpanel","categoryId":6,"companyId":"mixpanel"}},
+        "trackerDomains":{"google.com":"google","google.de":"google","doubleclick.net":"google","youtube.com":"youtube",
+        "facebook.com":"meta","instagram.com":"metasocial","ebay.com":"ebay","ebay.de":"ebay","criteo.com":"criteo","mixpanel.com":"mixpanel"}}"#;
+    const SHARED_C: &str = r#"{"companies":{"google":{"name":"Google"},"meta":{"name":"Meta"},"ebayp":{"name":"eBay"},"criteo":{"name":"Criteo"},"mixpanel":{"name":"Mixpanel"}}}"#;
+
+    #[test]
+    fn hauptseiten_werden_nie_zum_blocken_vorgeschlagen() {
+        let dir = std::env::temp_dir().join(format!("ostrich-svc-shared-{}", std::process::id()));
+        let s = Services::new(&dir);
+        s.install_for_test(SHARED_T, SHARED_C);
+        // Firma mit direkt genutzten Diensten (Google, Meta) und bekannte Hauptseiten (eBay): nie.
+        for host in [
+            "google.com",
+            "www.google.com",
+            "google.de",
+            "doubleclick.net",
+            "ads.doubleclick.net",
+            "facebook.com",
+            "www.ebay.com",
+            "ebay.de",
+        ] {
+            assert!(s.block_candidate(host).is_none(), "{host}");
+        }
+        // Reine Werbe- und Analysefirmen: ja, mit der Domain, die als Regel eingetragen würde.
+        assert_eq!(
+            s.block_candidate("static.criteo.com").unwrap().0,
+            "criteo.com"
+        );
+        assert_eq!(
+            s.block_candidate("api.mixpanel.com").unwrap().0,
+            "mixpanel.com"
+        );
+    }
+
+    /// Prüft die echte companiesdb: `OSTRICH_COMPANIESDB=/pfad cargo test --lib echte_datenbank -- --ignored --nocapture`
+    /// (Ordner mit `trackers.json` und `companies.json`). Bekannte Hauptseiten dürfen nie Kandidaten sein.
+    #[test]
+    #[ignore]
+    fn echte_datenbank_schlaegt_keine_hauptseiten_vor() {
+        let Ok(dir) = std::env::var("OSTRICH_COMPANIESDB") else {
+            return;
+        };
+        let read = |n: &str| std::fs::read_to_string(format!("{dir}/{n}")).unwrap();
+        let tmp = std::env::temp_dir().join(format!("ostrich-svc-real-{}", std::process::id()));
+        let s = Services::new(&tmp);
+        s.install_for_test(&read("trackers.json"), &read("companies.json"));
+        for d in [
+            "google.com",
+            "google.de",
+            "bing.com",
+            "yahoo.com",
+            "ebay.com",
+            "amazon.com",
+            "facebook.com",
+            "instagram.com",
+            "whatsapp.com",
+            "twitter.com",
+            "linkedin.com",
+            "microsoft.com",
+            "live.com",
+            "msn.com",
+            "yandex.ru",
+            "yandex.com",
+            "vk.com",
+            "mail.ru",
+            "baidu.com",
+            "paypal.com",
+            "youtube.com",
+            "reddit.com",
+            "pinterest.com",
+            "snapchat.com",
+            "doubleclick.net",
+            "google-analytics.com",
+            "googlesyndication.com",
+            "apple.com",
+        ] {
+            assert!(s.block_candidate(d).is_none(), "{d}");
+            assert!(s.block_candidate(&format!("www.{d}")).is_none(), "www.{d}");
+        }
+        let cat = s.catalog.load();
+        let n = cat
+            .domains
+            .keys()
+            .filter(|d| s.block_candidate(d).is_some())
+            .count();
+        println!(
+            "{} von {} Domains der Datenbank wären Kandidaten",
+            n,
+            cat.domains.len()
+        );
+        assert!(n > 500, "zu wenige Kandidaten: {n}");
     }
 }
