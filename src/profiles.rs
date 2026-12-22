@@ -18,6 +18,8 @@ pub struct Compiled {
     pub upstream: Option<(u8, String)>,
     /// Eigener Ausweich-Upstream (Adresse), danach folgt die Kette des Servers.
     pub fallback: Option<String>,
+    /// Gesperrte Serverstandorte (Ländercodes). Wird bei jeder Auslieferung geprüft, nie im gemeinsamen Cache.
+    pub geo: Vec<crate::geo::Cc>,
 }
 
 impl Compiled {
@@ -29,6 +31,7 @@ impl Compiled {
             policy,
             upstream: None,
             fallback: None,
+            geo: vec![],
         }
     }
 }

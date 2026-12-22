@@ -172,6 +172,16 @@ pub struct Trial {
     pub ended: u64,
 }
 
+/// Ländersperre eines Profils (standardmäßig keine). `tlds`: Endungen ohne Punkt (`ru`), gesperrt nach dem Namen.
+/// `countries`: Ländercodes (`RU`), gesperrt nach dem Standort der Antwortadresse (braucht die Geo-Datenbank).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeoBlock {
+    pub profile: String,
+    pub tlds: Vec<String>,
+    pub countries: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -205,6 +215,8 @@ pub struct State {
     pub dismissed: Vec<String>,
     /// Probesperren aus den Block-Empfehlungen (laufend oder gerade abgelaufen).
     pub trials: Vec<Trial>,
+    /// Ländersperren je Profil (Endung und Serverstandort).
+    pub geo_blocks: Vec<GeoBlock>,
     /// Upstream aus der Oberfläche (übersteuert die Config). `upstream_fallback`: Some(leer) = bewusst keiner.
     pub upstream: Option<String>,
     pub upstream_fallback: Option<Vec<String>>,

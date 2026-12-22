@@ -2004,6 +2004,45 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             }
             go("/security")
         }
+        (Method::POST, "/security/geo") => {
+            // Ländersperre des Profils. Leer = aus. Ungültige Einträge werden still verworfen.
+            let split = |v: &str| -> Vec<String> {
+                let mut o: Vec<String> = v
+                    .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                    .map(|x| x.trim().trim_start_matches('.').to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                o.dedup();
+                o
+            };
+            let tlds: Vec<String> = split(f("tlds"))
+                .into_iter()
+                .map(|t| t.to_ascii_lowercase())
+                .filter(|t| {
+                    (2..=24).contains(&t.len())
+                        && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+                .take(40)
+                .collect();
+            let countries: Vec<String> = split(f("countries"))
+                .into_iter()
+                .map(|c| c.to_ascii_uppercase())
+                .filter(|c| crate::countries::lookup(c).is_some())
+                .take(60)
+                .collect();
+            let _ = app.store.update(|s| {
+                s.geo_blocks.retain(|g| g.profile != pid);
+                if !tlds.is_empty() || !countries.is_empty() {
+                    s.geo_blocks.push(crate::state::GeoBlock {
+                        profile: pid.clone(),
+                        tlds: tlds.clone(),
+                        countries: countries.clone(),
+                    });
+                }
+            });
+            app.apply_rules();
+            go("/security")
+        }
         (Method::GET, "/security") => security_page(&app, &pid),
         (Method::POST, "/lists/timing") => {
             let id = f("id").to_string();
@@ -3564,6 +3603,7 @@ fn security_page(app: &App, pid: &str) -> Resp {
             if on { tx("[ AN ]") } else { tx("[ AUS ]") }
         ));
     }
+    body.push_str(&geo_html(app, &st, pid));
     body.push_str(&categories_html(
         &st,
         p,
@@ -3624,6 +3664,35 @@ fn safesearch_html(p: &crate::state::Profile) -> String {
         opt(0, "aus"),
         opt(1, tx("moderat")),
         opt(2, tx("streng")), t1 = tx("YouTube"), t2 = tx("Eingeschränkter Modus. Moderat blendet viel Unpassendes aus, streng noch mehr."), t3 = tx("YouTube")
+    ));
+    o
+}
+
+/// Ländersperre je Profil: nach Endung (greift sofort) und nach Serverstandort (braucht die Standort-Datenbank).
+fn geo_html(app: &App, st: &crate::state::State, pid: &str) -> String {
+    let g = st.geo_blocks.iter().find(|g| g.profile == pid);
+    let tlds = g.map(|g| g.tlds.join(", ")).unwrap_or_default();
+    let cc = g.map(|g| g.countries.join(", ")).unwrap_or_default();
+    let mut o = txh(
+        "<h2>Länder sperren</h2><p class=\"mute\">Standardmäßig aus. <b>Nach Endung</b> sperrt Namen wie shop.ru sofort, ohne Datenbank. <b>Nach Serverstandort</b> sperrt Namen, deren Antwortadresse in einem der Länder liegt, auch wenn der Name auf .com endet. Das prüft Ostrich erst nach der Auflösung und für dieses Profil bei jeder Antwort, auch aus dem Cache. Allow-Regeln gewinnen. Im Log steht „Land: RU“ bzw. „Land: .ru“. Der Standort einer Adresse ist nur eine Schätzung, und viele Dienste (Cloud, CDN) laufen in den USA oder Irland.</p>",
+    );
+    let risky = |v: &str| {
+        v.split(',')
+            .any(|c| matches!(c.trim(), "US" | "IE" | "us" | "ie"))
+    };
+    if risky(&cc) || risky(&tlds) {
+        o.push_str(&txh("<p class=\"notice\">Achtung: USA und Irland zu sperren trifft sehr viele normale Dienste (Cloud, CDN, Konten von Apple, Google, Meta). Rechne mit kaputten Apps.</p>"));
+    }
+    if !cc.is_empty() && !(app.geo.enabled() && app.geo.loaded()) {
+        o.push_str(&txh("<p class=\"notice\">Die Sperre nach Serverstandort wirkt erst, wenn die Standort-Datenbank geladen ist (Einstellungen, Karte an; rund 130 MB). Bis dahin gilt nur die Sperre nach Endung.</p>"));
+    }
+    o.push_str(&format!(
+        "<form method=\"post\" action=\"/security/geo\" class=\"tm\"><label>{t1}<input name=\"tlds\" value=\"{}\" placeholder=\"ru, cn\" autocomplete=\"off\"></label><label>{t2}<input name=\"countries\" value=\"{}\" placeholder=\"RU, CN\" autocomplete=\"off\"></label><button class=\"mini\">{t3}</button></form>",
+        esc(&tlds),
+        esc(&cc),
+        t1 = tx("Endungen"),
+        t2 = tx("Serverstandort (Ländercodes)"),
+        t3 = tx("[ Speichern ]"),
     ));
     o
 }

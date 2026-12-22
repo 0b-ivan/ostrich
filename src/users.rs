@@ -47,6 +47,7 @@ const ALLOWED: &[&str] = &[
     "/recs/keep",
     "/recs/explain",
     "/recs/list",
+    "/security/geo",
     "/recs/trial",
     "/recs/trial/keep",
     "/recs/trial/undo",

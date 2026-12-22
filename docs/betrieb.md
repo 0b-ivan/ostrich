@@ -144,6 +144,15 @@ Ostrich schlägt jedem Nutzer vor, welche durchgelassenen Domains er blocken sol
 
 ![Block-Empfehlungen am Desktop](img/block-empfehlungen.png)
 
+## Ländersperre
+
+Pro Profil unter Sicherheit, standardmäßig aus. Zwei Wege, die sich ergänzen:
+
+- **Nach Endung** (`ru`, `cn`): sperrt Namen wie `shop.ru` sofort, ohne Datenbank. Das ist ein Namenstreffer wie eine Liste.
+- **Nach Serverstandort** (`RU`, `CN`): sperrt Namen, deren Antwortadresse laut Standort-Datenbank in einem der Länder liegt, auch wenn der Name auf `.com` endet. Das geht erst nach der Auflösung. Ostrich prüft es für das Profil bei jeder Auslieferung, auch bei Cache-Treffern. Der gemeinsame Cache bleibt unverändert, andere Profile bekommen dieselbe Antwort wie vorher. Die Standort-Datenbank (rund 130 MB) gibt es nur, wenn die Karte an ist. Ohne sie wirkt nur die Sperre nach Endung, die Oberfläche sagt das.
+
+Allow-Regeln gewinnen immer. Im Log steht „Land: .ru“ bzw. „Land: RU“. Der Standort einer Adresse ist eine Schätzung, und viele normale Dienste laufen in den USA oder Irland. Wer sie sperrt, bekommt eine Warnung und muss mit kaputten Apps rechnen.
+
 ## Eigener Resolver (Unbound)
 
 Standardmäßig fragt Ostrich einen DoH-Anbieter (Quad9), der jede Domain sieht. Die Compose-Datei startet deshalb zusätzlich Unbound, einen lokalen rekursiven Resolver mit DNSSEC. Er lauscht nur auf `127.0.0.1:5335`, die Konfiguration liegt in `deploy/unbound/unbound.conf`.

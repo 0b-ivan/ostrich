@@ -1181,3 +1181,13 @@ Sperren auf Probe für „{0}“	Trial blocks for “{0}”
 [ Doch dauerhaft blocken ]	[ Block permanently after all ]
 [ Liste einschalten ]	[ Turn list on ]
 [ Zurücknehmen ]	[ Undo ]
+Achtung: USA und Irland zu sperren trifft sehr viele normale Dienste (Cloud, CDN, Konten von Apple, Google, Meta). Rechne mit kaputten Apps.	Warning: blocking the USA and Ireland hits a great many normal services (cloud, CDN, Apple, Google and Meta accounts). Expect broken apps.
+Die Sperre nach Serverstandort wirkt erst, wenn die Standort-Datenbank geladen ist (Einstellungen, Karte an; rund 130 MB). Bis dahin gilt nur die Sperre nach Endung.	The block by server location only takes effect once the location database is loaded (Settings, map on; about 130 MB). Until then only the block by ending applies.
+Endungen	Endings
+Länder sperren	Block countries
+Nach Endung	By ending
+Nach Serverstandort	By server location
+Serverstandort (Ländercodes)	Server location (country codes)
+Standardmäßig aus.	Off by default.
+sperrt Namen wie shop.ru sofort, ohne Datenbank.	blocks names like shop.ru right away, without a database.
+sperrt Namen, deren Antwortadresse in einem der Länder liegt, auch wenn der Name auf .com endet. Das prüft Ostrich erst nach der Auflösung und für dieses Profil bei jeder Antwort, auch aus dem Cache. Allow-Regeln gewinnen. Im Log steht „Land: RU“ bzw. „Land: .ru“. Der Standort einer Adresse ist nur eine Schätzung, und viele Dienste (Cloud, CDN) laufen in den USA oder Irland.	blocks names whose answer address lies in one of the countries, even if the name ends in .com. Ostrich checks this only after resolution and, for this profile, on every answer, including cached ones. Allow rules win. The log says “Land: RU” or “Land: .ru”. The location of an address is only an estimate, and many services (cloud, CDN) run in the USA or Ireland.

@@ -147,6 +147,15 @@ Ostrich suggests to every user which allowed domains they should block. A sugges
 
 ![Block suggestions on the desktop](../img/en/block-empfehlungen.png)
 
+## Country blocking
+
+Per profile under Security, off by default. Two ways that complement each other:
+
+- **By ending** (`ru`, `cn`): blocks names like `shop.ru` right away, no database needed. It is a name match like a list.
+- **By server location** (`RU`, `CN`): blocks names whose answer address lies in one of the countries according to the location database, even if the name ends in `.com`. This can only happen after resolution. Ostrich checks it for the profile on every delivery, including cache hits. The shared cache stays unchanged, other profiles get the same answer as before. The location database (about 130 MB) only exists when the map is on. Without it only the block by ending works, and the interface says so.
+
+Allow rules always win. The log says “Land: .ru” or “Land: RU”. The location of an address is an estimate, and many normal services run in the USA or Ireland. Blocking them shows a warning and will break apps.
+
 ## Own resolver (Unbound)
 
 By default Ostrich asks a DoH provider (Quad9) that sees every domain. The Compose file therefore also starts Unbound, a local recursive resolver with DNSSEC. It only listens on `127.0.0.1:5335`, its configuration is in `deploy/unbound/unbound.conf`.

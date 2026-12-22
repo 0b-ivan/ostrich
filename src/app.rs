@@ -86,6 +86,21 @@ pub fn build_filter(st: &State, p: &Profile, sets: &SetCache) -> Filter {
             f.add_shared(set.clone(), &l.name);
         }
     }
+    if let Some(g) = st.geo_blocks.iter().find(|g| g.profile == p.id) {
+        // Endungen sind ein Namenstreffer wie jede Liste: Allow-Regeln gewinnen, das Log nennt „Land: .ru“.
+        for t in &g.tlds {
+            let mut set = DomainSet::new();
+            set.insert(t);
+            set.finish();
+            f.timed.push(Timed {
+                label: format!("Land: .{t}").into(),
+                set: Arc::new(set),
+                kind: Kind::Sonstige,
+                window: None,
+                invert: false,
+            });
+        }
+    }
     for id in &p.services {
         if let Some(sv) = crate::catalog::service(id) {
             let (window, invert) = window_for(st, p, id);
@@ -140,6 +155,17 @@ pub fn compile_profiles(
         };
         let mut c = Compiled::new(build_filter(st, p, sets), p.safesearch, policy);
         c.id = p.id.clone();
+        c.geo = st
+            .geo_blocks
+            .iter()
+            .find(|g| g.profile == p.id)
+            .map(|g| {
+                g.countries
+                    .iter()
+                    .filter_map(|c| <[u8; 2]>::try_from(c.as_bytes()).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
         c.upstream = p.upstream.as_deref().and_then(crate::views::preset_choice);
         c.fallback = p
             .upstream_fallback
@@ -245,6 +271,29 @@ mod tests {
     use super::*;
     use crate::filter::Verdict;
     use crate::state::{Rule, Schedule, Timing};
+
+    #[test]
+    fn endungssperre_mit_allow_vorrang() {
+        let mut st = State::default();
+        st.profile_mut("standard").rules.push(Rule {
+            kind: RuleKind::Allow,
+            pattern: "gut.ru".into(),
+        });
+        st.geo_blocks.push(crate::state::GeoBlock {
+            profile: "standard".into(),
+            tlds: vec!["ru".into()],
+            countries: vec!["RU".into()],
+        });
+        let p = st.profile("standard").clone();
+        let f = build_filter(&st, &p, &SetCache::new());
+        assert_eq!(f.check("shop.ru"), Verdict::Listed);
+        assert_eq!(f.block_label("shop.ru").as_deref(), Some("Land: .ru"));
+        assert_eq!(f.check("gut.ru"), Verdict::Allowed);
+        assert_eq!(f.check("shop.ruhr.de"), Verdict::Pass);
+        assert_eq!(f.check("example.com"), Verdict::Pass);
+        let c = compile_profiles(&st, &SetCache::new(), true, &[]);
+        assert_eq!(c.get("standard").geo, vec![*b"RU"]);
+    }
 
     #[test]
     fn kategorie_ueber_den_wochenwechsel() {
