@@ -5,6 +5,8 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.17.0] - 2026-12-21
+
 ### Hinzugefügt
 - Block-Empfehlungen für alle Nutzer: Unter „Meldungen“ (Glocke) schlägt Ostrich je Profil Domains vor, die ein Gerät mindestens 3-mal aufgerufen hat, die durchgelassen wurden und laut Dienste-Datenbank (companiesdb) zu Werbung, Webanalyse, Telemetrie oder App-Analyse gehören, mit Firma, Zweck, Aufrufen und Gerät. „Blocken“ trägt eine Sperre in genau dieses Profil ein, „Behalten“ merkt sich die Ablehnung (eigene Grenze von 500 gemerkten Ablehnungen, die ältesten fallen heraus). Jeder sieht nur Vorschläge für die eigenen Profile aus den eigenen Geräten, Kinderprofile bekommen keine. Neue Adressen: `POST /recs/block`, `POST /recs/keep`. Ohne Log oder ohne Dienste-Datenbank gibt es keine Vorschläge. Die Unbound-Empfehlung je Profil gab es für Nutzer schon, sie bleibt unverändert.
 - KI: „Schlüssel testen“ auf der Seite KI fragt bei OpenRouter `GET /key` und zeigt Name, Verbrauch und Restguthaben, bei Ablehnung den Grund des Anbieters (zum Beispiel HTTP 401 „User not found“ = Schlüssel ungültig oder ohne Konto). Bei anderen Anbietern wird die Modellliste mit dem Schlüssel abgefragt.
@@ -18,6 +20,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ### Behoben
 - Profil-Auswahl in der Geräte-Tabelle: kein grauer Tipp-Kasten mehr auf Touch-Geräten, Auswahlliste im Panel-Stil, Fokusrahmen liegt innen statt als Kasten um die Zeile.
+
+### Wichtig beim Update
+- Keine Schema-Änderung. Beim Wiederholen eines Fehlers wartet die KI weiter 1, 10, 60 Minuten; „Jetzt einordnen“ und ein neu gespeicherter Schlüssel heben die Wartezeit auf. Fehler und Erfolge der KI stehen im Container-Log (`docker compose logs ostrich | grep 'ki:'`).
 
 ## [0.16.0] - 2026-12-21
 
