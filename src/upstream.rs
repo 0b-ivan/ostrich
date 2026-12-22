@@ -491,14 +491,31 @@ fn private_ip(ip: std::net::IpAddr) -> bool {
                 || v.is_link_local()
                 || v.is_unspecified()
                 || v.is_broadcast()
+                || v.octets()[0] == 0 // 0.0.0.0/8
+                || v.is_multicast()
+                || v.octets()[0] >= 240 // 240.0.0.0/4, reserviert
                 || (v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64) // 100.64.0.0/10
+                || (v.octets()[0] == 192 && v.octets()[1] == 0 && v.octets()[2] == 0) // 192.0.0.0/24
+                || (v.octets()[0] == 198 && (v.octets()[1] & 0xfe) == 18) // 198.18.0.0/15
         }
         std::net::IpAddr::V6(v) => {
             if let Some(m) = v.to_ipv4_mapped() {
                 return private_ip(std::net::IpAddr::V4(m));
             }
+            let g = v.segments();
+            // NAT64 (64:ff9b::/96) und 6to4 (2002::/16) tragen eine IPv4-Adresse: dieselbe Prüfung.
+            let embedded = |a: u16, b: u16| {
+                std::net::Ipv4Addr::new((a >> 8) as u8, a as u8, (b >> 8) as u8, b as u8)
+            };
+            if g[0] == 0x64 && g[1] == 0xff9b && g[2..6] == [0; 4] {
+                return private_ip(std::net::IpAddr::V4(embedded(g[6], g[7])));
+            }
+            if g[0] == 0x2002 {
+                return private_ip(std::net::IpAddr::V4(embedded(g[1], g[2])));
+            }
             v.is_loopback()
                 || v.is_unspecified()
+                || v.is_multicast()
                 || (v.segments()[0] & 0xfe00) == 0xfc00
                 || (v.segments()[0] & 0xffc0) == 0xfe80
         }
@@ -714,6 +731,41 @@ pub async fn fetch_to_file(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_adressen_inkl_eingebetteter_v4() {
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        for a in [
+            "0.1.2.3",
+            "127.0.0.1",
+            "10.0.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "192.0.0.8",
+            "198.19.0.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "ff02::1",
+            "fd00::1",
+            "fe80::1",
+            "64:ff9b::a9fe:a9fe",
+            "2002:a9fe:a9fe::1",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(private_ip(ip(a)), "{a} muss privat sein");
+        }
+        for a in [
+            "1.1.1.1",
+            "9.9.9.9",
+            "8.8.8.8",
+            "2606:4700::1111",
+            "64:ff9b::808:808",
+            "2002:808:808::1",
+        ] {
+            assert!(!private_ip(ip(a)), "{a} ist öffentlich");
+        }
+    }
+
     use super::*;
 
     #[derive(Default)]

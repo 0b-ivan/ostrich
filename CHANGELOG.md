@@ -5,6 +5,12 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.18.1] - 2026-12-22
+
+### Behoben
+- Regeln und eigene Listen hatten keine Obergrenze. Ein Mitglied konnte beliebig viele Regeln und Listen anlegen und so Zustand, Speicher und jede Neuberechnung des Filters aufblähen (jede Liste darf bis 256 MB laden). Jetzt gelten höchstens 5000 Regeln und 50 eigene Listen je Profil, für Mitglieder höchstens 5 eigene Listen (Kategorien zählen nicht mit). Dasselbe gilt für „Blocken“ und „24 h testen“ bei Block-Empfehlungen.
+- Die Prüfung auf private Adressen (Schutz vor SSRF bei Listen- und Upstream-Adressen von Mitgliedern) kannte `0.0.0.0/8`, Multicast, `192.0.0.0/24`, `198.18.0.0/15` und reservierte Bereiche nicht, und sie erkannte IPv4-Adressen in NAT64 (`64:ff9b::/96`) und 6to4 (`2002::/16`) nicht.
+
 ## [0.18.0] - 2026-12-22
 
 ### Hinzugefügt

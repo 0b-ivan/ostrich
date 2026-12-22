@@ -514,6 +514,19 @@ fn cookie_named(req: &Request<Incoming>, name: &str) -> Option<String> {
 }
 
 /// Same-Origin-Prüfung für POST (CSRF): Origin muss zum Host passen.
+/// So viele Regeln und eigene Listen darf ein Profil höchstens haben (wie beim Import). Ohne Grenze kann ein
+/// Mitglied den Zustand und jede Neuberechnung beliebig aufblähen. Mitglieder bekommen weniger eigene Listen,
+/// weil jede Liste bis zu 256 MB laden darf.
+const MAX_RULES: usize = 5000;
+const MAX_LISTS: usize = 50;
+const MAX_LISTS_MEMBER: usize = 5;
+
+/// Wäre eine neue Regel für `pattern` über der Grenze? (Eine bestehende Regel zu ändern ist immer erlaubt.)
+fn rules_full(st: &crate::state::State, pid: &str, pattern: &str) -> bool {
+    let r = &st.profile(pid).rules;
+    r.len() >= MAX_RULES && !r.iter().any(|x| x.pattern == pattern)
+}
+
 fn same_origin(req: &Request<Incoming>) -> bool {
     if req
         .headers()
@@ -1772,6 +1785,9 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             let Some(p) = normalize_pattern(f("domain")) else {
                 return go("/rules?fehler=domain");
             };
+            if rules_full(&app.store.snapshot(), &pid, &p) {
+                return go("/rules?fehler=voll");
+            }
             let _ = app.store.update(|s| {
                 if !s.profile_mut(&pid).rules.iter().any(|r| r.pattern == p) {
                     s.profile_mut(&pid).rules.push(Rule {
@@ -1795,6 +1811,9 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             let Some(domain) = normalize_pattern(f("domain")) else {
                 return redirect("/notices", None);
             };
+            if path == "/recs/block" && rules_full(&app.store.snapshot(), &pid, &domain) {
+                return redirect("/notices", None);
+            }
             if path == "/recs/block" {
                 let _ = app.store.update(|s| {
                     let rules = &mut s.profile_mut(&pid).rules;
@@ -1823,6 +1842,9 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
                 return redirect("/notices", None);
             };
             let now = now_secs();
+            if path == "/recs/trial" && rules_full(&app.store.snapshot(), &pid, &domain) {
+                return redirect("/notices", None);
+            }
             let _ = app.store.update(|s| match path.as_str() {
                 "/recs/trial" => {
                     crate::trial::start(s, &pid, &domain, now);
@@ -1894,6 +1916,14 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             // und keine internen Adressen (Server als Sprungbrett benutzen).
             if who.is_some() && crate::upstream::validate_public(&url, 500).await.is_err() {
                 return go("/lists?fehler=adresse");
+            }
+            let max_lists = if who.is_some() { MAX_LISTS_MEMBER } else { MAX_LISTS };
+            {
+                let st = app.store.snapshot();
+                let l = &st.profile(&pid).lists;
+                if l.len() >= max_lists && !l.iter().any(|x| x.url == url) {
+                    return go("/lists?fehler=voll");
+                }
             }
             let _ = app.store.update(|s| {
                 if !s.profile_mut(&pid).lists.iter().any(|l| l.url == url) {
@@ -3333,7 +3363,11 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
     let mut body = txh(
         "<div class=\"row\"><h1>Regeln</h1></div><p class=\"mute\">Erlauben gewinnt vor Blocken, Blocken vor den Listen. Gilt auch für Subdomains.</p>",
     );
-    if fehler.is_some() {
+    if fehler == Some("voll") {
+        body.push_str(&txh(
+            "<p class=\"notice\">Zu viele Regeln in diesem Profil. Erst einige entfernen.</p>",
+        ));
+    } else if fehler.is_some() {
         body.push_str(&txh(
             "<p class=\"notice\">Das ist keine gültige Domain (Beispiel: ads.example.com).</p>",
         ));
@@ -3782,6 +3816,11 @@ fn lists_page(app: &App, pid: &str, bad_time: bool, fehler: Option<&str>) -> Res
                 "<p class=\"notice\">Nur öffentliche https-Adressen sind erlaubt.</p>",
             ));
         }
+        Some("voll") => {
+            body.push_str(&txh(
+                "<p class=\"notice\">Zu viele eigene Listen in diesem Profil. Erst eine entfernen.</p>",
+            ));
+        }
         _ => {}
     }
     let cats = categories_html(
@@ -3872,6 +3911,22 @@ pub async fn serve(listener: TcpListener, app: Arc<App>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regelgrenze_gilt_nur_fuer_neue_regeln() {
+        let mut st = crate::state::State::default();
+        let id = st.profile("x").id.clone();
+        assert!(!rules_full(&st, &id, "a.com"));
+        for i in 0..MAX_RULES {
+            st.profile_mut(&id).rules.push(crate::state::Rule {
+                kind: crate::state::RuleKind::Deny,
+                pattern: format!("d{i}.com"),
+            });
+        }
+        assert!(rules_full(&st, &id, "neu.com"));
+        // Eine vorhandene Regel ändern bleibt möglich.
+        assert!(!rules_full(&st, &id, "d7.com"));
+    }
     #[test]
     fn forms() {
         let f = parse_form("domain=a%2Eb.com&kind=deny&x=%zz&u=%C3%A4+b&y=%4");
