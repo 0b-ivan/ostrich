@@ -502,8 +502,43 @@ async fn setup_link(app: &App, rest: &str, query: &HashMap<String, String>, ua: 
     r
 }
 
+/// Über https (Proxy meldet es) heißt das Cookie `__Host-ostrich_session`: Der Browser erzwingt dann `Secure`
+/// und `Path=/` und lässt es von keiner Unterdomäne setzen. Ohne https (lokaler Notzugang über http) bleibt der
+/// alte Name, sonst nähme der Browser das Cookie nicht an.
+const SESSION_COOKIE: &str = "ostrich_session";
+const SESSION_COOKIE_HOST: &str = "__Host-ostrich_session";
+
+/// `Set-Cookie`-Wert für eine neue Sitzung.
+fn session_cookie(token: &str, secure: bool) -> String {
+    if secure {
+        format!(
+            "{SESSION_COOKIE_HOST}={token}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict; Secure"
+        )
+    } else {
+        format!("{SESSION_COOKIE}={token}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict")
+    }
+}
+
+/// `Set-Cookie`-Wert, der das Sitzungscookie löscht.
+fn clear_session_cookie(secure: bool) -> String {
+    if secure {
+        format!("{SESSION_COOKIE_HOST}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure")
+    } else {
+        format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+    }
+}
+
+/// Alle Sitzungstoken der Anfrage, das mit `__Host-` zuerst. Beim Abmelden werden alle beendet, damit ein alter
+/// Cookie ohne Präfix nach dem Löschen des neuen nicht weiter gilt.
+fn cookie_tokens(req: &Request<Incoming>) -> Vec<String> {
+    [SESSION_COOKIE_HOST, SESSION_COOKIE]
+        .iter()
+        .filter_map(|n| cookie_named(req, n))
+        .collect()
+}
+
 fn cookie_token(req: &Request<Incoming>) -> Option<String> {
-    cookie_named(req, "ostrich_session")
+    cookie_tokens(req).into_iter().next()
 }
 
 fn cookie_named(req: &Request<Incoming>, name: &str) -> Option<String> {
@@ -513,7 +548,6 @@ fn cookie_named(req: &Request<Incoming>, name: &str) -> Option<String> {
         .find_map(|p| p.trim().strip_prefix(prefix.as_str()).map(str::to_string))
 }
 
-/// Same-Origin-Prüfung für POST (CSRF): Origin muss zum Host passen.
 /// So viele Regeln und eigene Listen darf ein Profil höchstens haben (wie beim Import). Ohne Grenze kann ein
 /// Mitglied den Zustand und jede Neuberechnung beliebig aufblähen. Mitglieder bekommen weniger eigene Listen,
 /// weil jede Liste bis zu 256 MB laden darf.
@@ -527,6 +561,7 @@ fn rules_full(st: &crate::state::State, pid: &str, pattern: &str) -> bool {
     r.len() >= MAX_RULES && !r.iter().any(|x| x.pattern == pattern)
 }
 
+/// Same-Origin-Prüfung für POST (CSRF): Origin muss zum Host passen.
 fn same_origin(req: &Request<Incoming>) -> bool {
     if req
         .headers()
@@ -794,6 +829,8 @@ struct Ctx<'a> {
     /// `None` = Admin, sonst die Kennung des Mitglieds.
     who: &'a Option<String>,
     token: &'a Option<String>,
+    /// Alle Sitzungstoken der Anfrage (siehe `cookie_tokens`).
+    tokens: &'a [String],
     /// Profil der Seite (leer, wenn ein Mitglied keins hat).
     pid: &'a str,
     login_ctx: &'a LoginCtx,
@@ -940,6 +977,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
     }
     let query = parse_form(req.uri().query().unwrap_or(""));
     let token = cookie_token(&req);
+    let tokens = cookie_tokens(&req);
     // Seite, von der der Sprachwechsel kam (nur der Pfad, nie eine fremde Adresse).
     let req_referer: Option<String> = req
         .headers()
@@ -1116,6 +1154,7 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
         form: &form,
         who: &who,
         token: &token,
+        tokens: &tokens,
         pid: &pid,
         login_ctx: &login_ctx,
     };
@@ -1423,13 +1462,7 @@ async fn login(app: &App, method: &Method, form: &HashMap<String, String>, ctx: 
         if let Some(who) = authenticate(app, name, pw).await {
             clear_fails(&ctx.client);
             let t = app.sessions.create(now_secs(), who);
-            return redirect(
-                "/start",
-                Some(format!(
-                    "ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{}",
-                    if ctx.secure { "; Secure" } else { "" }
-                )),
-            );
+            return redirect("/start", Some(session_cookie(&t, ctx.secure)));
         }
         note_fail(&ctx.client, now_secs());
         // Bremst Raten, bei vielen Fehlversuchen von vielen Adressen stärker.
@@ -2474,6 +2507,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sitzungscookie_mit_host_praefix_nur_ueber_https() {
+        let c = session_cookie("abc", true);
+        // `__Host-` verlangt Secure, Path=/ und kein Domain-Attribut.
+        assert!(c.starts_with("__Host-ostrich_session=abc;"));
+        assert!(c.contains("; Secure") && c.contains("Path=/") && !c.contains("Domain"));
+        // Lokaler Notzugang über http: alter Name ohne Secure, sonst nähme der Browser das Cookie nicht an.
+        let c = session_cookie("abc", false);
+        assert!(c.starts_with("ostrich_session=abc;") && !c.contains("Secure"));
+        assert!(clear_session_cookie(true).starts_with("__Host-ostrich_session=;"));
+        assert!(clear_session_cookie(false).contains("Max-Age=0"));
+    }
+
+    #[test]
     fn regelgrenze_gilt_nur_fuer_neue_regeln() {
         let mut st = crate::state::State::default();
         let id = st.profile("x").id.clone();
@@ -2618,7 +2664,7 @@ async fn oidc_route(
         "<meta http-equiv=\"refresh\" content=\"0;url=/start\">",
     );
     for c in [
-        format!("ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{secure}"),
+        session_cookie(&t, ctx.secure),
         format!("ostrich_oidc=; Path=/login/oidc; Max-Age=0; HttpOnly; SameSite=Lax{secure}"),
     ] {
         r.headers_mut().append("set-cookie", c.parse().unwrap());

@@ -214,6 +214,20 @@ impl App {
     /// auch wenn mehrere Profile sie nutzen.
     pub async fn reload_lists(&self) {
         let st = self.store.snapshot();
+        // Adressen, die nur Mitglieder eingetragen haben (frei wählbar, also nicht vertrauenswürdig). Alles, was
+        // auch der Admin oder die Kategorien-Datenbank nennt, gilt als vertrauenswürdig.
+        let mut trusted: std::collections::HashSet<String> = Default::default();
+        for p in &st.profiles {
+            if p.owner.is_none() {
+                trusted.extend(p.lists.iter().map(|l| l.url.clone()));
+            }
+            trusted.extend(
+                crate::catalog::as_lists(&p.categories)
+                    .into_iter()
+                    .map(|l| l.url),
+            );
+        }
+        let public = crate::upstream::public_client();
         let mut wanted: Vec<ListSrc> = Vec::new();
         let mut add = |l: ListSrc| {
             if !wanted.iter().any(|w| w.url == l.url) {
@@ -243,9 +257,18 @@ impl App {
         let mut sets = SetCache::new();
         let mut report = Vec::new();
         for l in wanted {
-            let (set, r) =
-                crate::lists::load_set(&self.cfg.data_dir, &self.client, std::slice::from_ref(&l))
-                    .await;
+            let (set, r) = crate::lists::load_set(
+                &self.cfg.data_dir,
+                &self.client,
+                (!trusted.contains(&l.url)
+                    && st
+                        .profiles
+                        .iter()
+                        .any(|p| p.owner.is_some() && p.lists.iter().any(|x| x.url == l.url)))
+                .then_some(&public),
+                std::slice::from_ref(&l),
+            )
+            .await;
             // Ausnahmelisten tauchen nicht als eigene Zeile in der Listenübersicht auf (wie bisher).
             if !l.name.starts_with("Ausnahmen: ") {
                 report.extend(r);

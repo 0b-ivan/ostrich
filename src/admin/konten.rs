@@ -189,7 +189,7 @@ pub(super) async fn route(c: &Ctx<'_>) -> Option<Resp> {
                 }
                 redirect(
                     "/login?stay=1&geloescht=1",
-                    Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()),
+                    Some(clear_session_cookie(login_ctx.secure)),
                 )
             }
             (Method::GET, "/account") => match who.as_deref() {
@@ -253,13 +253,7 @@ pub(super) async fn route(c: &Ctx<'_>) -> Option<Resp> {
                 app.sessions.drop_user(&u);
                 let t = app.sessions.create(now_secs(), Some(u));
                 drop(keep);
-                redirect(
-                    "/account?m=ok",
-                    Some(format!(
-                        "ostrich_session={t}; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict{}",
-                        if login_ctx.secure { "; Secure" } else { "" }
-                    )),
-                )
+                redirect("/account?m=ok", Some(session_cookie(&t, login_ctx.secure)))
             }
             _ => {
                 miss.store(true, std::sync::atomic::Ordering::Relaxed);
