@@ -156,6 +156,20 @@ Per profile under Security, off by default. Two ways that complement each other:
 
 Allow rules always win. The log says “Land: .ru” or “Land: RU”. The location of an address is an estimate, and many normal services run in the USA or Ireland. Blocking them shows a warning and will break apps.
 
+## Anomaly detection
+
+Fixed rules, no AI, and it **never blocks**: it only reports (bell and ntfy, kind “Unusual DNS behaviour” in the notification settings). Counting happens per device in windows of 10 minutes, in memory only. Three rules:
+
+- **Many NXDOMAIN:** at least 80 queries, half or more answered “does not exist”. Typical for malware with a domain generator, but also for broken apps.
+- **DNS tunnel:** at least 30 different names with a label of 20 characters or more under one domain. Some services (security checks, cloud storage) look exactly like this and are harmless.
+- **Outlier:** more than 8 times the device's own usual volume (at least 1000 queries). Only after one day of observation, so a new device does not stand out right away.
+
+“Device asks for a new domain” is deliberately not reported, it happens all the time. The same device and kind are reported at most every 6 hours. The baseline lives in memory only and starts over after a restart.
+
+**The first 14 days run silently.** Findings are only counted. After that Ostrich reports, and once it tells you how many findings the silent phase had. If there are many, the rules are too sensitive for your network.
+
+Who sees what: users only see findings for their own devices, with the domain. The admin sees findings for all devices, but for users who do not share their log only device name and counters, never the domain. This also applies to the ntfy message.
+
 ## Own resolver (Unbound)
 
 By default Ostrich asks a DoH provider (Quad9) that sees every domain. The Compose file therefore also starts Unbound, a local recursive resolver with DNSSEC. It only listens on `127.0.0.1:5335`, its configuration is in `deploy/unbound/unbound.conf`.

@@ -5,6 +5,20 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.18.0] - 2026-12-22
+
+### Hinzugefügt
+- Block-Empfehlungen mit Hinweis je Kategorie („Was passiert, wenn ich das blocke?“, feste Texte aus der Datenbank, ohne KI) und gespeicherten Erklärungen: „Erklären“ gibt es nur bei eingeschalteter KI und freiem Budget, die Antwort steht danach in der Datenbank für alle. Eine Erklärung läuft nach 90 Tagen ab (14 bei unsicherer KI) oder sofort, wenn sich Firma oder Kategorie ändern. Abgelaufene Erklärungen bleiben sichtbar („veraltet“) und werden nur erneuert, wenn jemand die Meldungen ansieht und die KI benutzt werden darf (höchstens 3 je Ansicht). Der Admin kann mit „Neu erklären“ eine neue anfordern. Neue Adresse: `POST /recs/explain`.
+- Listen statt Einzelsperren: Deckt eine Kategorie, die das Profil nicht nutzt, mindestens 3 und mindestens die Hälfte der empfohlenen Domains ab, steht sie oben mit einem Klick zum Einschalten (`POST /recs/list`). Gemessen wird nur an bereits geladenen Kategorien, für eine Empfehlung lädt Ostrich nichts herunter.
+- Sperre auf Probe: „24 h testen“ sperrt eine Domain für einen Tag und hebt die Sperre von selbst auf. Unter Meldungen steht die Frage, ob alles lief: dauerhaft blocken oder zurücknehmen, nach Ablauf 7 Tage lang „Doch dauerhaft blocken“ oder „Ausblenden“. Neue Adressen: `POST /recs/trial`, `/recs/trial/keep`, `/recs/trial/undo`, `/recs/trial/drop`.
+- Ländersperre pro Profil (Sicherheit, standardmäßig aus): nach Endung (`ru`, `cn`, wirkt sofort) und nach Serverstandort der Antwortadresse (braucht die Standort-Datenbank der Karte). Der Standort wird pro Profil bei jeder Auslieferung geprüft, auch bei Cache-Treffern, der gemeinsame Cache bleibt unverändert. Allow-Regeln gewinnen, im Log steht „Land: RU“ oder „Land: .ru“, bei USA und Irland warnt die Oberfläche. Neue Adresse: `POST /security/geo`.
+- Anomalie-Erkennung mit festen Regeln (viele NXDOMAIN, DNS-Tunnel-Muster, Ausreißer gegenüber dem eigenen Normal). Sie blockt nie und meldet nur per Glocke und ntfy (neue Art „Auffälliges DNS-Verhalten“). Die ersten 14 Tage laufen still, danach steht einmal, wie viele Funde es gab. Nutzer sehen nur eigene Geräte, der Admin bei Nutzern ohne Log-Freigabe nur Gerätename und Zähler, keine Domain.
+
+### Wichtig beim Update
+- Keine Schema-Änderung. Neue Einstellungen (Sperren auf Probe, Ländersperren, Funde) liegen in den bestehenden Einstellungen und fehlen in älteren Sicherungen einfach.
+- Die Anomalie-Erkennung startet beim ersten Lauf nach dem Update und meldet frühestens nach 14 Tagen.
+- Erklärungen liegen in `data/services/ai.db` (neue Tabelle `ai_explain`, wird beim Start angelegt).
+
 ## [0.17.1] - 2026-12-22
 
 ### Geändert

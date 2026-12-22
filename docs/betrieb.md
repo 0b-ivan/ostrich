@@ -153,6 +153,20 @@ Pro Profil unter Sicherheit, standardmäßig aus. Zwei Wege, die sich ergänzen:
 
 Allow-Regeln gewinnen immer. Im Log steht „Land: .ru“ bzw. „Land: RU“. Der Standort einer Adresse ist eine Schätzung, und viele normale Dienste laufen in den USA oder Irland. Wer sie sperrt, bekommt eine Warnung und muss mit kaputten Apps rechnen.
 
+## Anomalie-Erkennung
+
+Feste Regeln, keine KI, und sie **blockt nie**: Sie meldet nur (Glocke und ntfy, Art „Auffälliges DNS-Verhalten“ in den Benachrichtigungen). Gezählt wird pro Gerät in Fenstern von 10 Minuten, nur im Arbeitsspeicher. Drei Regeln:
+
+- **Viele NXDOMAIN:** mindestens 80 Anfragen, die Hälfte oder mehr „gibt es nicht“. Typisch für Schadprogramme mit Domain-Generator, aber auch für kaputte Apps.
+- **DNS-Tunnel:** mindestens 30 verschiedene Namen mit einer Label von 20 Zeichen oder mehr unter einer Domain. Manche Dienste (Sicherheitsprüfung, Cloud-Speicher) sehen genauso aus und sind harmlos.
+- **Ausreißer:** mehr als das 8-Fache der eigenen üblichen Menge des Geräts (mindestens 1000 Anfragen). Erst ab einem Tag Beobachtung, damit ein neues Gerät nicht sofort auffällt.
+
+„Gerät fragt eine neue Domain“ wird bewusst nicht gemeldet, das passiert ständig. Dasselbe Gerät und dieselbe Art melden höchstens alle 6 Stunden. Die Basislinie liegt nur im Arbeitsspeicher und beginnt nach einem Neustart neu.
+
+**Die ersten 14 Tage laufen still.** Funde werden nur gezählt. Danach meldet Ostrich, und einmal steht da, wie viele Funde es in der stillen Phase gab. Sind es viele, sind die Regeln für dein Netz zu empfindlich.
+
+Wer sieht was: Nutzer sehen nur Funde ihrer eigenen Geräte, mit Domain. Der Admin sieht Funde aller Geräte, bei Nutzern ohne Log-Freigabe aber nur Gerätename und Zähler, nie die Domain. Das gilt auch für die ntfy-Meldung.
+
 ## Eigener Resolver (Unbound)
 
 Standardmäßig fragt Ostrich einen DoH-Anbieter (Quad9), der jede Domain sieht. Die Compose-Datei startet deshalb zusätzlich Unbound, einen lokalen rekursiven Resolver mit DNSSEC. Er lauscht nur auf `127.0.0.1:5335`, die Konfiguration liegt in `deploy/unbound/unbound.conf`.
