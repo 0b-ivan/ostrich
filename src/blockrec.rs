@@ -110,6 +110,10 @@ pub fn scan(
         };
         if covered(&p.rules, &domain)
             || st.dismissed.contains(&kept_id(&p.id, &domain))
+            || st
+                .trials
+                .iter()
+                .any(|t| t.profile == p.id && t.pattern == domain)
             || handled(&p.id, &e.qname)
             || handled(&p.id, &domain)
         {
@@ -147,20 +151,61 @@ pub fn scan(
 
 /// Vorschläge für den Anfragenden: ein Nutzer für seine Profile, der Admin für seine eigenen (und die seines
 /// SSO-Kontos). Fremde Profile kommen nie vor.
+pub fn owners_for(member: Option<&str>) -> Vec<Option<String>> {
+    match member {
+        Some(u) => vec![Some(u.to_string())],
+        None => std::iter::once(None)
+            .chain(crate::admin::me().map(Some))
+            .collect(),
+    }
+}
+
 pub fn for_requester(app: &App, member: Option<&str>) -> Vec<Rec> {
     let st = app.store.snapshot();
-    let me = crate::admin::me();
-    let owners: Vec<Option<&str>> = match member {
-        Some(u) => vec![Some(u)],
-        None => std::iter::once(None)
-            .chain(me.as_deref().map(Some))
-            .collect(),
-    };
+    let owned = owners_for(member);
+    let owners: Vec<Option<&str>> = owned.iter().map(Option::as_deref).collect();
     let events = app.log.recent(usize::MAX);
     let profiles = app.profiles.load();
     scan(&st, &events, &app.svc, &owners, &|pid, name| {
         profiles.get(pid).filter.handles(name)
     })
+}
+
+/// Eine Liste (Kategorie), die ein Profil noch nicht nutzt und die viele der empfohlenen Domains schon abdecken würde.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRec {
+    pub category: &'static str,
+    pub name: &'static str,
+    pub covered: usize,
+    pub total: usize,
+}
+
+/// Mindestzahl abgedeckter Domains, damit eine Liste statt Einzeldomains vorgeschlagen wird.
+pub const LIST_MIN: usize = 3;
+
+/// Beste Kategorie, die das Profil nicht eingeschaltet hat und deren Menge schon geladen ist (weil ein anderes Profil
+/// sie nutzt), gemessen an den empfohlenen Domains des Profils: mindestens [`LIST_MIN`] und mindestens die Hälfte.
+/// Nicht geladene Listen lassen sich nicht messen, Ostrich lädt für eine Empfehlung nichts herunter.
+pub fn best_list(
+    profile: &crate::state::Profile,
+    recs: &[&Rec],
+    sets: &HashMap<String, std::sync::Arc<crate::filter::DomainSet>>,
+) -> Option<ListRec> {
+    let total = recs.len();
+    crate::catalog::CATEGORIES
+        .iter()
+        .filter(|c| !profile.categories.iter().any(|e| e == c.id))
+        .filter_map(|c| {
+            let set = sets.get(c.url)?;
+            let covered = recs.iter().filter(|r| set.matches(&r.domain)).count();
+            (covered >= LIST_MIN && covered * 2 >= total).then_some(ListRec {
+                category: c.id,
+                name: c.name,
+                covered,
+                total,
+            })
+        })
+        .max_by_key(|l| l.covered)
 }
 
 #[cfg(test)]
@@ -341,6 +386,47 @@ mod tests {
             .len(),
             1
         );
+    }
+
+    #[test]
+    fn liste_statt_einzeldomains() {
+        let rec = |d: &str| Rec {
+            profile: "anna".into(),
+            domain: d.into(),
+            company: String::new(),
+            purpose: String::new(),
+            category: 4,
+            hits: 5,
+            devices: vec![],
+        };
+        let recs = [
+            rec("a.example"),
+            rec("b.example"),
+            rec("c.example"),
+            rec("d.example"),
+        ];
+        let refs: Vec<&Rec> = recs.iter().collect();
+        let mut set = crate::filter::DomainSet::new();
+        for d in ["a.example", "b.example", "c.example"] {
+            set.insert(d);
+        }
+        set.finish();
+        let url = crate::catalog::find("werbung").unwrap().url.to_string();
+        let sets = HashMap::from([(url, std::sync::Arc::new(set))]);
+        let mut p = crate::state::Profile::default();
+        let l = best_list(&p, &refs, &sets).unwrap();
+        assert_eq!((l.category, l.covered, l.total), ("werbung", 3, 4));
+        // schon eingeschaltet: kein Vorschlag
+        p.categories = vec!["werbung".into()];
+        assert!(best_list(&p, &refs, &sets).is_none());
+        // zu wenig abgedeckt
+        p.categories.clear();
+        assert!(
+            best_list(&p, &refs[..2], &sets).is_none()
+                || best_list(&p, &refs[..2], &sets).unwrap().covered >= LIST_MIN
+        );
+        // nicht geladen: nicht messbar
+        assert!(best_list(&p, &refs, &HashMap::new()).is_none());
     }
 
     #[test]

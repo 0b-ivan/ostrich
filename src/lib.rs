@@ -65,6 +65,7 @@ pub mod sync;
 pub mod sysinfo;
 pub mod templates;
 pub mod tls;
+pub mod trial;
 pub mod tz;
 pub mod update;
 pub mod upstream;

@@ -323,8 +323,9 @@ fn profile_notices(app: &App, user: &str) -> Vec<Notice> {
 fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
     use crate::admin::esc;
     let recs = crate::blockrec::for_requester(app, member);
+    let mut out = trial_notices(app, member);
     if recs.is_empty() {
-        return vec![];
+        return out;
     }
     let st = app.store.snapshot();
     let now = crate::querylog::now_secs();
@@ -342,7 +343,7 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
             order.push(&r.profile);
         }
     }
-    order
+    out.extend(order
         .into_iter()
         .filter_map(|pid| {
             let p = st.find_profile(pid)?;
@@ -402,14 +403,32 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     _ => String::new(),
                 };
                 rows.push_str(&format!(
-                    "<div class=\"rec\" id=\"r-{d}\"><b>{d}</b><small>{what} · {n}× · {dev}</small>{effect}{expl}<div class=\"recact\"><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form><form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form>{explain_btn}</div></div>",
+                    "<div class=\"rec\" id=\"r-{d}\"><b>{d}</b><small>{what} · {n}× · {dev}</small>{effect}{expl}<div class=\"recact\"><form method=\"post\" action=\"/recs/block\">{hidden}<button class=\"btn small\">{b}</button></form><form method=\"post\" action=\"/recs/trial\">{hidden}<button class=\"btn small\">{t}</button></form><form method=\"post\" action=\"/recs/keep\">{hidden}<button class=\"btn small\">{k}</button></form>{explain_btn}</div></div>",
                     d = esc(&r.domain),
                     what = esc(&what),
                     n = r.hits,
                     dev = esc(&r.devices.join(", ")),
                     b = tx("[ Blocken ]"),
                     k = tx("[ Behalten ]"),
+                    t = tx("[ 24 h testen ]"),
                 ));
+            }
+            let sets = app.sets.lock().map(|g| g.clone()).unwrap_or_default();
+            if let Some(l) = crate::blockrec::best_list(p, &mine, &sets) {
+                rows.insert_str(
+                    0,
+                    &format!(
+                        "<div class=\"rec\"><b>{}</b><small>{}</small><div class=\"recact\"><form method=\"post\" action=\"/recs/list\"><input type=\"hidden\" name=\"id\" value=\"{}\"><input type=\"hidden\" name=\"p\" value=\"{}\"><button class=\"btn small\">{}</button></form></div></div>",
+                        esc(&txf(
+                            "Die Liste „{0}“ hätte {1} von {2} dieser Domains schon geblockt",
+                            &[&l.name, &l.covered, &l.total]
+                        )),
+                        esc(tx("Eine Liste statt einzelner Sperren: ein Klick schaltet sie für dieses Profil ein. Ausschalten geht jederzeit unter Listen.")),
+                        esc(l.category),
+                        esc(pid),
+                        tx("[ Liste einschalten ]"),
+                    ),
+                );
             }
             if usable {
                 rows.push_str(&format!(
@@ -424,6 +443,68 @@ fn block_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
                     &[&mine.len(), &p.name],
                 ),
                 text: tx("Diese Domains gehören laut Dienste-Datenbank zu Werbung, Webanalyse oder Telemetrie und wurden von deinen Geräten durchgelassen. Nichts davon ist in diesem Profil schon durch Listen, Kategorien, Dienste oder Regeln geregelt. „Blocken“ trägt die Domain samt allen Subdomains als Sperre in dieses Profil ein, „Behalten“ lässt sie durch und schlägt sie nicht noch einmal vor. Du kannst beides später unter Regeln ändern.").into(),
+                action: None,
+                dismissable: false,
+                extra: rows,
+            })
+        }));
+    out
+}
+
+/// Fragen zu Sperren auf Probe: läuft noch (dauerhaft oder zurücknehmen) oder ist beendet (doch dauerhaft oder
+/// ausblenden). Nur für Profile, die der Anfragende selbst verwaltet, Kinderprofile gehören dem Admin.
+fn trial_notices(app: &App, member: Option<&str>) -> Vec<Notice> {
+    use crate::admin::esc;
+    let st = app.store.snapshot();
+    if st.trials.is_empty() {
+        return vec![];
+    }
+    let now = crate::querylog::now_secs();
+    let owned = crate::blockrec::owners_for(member);
+    st.profiles
+        .iter()
+        .filter(|p| owned.contains(&p.owner) && !(p.kid && p.owner.is_some()))
+        .filter_map(|p| {
+            let mine: Vec<_> = st.trials.iter().filter(|t| t.profile == p.id).collect();
+            if mine.is_empty() {
+                return None;
+            }
+            let mut rows = String::new();
+            for t in &mine {
+                let hidden = format!(
+                    "<input type=\"hidden\" name=\"domain\" value=\"{}\"><input type=\"hidden\" name=\"p\" value=\"{}\">",
+                    esc(&t.pattern),
+                    esc(&p.id)
+                );
+                let form = |action: &str, label: &str| {
+                    format!(
+                        "<form method=\"post\" action=\"{action}\">{hidden}<button class=\"btn small\">{label}</button></form>"
+                    )
+                };
+                let (line, buttons) = if t.ended == 0 {
+                    let h = t.until.saturating_sub(now).div_ceil(3600);
+                    (
+                        txf("Sperre auf Probe, noch etwa {0} Std. Lief alles?", &[&h]),
+                        form("/recs/trial/keep", tx("[ Dauerhaft blocken ]"))
+                            + &form("/recs/trial/undo", tx("[ Zurücknehmen ]")),
+                    )
+                } else {
+                    (
+                        tx("Die Probesperre ist beendet, die Domain ist wieder frei. Lief alles?").to_string(),
+                        form("/recs/trial/keep", tx("[ Doch dauerhaft blocken ]"))
+                            + &form("/recs/trial/drop", tx("[ Ausblenden ]")),
+                    )
+                };
+                rows.push_str(&format!(
+                    "<div class=\"rec\"><b>{}</b><small>{}</small><div class=\"recact\">{buttons}</div></div>",
+                    esc(&t.pattern),
+                    esc(&line)
+                ));
+            }
+            Some(Notice {
+                id: format!("trial-{}", p.id),
+                title: txf("Sperren auf Probe für „{0}“", &[&p.name]),
+                text: tx("Diese Domains sind nur 24 Stunden gesperrt und werden dann von selbst wieder freigegeben, wenn du nichts tust. Ostrich sieht nur Anfragen und merkt nicht, ob eine App kaputtgeht. Sag es hier: dauerhaft blocken oder zurücknehmen.").into(),
                 action: None,
                 dismissable: false,
                 extra: rows,

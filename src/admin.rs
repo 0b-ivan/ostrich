@@ -1814,6 +1814,40 @@ async fn route_in_lang(req: Request<Incoming>, app: Arc<App>, peer: std::net::Ip
             }
             redirect("/notices", None)
         }
+        (Method::POST, "/recs/trial")
+        | (Method::POST, "/recs/trial/keep")
+        | (Method::POST, "/recs/trial/undo")
+        | (Method::POST, "/recs/trial/drop") => {
+            // Sperre auf Probe (24 Stunden) und die Antworten darauf: dauerhaft, zurücknehmen, ausblenden.
+            let Some(domain) = normalize_pattern(f("domain")) else {
+                return redirect("/notices", None);
+            };
+            let now = now_secs();
+            let _ = app.store.update(|s| match path.as_str() {
+                "/recs/trial" => {
+                    crate::trial::start(s, &pid, &domain, now);
+                }
+                "/recs/trial/keep" => crate::trial::keep(s, &pid, &domain),
+                "/recs/trial/undo" => crate::trial::undo(s, &pid, &domain),
+                _ => crate::trial::drop_entry(s, &pid, &domain),
+            });
+            app.apply_rules();
+            redirect("/notices", None)
+        }
+        (Method::POST, "/recs/list") => {
+            // Vorgeschlagene Liste (Kategorie) einschalten, nur einschalten, nie ausschalten.
+            let id = f("id").to_string();
+            if crate::catalog::find(&id).is_some() {
+                let _ = app.store.update(|s| {
+                    let p = s.profile_mut(&pid);
+                    if !p.categories.contains(&id) {
+                        p.categories.push(id.clone());
+                    }
+                });
+                app.reload_lists().await;
+            }
+            redirect("/notices", None)
+        }
         (Method::POST, "/recs/explain") => {
             // Erklärung zu einer empfohlenen Domain: nur für Domains, die dem Anfragenden gerade empfohlen werden,
             // damit niemand das KI-Budget mit beliebigen Namen verbraucht. Admin darf neu erklären lassen.

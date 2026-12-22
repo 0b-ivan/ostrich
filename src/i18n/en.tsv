@@ -1170,3 +1170,14 @@ Erklärung gespeichert.	Explanation saved.
 [ Erklären ]	[ Explain ]
 [ Neu erklären ]	[ Explain again ]
 „Erklären“ fragt die KI und sendet nur den Domainnamen mit Firma und Kategorie aus der Datenbank, nie Gerät, Nutzer oder Zeit. Die Antwort wird gespeichert und gilt für alle.	“Explain” asks the AI and sends only the domain name with company and category from the database, never device, user or time. The answer is stored and applies to everyone.
+Die Liste „{0}“ hätte {1} von {2} dieser Domains schon geblockt	The list “{0}” would already have blocked {1} of these {2} domains
+Die Probesperre ist beendet, die Domain ist wieder frei. Lief alles?	The trial block has ended and the domain is open again. Did everything work?
+Diese Domains sind nur 24 Stunden gesperrt und werden dann von selbst wieder freigegeben, wenn du nichts tust. Ostrich sieht nur Anfragen und merkt nicht, ob eine App kaputtgeht. Sag es hier: dauerhaft blocken oder zurücknehmen.	These domains are blocked for 24 hours only and are released automatically if you do nothing. Ostrich only sees queries and cannot tell whether an app breaks. Tell it here: block permanently or undo.
+Eine Liste statt einzelner Sperren: ein Klick schaltet sie für dieses Profil ein. Ausschalten geht jederzeit unter Listen.	One list instead of single blocks: one click turns it on for this profile. You can turn it off any time under Lists.
+Sperre auf Probe, noch etwa {0} Std. Lief alles?	Trial block, about {0} h left. Did everything work?
+Sperren auf Probe für „{0}“	Trial blocks for “{0}”
+[ 24 h testen ]	[ Test 24 h ]
+[ Dauerhaft blocken ]	[ Block permanently ]
+[ Doch dauerhaft blocken ]	[ Block permanently after all ]
+[ Liste einschalten ]	[ Turn list on ]
+[ Zurücknehmen ]	[ Undo ]

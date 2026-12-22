@@ -161,6 +161,17 @@ pub struct NotifySettings {
     pub sent: Vec<String>,
 }
 
+/// Eine Sperre auf Probe: Die Deny-Regel gilt bis `until` und wird dann von selbst aufgehoben, wenn niemand
+/// sie behalten hat. `ended` > 0: abgelaufen und aufgehoben (der Eintrag bleibt kurz, damit Ostrich nachfragen kann).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trial {
+    pub profile: String,
+    pub pattern: String,
+    pub until: u64,
+    pub ended: u64,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -192,6 +203,8 @@ pub struct State {
     pub lang: Option<String>,
     /// Weggeklickte Meldungen (Kennungen).
     pub dismissed: Vec<String>,
+    /// Probesperren aus den Block-Empfehlungen (laufend oder gerade abgelaufen).
+    pub trials: Vec<Trial>,
     /// Upstream aus der Oberfläche (übersteuert die Config). `upstream_fallback`: Some(leer) = bewusst keiner.
     pub upstream: Option<String>,
     pub upstream_fallback: Option<Vec<String>>,
