@@ -2,7 +2,8 @@ name: Release
 
 # Läuft bei einem Tag v* (von Hand gesetzt) und wird vom Workflow „Release-Tag“ angestoßen, weil Tags, die mit
 # dem Workflow-Token entstehen, keine anderen Workflows auslösen. Erst nach Tests und Rauchtest bekommt das
-# Image die Tags `X.Y.Z` und `latest`.
+# Image die Tags `X.Y.Z` und `latest`. Die Tests laufen parallel zum Build, veröffentlicht wird erst, wenn beide
+# grün sind.
 on:
   push:
     tags: ["v*"]
@@ -25,7 +26,6 @@ jobs:
 
   build:
     name: Binary ${{ matrix.dir }}
-    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,7 +66,7 @@ jobs:
 
   image:
     name: Multi-Arch-Image (ghcr.io)
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -107,7 +107,7 @@ jobs:
 
   release:
     name: GitHub-Release
-    needs: [build, image]
+    needs: [test, build, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write

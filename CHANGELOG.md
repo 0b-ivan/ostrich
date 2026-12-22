@@ -5,6 +5,9 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Release-Ablauf kürzer: Die Tests des Release-Workflows laufen parallel zum Build statt davor (rund 1,5 Minuten weniger bis zum Image `X.Y.Z`), der Docker-Job der CI startet sofort statt nach dem Check. Version und Changelog gehören in den Sammel-PR, ein eigener Release-PR entfällt.
+
 ## [0.17.0] - 2026-12-21
 
 ### Hinzugefügt
