@@ -1,0 +1,44 @@
+# Lokale CI auf dem eigenen Forgejo (offline-fähig).
+# Nur Bauen und Testen; Images, Releases und Analysen laufen weiter auf GitHub (.github/workflows).
+# Crates und Build-Ergebnisse liegen in Cache-Volumes des Job-Dockers, dadurch klappt es auch ohne Netz.
+name: CI lokal
+
+on:
+  pull_request:
+  push:
+    branches: [main, forgejo-ci]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, Clippy, Tests
+    runs-on: docker
+    container:
+      image: rust:1-bookworm
+      options: -v ci-cache-cargo:/usr/local/cargo/registry -v ci-cache-ostrich-target:/ci-target
+    env:
+      CARGO_TARGET_DIR: /ci-target
+    steps:
+      # Das Rust-Image hat kein Node, daher Checkout per git statt actions/checkout
+      - name: Checkout
+        run: |
+          git clone -q "http://x:${{ github.token }}@localhost:3000/${{ github.repository }}.git" .
+          git checkout -q "${{ github.sha }}"
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check && cargo fmt --manifest-path fuzz/Cargo.toml --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  updater:
+    name: Updater (Erfolg, Rollback, Ablehnung)
+    runs-on: docker
+    container:
+      # jq 1.7 wie auf GitHub (bookworm hat 1.6, damit scheitert ein Test)
+      image: node:22-trixie
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v jq >/dev/null || (apt-get update -qq && apt-get install -y -qq jq)
+      - run: tests/updater.sh
