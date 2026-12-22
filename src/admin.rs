@@ -3349,7 +3349,7 @@ fn rules_page(app: &App, pid: &str, fehler: Option<&str>) -> Resp {
         for r in &p.rules {
             let p = esc(&r.pattern);
             body.push_str(&format!(
-                "<tr><td>{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">{t1}</button></form></td></tr>",
+                "<tr><td class=\"dom\">{p}</td><td>{}</td><td><form method=\"post\" action=\"/rules/del\"><input type=\"hidden\" name=\"pattern\" value=\"{p}\"><button class=\"btn small\">{t1}</button></form></td></tr>",
                 if r.kind == RuleKind::Allow { tx("Erlauben") } else { tx("Blocken") }, t1 = tx("Löschen")
             ));
         }
@@ -3686,7 +3686,7 @@ fn geo_html(app: &App, st: &crate::state::State, pid: &str) -> String {
         ));
     }
     if !cc.is_empty() && !(app.geo.enabled() && app.geo.loaded()) {
-        o.push_str(&txh("<p class=\"notice\">Serverstandort wirkt nur mit Karte an (rund 130 MB Datenbank).</p>"));
+        o.push_str(&txh("<p class=\"notice\">Serverstandort wirkt nur mit Karte an (rund 130 MB Datenbank).</p>"));
     }
     o.push_str(&format!(
         "<form method=\"post\" action=\"/security/geo\" class=\"tm geo\"><label>{t1}<input name=\"tlds\" value=\"{}\" placeholder=\"ru, cn\" autocomplete=\"off\"></label><label>{t2}<input name=\"countries\" value=\"{}\" placeholder=\"RU, CN\" autocomplete=\"off\"></label><button class=\"mini\">{t3}</button></form>",

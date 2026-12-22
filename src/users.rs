@@ -247,7 +247,7 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
     if st.users.is_empty() {
         o.push_str(&txh("<p class=\"notice\">Noch kein Nutzer. Lege unten einen an. Er bekommt ein eigenes Profil und meldet sich mit Name und Passwort an.</p>"));
     } else {
-        o.push_str(&txh("<table class=\"devtab\"><tr><th>Nutzer</th><th>Profile</th><th>Log für Admin</th><th></th></tr>"));
+        o.push_str(&txh("<table class=\"devtab utab\"><tr><th>Nutzer</th><th>Profile</th><th>Log für Admin</th><th></th></tr>"));
         for u in &st.users {
             let profs: Vec<String> = st
                 .profiles
@@ -256,7 +256,7 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
                 .map(|p| format!("{}{}", esc(&p.name), if p.kid { tx(" (Kind)") } else { "" }))
                 .collect();
             o.push_str(&format!(
-                "<tr><td>{id}{who}</td><td>{profs}</td><td>{share}</td><td><form method=\"post\" action=\"/users/password\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input name=\"password\" type=\"password\" minlength=\"10\" placeholder=\"{t1}\" autocomplete=\"new-password\" required><button class=\"btn small\">{t2}</button></form> <a href=\"/users/confirm?id={id}\">{t3}</a></td></tr>",
+                "<tr><td class=\"nm\">{id}{who}</td><td class=\"pf\">{profs}</td><td class=\"sh\">{t4} {share}</td><td class=\"ux\"><form method=\"post\" action=\"/users/password\" class=\"actions\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input name=\"password\" type=\"password\" minlength=\"10\" placeholder=\"{t1}\" autocomplete=\"new-password\" required><button class=\"btn small\">{t2}</button></form> <a href=\"/users/confirm?id={id}\">{t3}</a></td></tr>",
                 id = esc(&u.id),
                 who = {
                     let mut t: Vec<String> = vec![];
@@ -279,7 +279,7 @@ pub fn users_page(st: &State, msg: Option<&str>) -> Resp {
                     }
                 },
                 profs = if profs.is_empty() { "–".into() } else { profs.join(", ") },
-                share = if u.share_log || u.is_admin { tx("sichtbar") } else { tx("nur Zähler") }, t1 = tx("neues Passwort"), t2 = tx("[ Setzen ]"), t3 = tx("Löschen"),
+                share = if u.share_log || u.is_admin { tx("sichtbar") } else { tx("nur Zähler") }, t1 = tx("neues Passwort"), t2 = tx("[ Setzen ]"), t3 = tx("Löschen"), t4 = tx("Log für Admin:"),
             ));
         }
         o.push_str("</table>");

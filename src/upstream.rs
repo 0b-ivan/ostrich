@@ -385,7 +385,7 @@ impl DohTransport for HttpsClient {
         if !resp.status().is_success() {
             return Err(format!("upstream status {}", resp.status()));
         }
-        // Eine DNS-Nachricht ist höchstens 64 KiB groß; mehr ist kein DNS.
+        // Eine DNS-Nachricht ist höchstens 64 KiB groß; mehr ist kein DNS.
         let body = tokio::time::timeout(
             Duration::from_secs(secs),
             http_body_util::Limited::new(resp.into_body(), 65_535).collect(),
@@ -555,7 +555,7 @@ fn validate_with(s: &str, max_len: usize) -> Result<String, String> {
     Ok(s.to_string())
 }
 
-/// Obergrenze für eine Blockliste (die größte gängige, neu registrierte Domains, hat rund 65 MB).
+/// Obergrenze für eine Blockliste (die größte gängige, neu registrierte Domains, hat rund 65 MB).
 pub const LIST_MAX: usize = 256 << 20;
 
 /// Einfaches Laden einer URL (Listen-Download) mit Größenlimit. Gesamtzeit höchstens 5 Minuten,
@@ -629,7 +629,7 @@ pub async fn request(
         .map_err(|_| "timeout".to_string())?
         .map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
-    // Antworten der Cloudflare-API und des Haupt-Nodes sind klein; mehr als 16 MiB ist ein Fehler.
+    // Antworten der Cloudflare-API und des Haupt-Nodes sind klein; mehr als 16 MiB ist ein Fehler.
     let body = http_body_util::Limited::new(resp.into_body(), 16 << 20)
         .collect()
         .await

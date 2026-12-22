@@ -58,7 +58,7 @@ pub const CATEGORIES: [Category; 9] = [
         id: "nrd7",
         name: txk("Neu registrierte Domains"),
         desc: txk(
-            "Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.",
+            "Domains der letzten 7 Tage: oft Wegwerf-Adressen für Phishing und Schadsoftware, aber auch neue legitime Seiten. HaGeZi NRD. Groß: etwa 4 Mio. Einträge, rund 32 MB RAM und 65 MB Download.",
         ),
         url: "https://raw.githubusercontent.com/hagezi/nrd/main/domains/nrd7.txt",
         allow_url: None,

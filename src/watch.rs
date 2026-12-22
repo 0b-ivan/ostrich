@@ -63,7 +63,7 @@ struct ProfWatch {
     domains: usize,
 }
 
-/// Gleiches Urteil wie beim Server: fast alle beantwortet, Zeit höchstens ein Viertel plus 10 ms über dem Vergleich.
+/// Gleiches Urteil wie beim Server: fast alle beantwortet, Zeit höchstens ein Viertel plus 10 ms über dem Vergleich.
 fn faster_enough(samples: &VecDeque<(Option<u32>, u32)>) -> bool {
     let n = samples.len();
     let ok = samples.iter().filter(|s| s.0.is_some()).count();
@@ -100,7 +100,7 @@ impl Inner {
         let ok_pct = (ok * 100).checked_div(n).unwrap_or(0) as u32;
         let med_local = median(self.samples.iter().filter_map(|s| s.0).collect());
         let med_active = median(self.samples.iter().map(|s| s.1).collect());
-        // „Warm“: genug Proben, fast alle beantwortet, Antwortzeit höchstens ein Viertel plus 10 ms über
+        // „Warm“: genug Proben, fast alle beantwortet, Antwortzeit höchstens ein Viertel plus 10 ms über
         // dem aktiven Upstream, vorgewärmt und lange genug beobachtet.
         let warm = self.up == Some(true)
             && n >= SAMPLE_MIN
@@ -841,7 +841,7 @@ pub fn notices_page(
             esc(shadow),
             esc(&state),
             SAMPLE_MIN,
-            WARM_AFTER / 60, t1 = tx("Lokaler Resolver"), t2 = tx("„Warm“ heißt: mindestens"), t3 = tx("Proben und"), t4 = tx("Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).")
+            WARM_AFTER / 60, t1 = tx("Lokaler Resolver"), t2 = tx("„Warm“ heißt: mindestens"), t3 = tx("Proben und"), t4 = tx("Minuten Beobachtung, mindestens 98 % beantwortet, Median höchstens 1,25 × aktiver Upstream + 10 ms. Verglichen wird mit dem Upstream, der gerade aktiv ist. Unbound braucht etwa 60 bis 100 MB Arbeitsspeicher (Schätzung, nicht gemessen).")
         ));
     }
     let on = update_enabled(app);
