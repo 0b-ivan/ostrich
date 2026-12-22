@@ -5,6 +5,14 @@ Vor 1.0 können sich Konfiguration und Schnittstellen noch ändern.
 
 ## [Unveröffentlicht]
 
+## [0.18.3] - 2026-12-22
+
+### Behoben
+- Listen, die Mitglieder eintragen, wurden nur beim Hinzufügen auf öffentliche Adressen geprüft. Ein Name, der erst später auf eine interne Adresse zeigte (DNS-Rebinding), kam bei der nächsten Aktualisierung durch. Jetzt prüft der Verbindungsaufbau selbst, bei jeder Verbindung und für genau die Adressen, mit denen verbunden wird (`PublicOnly`). Solche Listen laden nur über https, nie aus Dateien und nie von privaten Adressen. Listen des Admins, die Kategorien und die Ausnahmelisten bleiben unverändert (auch lokale Dateien und http). Weiterleitungen folgt Ostrich bei Listen nie, ein 3xx-Status gilt als Fehler.
+
+### Geändert
+- Über https heißt das Sitzungscookie `__Host-ostrich_session`: Der Browser erzwingt dann `Secure` und `Path=/` und lässt das Cookie von keiner Unterdomäne setzen. Ohne https (lokaler Notzugang über http) bleibt der alte Name `ostrich_session`. Ein noch gültiges altes Cookie wird weiter akzeptiert, das Abmelden beendet beide. Angemeldete Sitzungen laufen über das Update hinweg weiter.
+
 ## [0.18.2] - 2026-12-22
 
 ### Geändert

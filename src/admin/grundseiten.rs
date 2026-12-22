@@ -5,7 +5,6 @@ use super::*;
 pub(super) async fn route(c: &Ctx<'_>) -> Option<Resp> {
     let app = c.app.clone();
     let who = c.who.clone();
-    let token = c.token.clone();
     let pid = c.pid.to_string();
     let query = c.query;
     let (method, path) = (c.method.clone(), c.path.to_string());
@@ -32,12 +31,12 @@ pub(super) async fn route(c: &Ctx<'_>) -> Option<Resp> {
                 ),
             },
             (Method::POST, "/logout") => {
-                if let Some(t) = token {
-                    app.sessions.destroy(&t);
+                for t in c.tokens {
+                    app.sessions.destroy(t);
                 }
                 redirect(
                     "/login?stay=1&abgemeldet=1",
-                    Some("ostrich_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".into()),
+                    Some(clear_session_cookie(c.login_ctx.secure)),
                 )
             }
             (Method::GET, "/log") => log_page(&app, query),

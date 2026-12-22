@@ -14,6 +14,60 @@ pub type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 /// Client mit festgelegten Zieladressen (siehe `avatar.rs`).
 pub type PinnedClient = Client<HttpsConnector<HttpConnector<crate::avatar::Pinned>>, Full<Bytes>>;
 
+/// Namensauflösung, die nur öffentliche Adressen durchlässt. Die Prüfung sitzt im Verbindungsaufbau selbst, also
+/// bei jeder Verbindung und für genau die Adressen, mit denen verbunden wird. Ein Name, der erst nach dem
+/// Hinzufügen auf eine interne Adresse zeigt (DNS-Rebinding), kommt so nicht durch.
+#[derive(Clone)]
+pub struct PublicOnly(hyper_util::client::legacy::connect::dns::GaiResolver);
+
+impl tower_service::Service<hyper_util::client::legacy::connect::dns::Name> for PublicOnly {
+    type Response = std::vec::IntoIter<std::net::SocketAddr>;
+    type Error = std::io::Error;
+    type Future = std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Self::Response, Self::Error>> + Send>,
+    >;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        self.0.poll_ready(cx)
+    }
+
+    fn call(&mut self, name: hyper_util::client::legacy::connect::dns::Name) -> Self::Future {
+        let fut = self.0.call(name);
+        Box::pin(async move {
+            let public: Vec<std::net::SocketAddr> =
+                fut.await?.filter(|a| !private_ip(a.ip())).collect();
+            if public.is_empty() {
+                return Err(std::io::Error::other(
+                    "zeigt auf eine private oder lokale Adresse",
+                ));
+            }
+            Ok(public.into_iter())
+        })
+    }
+}
+
+/// Client für Adressen, die Mitglieder eingetragen haben (Listen): nur https, nur öffentliche Ziele.
+pub type PublicClient = Client<HttpsConnector<HttpConnector<PublicOnly>>, Full<Bytes>>;
+
+#[allow(deprecated)]
+pub fn public_client() -> PublicClient {
+    let mut http = HttpConnector::new_with_resolver(PublicOnly(
+        hyper_util::client::legacy::connect::dns::GaiResolver::new(),
+    ));
+    http.enforce_http(false);
+    let https = HttpsConnectorBuilder::new()
+        .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+        .expect("tls provider")
+        .https_only()
+        .enable_http1()
+        .enable_http2()
+        .wrap_connector(http);
+    Client::builder(TokioExecutor::new()).build(https)
+}
+
 #[allow(deprecated)]
 pub fn https_client() -> HttpsClient {
     let https = HttpsConnectorBuilder::new()
@@ -547,7 +601,7 @@ pub async fn validate_public(s: &str, max_len: usize) -> Result<String, String> 
     Ok(url)
 }
 
-fn validate_with(s: &str, max_len: usize) -> Result<String, String> {
+pub(crate) fn validate_with(s: &str, max_len: usize) -> Result<String, String> {
     let s = s.trim();
     let uri: hyper::Uri = s.parse().map_err(|_| "keine gültige URL".to_string())?;
     if uri.scheme_str() != Some("https") {
@@ -577,7 +631,14 @@ pub const LIST_MAX: usize = 256 << 20;
 
 /// Einfaches Laden einer URL (Listen-Download) mit Größenlimit. Gesamtzeit höchstens 5 Minuten,
 /// zwischen zwei Stücken höchstens 60 Sekunden.
-pub async fn fetch_text(client: &HttpsClient, url: &str, max: usize) -> Result<String, String> {
+pub async fn fetch_text<C>(
+    client: &Client<C, Full<Bytes>>,
+    url: &str,
+    max: usize,
+) -> Result<String, String>
+where
+    C: hyper_util::client::legacy::connect::Connect + Clone + Send + Sync + 'static,
+{
     use http_body_util::BodyExt;
     let req = Request::builder()
         .uri(url)
@@ -731,6 +792,22 @@ pub async fn fetch_to_file(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn oeffentlicher_client_verbindet_nie_zu_privaten_adressen() {
+        use tower_service::Service;
+        // `localhost` löst auf 127.0.0.1 und ::1 auf: Die Auflösung liefert nichts, nicht nur keine Verbindung.
+        let mut r = PublicOnly(hyper_util::client::legacy::connect::dns::GaiResolver::new());
+        let e = r.call("localhost".parse().unwrap()).await.unwrap_err();
+        assert!(e.to_string().contains("privat"), "{e}");
+        let c = public_client();
+        // Klartext-http geht über diesen Client nie.
+        assert!(
+            fetch_text(&c, "http://example.com/liste.txt", 1000)
+                .await
+                .is_err()
+        );
+    }
+
     #[test]
     fn private_adressen_inkl_eingebetteter_v4() {
         let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();

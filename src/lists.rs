@@ -96,9 +96,13 @@ fn read_capped(path: &Path) -> Option<String> {
 
 /// Lädt alle aktiven Listen in eine Menge. Download-Fehler fallen auf die Plattenkopie zurück.
 /// Gibt zusätzlich je Liste (name, Einträge, Fehler?) zurück.
+///
+/// `public`: Listen, die Mitglieder eingetragen haben. Sie werden nur über https und nur von öffentlichen
+/// Adressen geladen (geprüft beim Verbindungsaufbau, siehe `upstream::PublicOnly`), nie aus Dateien.
 pub async fn load_set(
     dir: &Path,
     client: &HttpsClient,
+    public: Option<&crate::upstream::PublicClient>,
     lists: &[ListSrc],
 ) -> (DomainSet, Vec<(String, usize, Option<String>)>) {
     let mut set = DomainSet::new();
@@ -106,9 +110,19 @@ pub async fn load_set(
     let _ = std::fs::create_dir_all(dir);
     for l in lists.iter().filter(|l| l.enabled) {
         let mut err = None;
-        let text = if l.url.starts_with("http://") || l.url.starts_with("https://") {
+        let text = if public.is_some()
+            && !(l.url.starts_with("https://")
+                && crate::upstream::validate_with(&l.url, 500).is_ok())
+        {
+            err = Some("Nur öffentliche https-Adressen sind erlaubt".into());
+            None
+        } else if l.url.starts_with("http://") || l.url.starts_with("https://") {
             let path = cache_file(dir, &l.url);
-            match fetch_text(client, &l.url, crate::upstream::LIST_MAX).await {
+            let got = match public {
+                Some(pc) => fetch_text(pc, &l.url, crate::upstream::LIST_MAX).await,
+                None => fetch_text(client, &l.url, crate::upstream::LIST_MAX).await,
+            };
+            match got {
                 Ok(t) => {
                     let _ = std::fs::write(&path, &t);
                     Some(t)
@@ -146,6 +160,37 @@ pub async fn load_set(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn listen_von_mitgliedern_nur_oeffentlich_per_https() {
+        let dir = std::env::temp_dir().join(format!("ostrich-pub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let datei = dir.join("lokal.txt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&datei, "boese.example.com\n").unwrap();
+        let client = crate::upstream::https_client();
+        let public = crate::upstream::public_client();
+        let mk = |u: &str| ListSrc {
+            name: "x".into(),
+            url: u.into(),
+            enabled: true,
+        };
+        for u in [
+            datei.to_str().unwrap(),
+            "http://example.com/a.txt",
+            "https://127.0.0.1/a.txt",
+            "https://169.254.169.254/latest",
+            "https://[::1]/a.txt",
+        ] {
+            let (set, rep) = load_set(&dir, &client, Some(&public), &[mk(u)]).await;
+            assert_eq!(set.len(), 0, "{u}");
+            assert!(rep[0].2.is_some(), "{u}");
+        }
+        // Der Admin darf weiter lokale Dateien nutzen.
+        let (set, _) = load_set(&dir, &client, None, &[mk(datei.to_str().unwrap())]).await;
+        assert_eq!(set.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
     #[test]
     fn formats() {
